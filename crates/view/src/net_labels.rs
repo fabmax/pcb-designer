@@ -5,7 +5,7 @@
 //! changes ([`crate::view::View::update_net_labels`]).
 
 use editor_core::copper::Geo;
-use model::{Coord, Footprint, FootprintInstance, Point, Rect, Track};
+use model::{Coord, Footprint, FootprintInstance, Pad, Point, Rect, Track};
 use render::font::{self, HAlign, Placement, VAlign};
 use render::{Color, Instance};
 
@@ -55,17 +55,36 @@ fn width(s: &str) -> f64 {
 /// The labels of the pads of footprint `fp` placed as `inst`: the number, and below it
 /// the net (`net(pad id)`) where the pad has one and it's readable at `zoom`. Pad numbers
 /// are no larger than `max_number` (as the static ones).
-pub fn pad_labels<'a>(
+pub fn pad_labels<'a, L: Copy>(
     fp: &Footprint,
     inst: &FootprintInstance,
     net: impl Fn(model::Id) -> Option<&'a str>,
+    layer: impl Fn(&Pad) -> L,
     max_number: Coord,
     zoom: f64,
-    out: &mut Vec<Instance>,
+    out: &mut Vec<(L, Instance)>,
 ) {
     let t = inst.transform();
     let color = label_color();
+    let mut buf = Vec::new();
     for pad in fp.pads.iter() {
+        pad_label(pad, &t, &net, max_number, zoom, color, &mut buf);
+        let layer = layer(pad);
+        out.extend(buf.drain(..).map(|i| (layer, i)));
+    }
+}
+
+/// One pad's number and net name.
+fn pad_label<'a>(
+    pad: &Pad,
+    t: &model::Transform,
+    net: &impl Fn(model::Id) -> Option<&'a str>,
+    max_number: Coord,
+    zoom: f64,
+    color: Color,
+    out: &mut Vec<Instance>,
+) {
+    {
         let center = t.point(pad.pos);
         let c = [mm(center.x), mm(center.y)];
         let number = (mm(pad.size.w.min(pad.size.h)) * 0.45).min(mm(max_number));

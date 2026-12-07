@@ -24,6 +24,9 @@ pub struct LayerDesc {
     pub max_zoom: f32,
     /// Alpha multiplier when drawn (`0.0` skips the layer, `1.0` draws it full strength).
     pub opacity: f32,
+    /// Drawn only while this other layer is visible too (one menu entry for several
+    /// layers).
+    pub shown_with: Option<LayerId>,
 }
 
 /// One layer to draw in a pass, with its opacity (`0.0 < opacity <= 1.0`).
@@ -142,7 +145,14 @@ impl Scene {
 
     pub fn add_layer(&mut self, name: impl Into<String>) -> LayerId {
         self.layers.push(Layer {
-            desc: LayerDesc { name: name.into(), visible: true, min_zoom: 0.0, max_zoom: f32::INFINITY, opacity: 1.0 },
+            desc: LayerDesc {
+                name: name.into(),
+                visible: true,
+                min_zoom: 0.0,
+                max_zoom: f32::INFINITY,
+                opacity: 1.0,
+                shown_with: None,
+            },
             instances: Vec::new(),
             garbage: 0,
             dirty: Vec::new(),
@@ -176,15 +186,15 @@ impl Scene {
 
     /// Which layers should be drawn at the given zoom.
     pub fn visible_layers(&self, zoom: f64) -> Vec<bool> {
-        self.layers
-            .iter()
-            .map(|l| {
-                l.desc.visible
-                    && l.desc.opacity > 0.0
-                    && zoom >= l.desc.min_zoom as f64
-                    && zoom < l.desc.max_zoom as f64
-            })
-            .collect()
+        self.layers.iter().map(|l| self.drawn(&l.desc, zoom)).collect()
+    }
+
+    fn drawn(&self, d: &LayerDesc, zoom: f64) -> bool {
+        d.visible
+            && d.opacity > 0.0
+            && zoom >= d.min_zoom as f64
+            && zoom < d.max_zoom as f64
+            && d.shown_with.is_none_or(|o| self.layers.get(o as usize).is_none_or(|o| o.desc.visible))
     }
 
     /// Layers to draw at `zoom`, in draw order, with their opacities.
@@ -193,7 +203,7 @@ impl Scene {
         let mut push = |id: LayerId| {
             let Some(layer) = self.layers.get(id as usize) else { return };
             let d = &layer.desc;
-            if d.visible && d.opacity > 0.0 && zoom >= d.min_zoom as f64 && zoom < d.max_zoom as f64 {
+            if self.drawn(d, zoom) {
                 out.push(LayerDraw { layer: id, opacity: d.opacity.clamp(0.0, 1.0) });
             }
         };
@@ -493,5 +503,17 @@ mod tests {
             s.draw_layers(1.0),
             vec![LayerDraw { layer: c, opacity: 1.0 }, LayerDraw { layer: a, opacity: 0.2 }]
         );
+    }
+
+    #[test]
+    fn a_layer_shown_with_another_hides_with_it() {
+        let mut s = Scene::new();
+        let a = s.add_layer("a");
+        let b = s.add_layer("b");
+        s.layer_mut(b).shown_with = Some(a);
+        assert_eq!(s.visible_layers(1.0), vec![true, true]);
+        s.layer_mut(a).visible = false;
+        assert_eq!(s.visible_layers(1.0), vec![false, false]);
+        assert!(s.draw_layers(1.0).is_empty());
     }
 }

@@ -1201,7 +1201,8 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
 - Small details hide when zoomed out (`LayerDesc::min_zoom`), and a layer can hide
   zoomed in (`max_zoom`). `LayerDesc::opacity` scales a layer's alpha via a per-layer
   dynamic uniform buffer (`@group(1) @binding(0)`) and `Scene::set_draw_order` reorders
-  draws (`Scene::draw_layers`); `opacity == 0` skips the draw. Per-layer buffers; only
+  draws (`Scene::draw_layers`); `opacity == 0` skips the draw. `LayerDesc::shown_with`
+  ties a layer's visibility to another's (one menu entry for several). Per-layer buffers; only
   dirty items upload; pan/zoom is a uniform.
 - `Scene::set_item` gives up a shrunk item's tail as garbage (else `instance_count`
   drifts from a rebuild). `Scene::snapshot` doesn't consume the incremental upload.
@@ -1221,17 +1222,21 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   beats body, small body beats large) and box selection. `ItemView` does the same for a
   single symbol or footprint.
 - Active copper layer focus (`Document::set_active_copper` / `View::set_active_copper`):
-  in the PCB editor, inactive copper layers (and their track net labels) and the opposite
-  side's technical layers (silkscreen, fabrication, courtyard, solder mask, paste — both
-  sides when an inner copper layer is active) are dimmed to `INACTIVE_COPPER_OPACITY` and
-  drawn underneath the active layer, while the active copper layer and its side's
-  technical layers are drawn on top (copper still below `Vias` and `Holes`); with **Only**
-  checked (`PcbSettings::hide_inactive_copper`, saved in `Workspace::hide_inactive_copper`),
-  those inactive layers get `opacity = 0` without touching `LayerDesc::visible` (so manual
-  Layers-menu visibility is preserved), and hit testing, box selection and net
-  highlighting skip hidden inactive objects (including SMD footprints on the hidden side;
-  in dimmed mode, active objects rank ahead of inactive ones of the same hit bucket).
+  in the PCB editor, inactive copper layers (with their track net names) and the
+  opposite side's technical layers (both sides when an inner layer is active) fade to
+  `INACTIVE_COPPER_OPACITY`; with **Only** (`PcbSettings::hide_inactive_copper`, saved
+  in `Workspace::hide_inactive_copper`) they get `opacity = 0`. `LayerDesc::visible`
+  stays the user's (Layers menu). The draw order is a stable sort of the scene's layers
+  by rank (faded technical, faded copper and pad text, active copper with vias and holes,
+  the active side's technical layers, the rest), so a new layer still draws, last.
   `View::rebuild` re-applies it.
+- Pad text goes to a layer per copper side (`PadText`: through-hole, top SMD, bottom
+  SMD), for both the pad numbers and the zoomed-in pad net names, so it fades and hides
+  with its pad. The side layers are `shown_with` the through-hole one, the menu's "Pad
+  numbers" (its name is saved in workspaces: don't rename it).
+- Hidden objects (Only) are left out of hit testing, box selection and net highlighting
+  (`View::is_inactive_layer`; footprints on the hidden side unless they have
+  through-hole pads); faded ones rank after active ones of the same hit bucket.
 - The drawing frame (`frame.rs`): paper edge, border with zone grid (zones divide the
   border evenly, about 50 mm each) and the title block (110 × 32 mm, close to KiCad's
   default so text KiCad users put in its comment area lands there here too). One scene

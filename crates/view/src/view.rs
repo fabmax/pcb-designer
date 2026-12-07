@@ -121,14 +121,52 @@ struct BoardLayers {
     copper: Vec<LayerId>,
     vias: RLayer,
     holes: RLayer,
-    pad_numbers: RLayer,
+    /// Pad numbers up to high zoom (`through` is the menu's "Pad numbers"; the sides
+    /// show with it).
+    pad_numbers: PadText,
     /// Track net names, per copper layer.
     track_labels: FxHashMap<LayerId, RLayer>,
     /// Pad numbers and net names at high zoom.
-    pad_labels: RLayer,
+    pad_labels: PadText,
     ratsnest: RLayer,
     /// Markers of design rule violations (not printed).
     drc: RLayer,
+}
+
+/// Render layers of pad text, by the copper the pad is on, so the text fades and hides
+/// with it: through-hole pads (every layer), SMD pads on the top and on the bottom.
+#[derive(Clone, Copy)]
+struct PadText {
+    through: RLayer,
+    top: RLayer,
+    bottom: RLayer,
+}
+
+impl PadText {
+    /// Three layers named `name` and `Top …`/`Bottom …`; the sides show with `through`.
+    fn add(scene: &mut Scene, name: &str) -> Self {
+        let through = scene.add_layer(name);
+        let mut side = |s: &str| {
+            let r = scene.add_layer(format!("{s} {}", name.to_lowercase()));
+            scene.layer_mut(r).shown_with = Some(through);
+            r
+        };
+        let (top, bottom) = (side("Top"), side("Bottom"));
+        PadText { through, top, bottom }
+    }
+
+    fn all(&self) -> [RLayer; 3] {
+        [self.through, self.top, self.bottom]
+    }
+
+    /// The layer for `pad` of a footprint placed on `side`.
+    fn of(&self, pad: &Pad, side: Side) -> RLayer {
+        match (&pad.kind, pad.side(side)) {
+            (PadKind::Smd, Side::Top) => self.top,
+            (PadKind::Smd, Side::Bottom) => self.bottom,
+            _ => self.through,
+        }
+    }
 }
 
 /// Opacity of inactive copper and opposite-side technical layers when dimmed.
@@ -316,11 +354,13 @@ impl View {
                     add(&mut scene, id);
                 }
                 add(&mut scene, LayerId::OUTLINE);
-                let pad_numbers = scene.add_layer("Pad numbers");
-                scene.layer_mut(pad_numbers).min_zoom = 25.0;
-                // Further in, the net labels draw the pad numbers.
-                scene.layer_mut(pad_numbers).max_zoom = crate::net_labels::PAD_LABEL_ZOOM as f32;
-                let pad_labels = scene.add_layer("Pad net names");
+                let pad_numbers = PadText::add(&mut scene, "Pad numbers");
+                for r in pad_numbers.all() {
+                    scene.layer_mut(r).min_zoom = 25.0;
+                    // Further in, the net labels draw the pad numbers.
+                    scene.layer_mut(r).max_zoom = crate::net_labels::PAD_LABEL_ZOOM as f32;
+                }
+                let pad_labels = PadText::add(&mut scene, "Pad net names");
                 let ratsnest = scene.add_layer("Ratsnest");
                 let drc = scene.add_layer("DRC markers");
                 for id in HIDDEN_BY_DEFAULT {
@@ -376,7 +416,7 @@ impl View {
                 }
                 v.push(board(L::OUTLINE, 4));
                 v.extend([
-                    e(b.pad_numbers, None, 5),
+                    e(b.pad_numbers.through, None, 5),
                     e(b.ratsnest, Some(p.ratsnest), 5),
                     e(b.drc, Some(p.drc_marker), 5),
                 ]);
@@ -429,70 +469,52 @@ impl View {
             Some(a) if a != LayerId::TOP_COPPER => inactive_opacity,
             _ => 1.0,
         };
-        for id in TOP_SIDE_LAYERS {
-            self.scene.layer_mut(l.map[&id]).opacity = top_opacity;
-        }
         let bottom_opacity = match active {
             Some(a) if a != LayerId::BOTTOM_COPPER => inactive_opacity,
             _ => 1.0,
         };
-        for id in BOTTOM_SIDE_LAYERS {
-            self.scene.layer_mut(l.map[&id]).opacity = bottom_opacity;
-        }
-        match active {
-            Some(a) => {
-                // Draw order: inactive technical side(s) and inactive copper underneath,
-                // active copper on top of them, then vias/holes, then the active technical
-                // side (for Top/Bottom), then outline and overlays.
-                let mut order = Vec::with_capacity(self.scene.layer_count());
-                let mut push_id = |id: LayerId| order.push(l.map[&id]);
-                if a == LayerId::TOP_COPPER {
-                    for id in BOTTOM_SIDE_UNDER {
-                        push_id(id);
-                    }
-                } else if a == LayerId::BOTTOM_COPPER {
-                    for id in TOP_SIDE_LAYERS.into_iter().rev() {
-                        push_id(id);
-                    }
-                } else {
-                    for id in BOTTOM_SIDE_UNDER {
-                        push_id(id);
-                    }
-                    for id in TOP_SIDE_LAYERS.into_iter().rev() {
-                        push_id(id);
-                    }
-                }
-                for &id in l.copper.iter().rev().filter(|&&id| id != a) {
-                    order.push(l.map[&id]);
-                    order.push(l.track_labels[&id]);
-                }
-                order.push(l.map[&a]);
-                order.push(l.track_labels[&a]);
-                order.push(l.vias);
-                order.push(l.holes);
-                if a == LayerId::TOP_COPPER {
-                    for id in TOP_SIDE_LAYERS {
-                        order.push(l.map[&id]);
-                    }
-                } else if a == LayerId::BOTTOM_COPPER {
-                    for id in BOTTOM_SIDE_LAYERS {
-                        order.push(l.map[&id]);
-                    }
-                }
-                order.extend([
-                    l.map[&LayerId::OUTLINE],
-                    l.pad_numbers,
-                    l.pad_labels,
-                    l.ratsnest,
-                    l.drc,
-                    self.hover_layer,
-                    self.selection_layer,
-                ]);
-                debug_assert_eq!(order.len(), self.scene.layer_count());
-                self.scene.set_draw_order(order);
+        let top = TOP_SIDE_LAYERS.map(|id| l.map[&id]);
+        let bottom = BOTTOM_SIDE_LAYERS.map(|id| l.map[&id]);
+        let pad_text = |side: fn(&PadText) -> RLayer| [side(&l.pad_numbers), side(&l.pad_labels)];
+        let (top_text, bottom_text) = (pad_text(|t| t.top), pad_text(|t| t.bottom));
+        for (layers, opacity) in [
+            (&top[..], top_opacity),
+            (&top_text[..], top_opacity),
+            (&bottom[..], bottom_opacity),
+            (&bottom_text[..], bottom_opacity),
+        ] {
+            for &r in layers {
+                self.scene.layer_mut(r).opacity = opacity;
             }
-            None => self.scene.set_draw_order(Vec::new()),
         }
+        let Some(a) = active else {
+            self.scene.set_draw_order(Vec::new());
+            return;
+        };
+        // Draw order: the inactive technical side(s), inactive copper with its net names
+        // and the inactive side's pad text underneath; then the active copper, vias and
+        // holes, then the active side's technical layers, then everything else (outline,
+        // the active pad text, overlays) as created. A stable sort by these ranks, so a
+        // layer added later still draws (last).
+        let faded = |r: RLayer| self.scene.layer(r).opacity < 1.0;
+        let copper: FxHashSet<RLayer> = l.copper.iter().flat_map(|id| [l.map[id], l.track_labels[id]]).collect();
+        let tech: FxHashSet<RLayer> = top.iter().chain(&bottom).copied().collect();
+        let text: FxHashSet<RLayer> = top_text.iter().chain(&bottom_text).copied().collect();
+        let active_side = match a {
+            LayerId::TOP_COPPER => &top[..],
+            LayerId::BOTTOM_COPPER => &bottom[..],
+            _ => &[],
+        };
+        let rank = |r: RLayer| match r {
+            r if tech.contains(&r) && faded(r) => 0,
+            r if (copper.contains(&r) || text.contains(&r)) && faded(r) => 1,
+            r if copper.contains(&r) || r == l.vias || r == l.holes => 2,
+            r if active_side.contains(&r) => 3,
+            _ => 4,
+        };
+        let mut order: Vec<RLayer> = (0..self.scene.layer_count() as RLayer).collect();
+        order.sort_by_key(|&r| rank(r));
+        self.scene.set_draw_order(order);
     }
 
     /// True if `id` lives only on inactive copper or opposite-side technical layers while
@@ -544,7 +566,13 @@ impl View {
     /// The render layers that are user facing (overlays and net labels excluded).
     pub fn user_layers(&self) -> impl Iterator<Item = u16> + '_ {
         let labels: Vec<RLayer> = match &self.layers {
-            Layers::Board(l) => l.track_labels.values().copied().chain([l.pad_labels]).collect(),
+            Layers::Board(l) => l
+                .track_labels
+                .values()
+                .copied()
+                .chain(l.pad_labels.all())
+                .chain([l.pad_numbers.top, l.pad_numbers.bottom])
+                .collect(),
             Layers::Sch(_) => Vec::new(),
         };
         (0..self.hover_layer).filter(move |i| !labels.contains(i))
@@ -1092,7 +1120,7 @@ impl View {
         for (i, id) in l.copper.iter().enumerate() {
             bits |= (shown(l.map[id]) as u128) << i;
         }
-        bits |= (shown(l.pad_numbers) as u128) << 127;
+        bits |= (shown(l.pad_numbers.through) as u128) << 127;
         let inside = |a: &Rect| a.contains(visible.min) && a.contains(visible.max);
         if self.labels.is_some_and(|d| d.step == step && d.visible == bits && inside(&d.area)) {
             return false;
@@ -1121,15 +1149,12 @@ impl View {
                     track_labels(tr, name, area, zoom, &on_pad, &mut buf);
                     out.extend(buf.drain(..).map(|i| (layer, i)));
                 }
-                ObjectId::Footprint(f) if zoom >= PAD_LABEL_ZOOM && shown(l.pad_numbers) => {
-                    if self.hide_inactive_copper && self.is_inactive_layer(project, id) {
-                        continue;
-                    }
+                ObjectId::Footprint(f) if zoom >= PAD_LABEL_ZOOM && shown(l.pad_numbers.through) => {
                     let Some(inst) = project.board.footprints.get(f) else { continue };
                     let Some(fp) = footprint_of_instance(project, inst) else { continue };
                     let net = |pad| c.net_of(editor_core::copper::CopperItem::Pad { footprint: f, pad });
-                    pad_labels(fp, inst, net, pad_number_limit(fp), zoom, &mut buf);
-                    out.extend(buf.drain(..).map(|i| (l.pad_labels, i)));
+                    let layer = |pad: &Pad| l.pad_labels.of(pad, inst.side);
+                    pad_labels(fp, inst, net, layer, pad_number_limit(fp), zoom, &mut out);
                 }
                 _ => {}
             }
@@ -1261,14 +1286,14 @@ impl View {
         let fill = self.fill_layer();
         // Pad numbers stay as they are (a copy would sit beside the net labels' ones).
         let numbers = match &self.layers {
-            Layers::Board(l) => Some(l.pad_numbers),
-            Layers::Sch(_) => None,
+            Layers::Board(l) => l.pad_numbers.all(),
+            Layers::Sch(_) => [RLayer::MAX; 3],
         };
         // Selected tracks and vias keep their colour inside a bright rim (the accent colour
         // would read as another layer's).
         let copper = !hover && matches!(id, ObjectId::Track(_) | ObjectId::Via(_));
         let mut out: Vec<(RLayer, Instance)> = Vec::new();
-        for (_, mut inst) in p.out.into_iter().filter(|(l, _)| Some(*l) != fill && Some(*l) != numbers) {
+        for (_, mut inst) in p.out.into_iter().filter(|(l, _)| Some(*l) != fill && !numbers.contains(l)) {
             if copper {
                 let (core, rim) = crate::style::selected_copper(inst.color);
                 if matches!(
@@ -2224,7 +2249,7 @@ fn draw_footprint_at(
         // Pad number, readable on top of the pad (large pads: no larger than the limit).
         let size = ((pad.size.w.min(pad.size.h) as f64 * 0.45) as Coord).min(max_number);
         let text = Text::new(pad.name.clone(), center, size).aligned(HAlign::Center, VAlign::Center);
-        p.text(l.pad_numbers, &text, pal().pad_text, &|s| s.to_string(), false);
+        p.text(l.pad_numbers.of(pad, side), &text, pal().pad_text, &|s| s.to_string(), false);
     }
 
     for g in &fp.graphics {

@@ -3,7 +3,7 @@
 
 use editor_core::Command;
 use editor_core::copper::CopperItem;
-use model::{ObjectId, Point, Rect, mm};
+use model::{LayerId, ObjectId, PadKind, Point, Rect, mm};
 use render::Instance;
 use view::demo::demo_project;
 use view::net_labels::{LABEL_ZOOM, PAD_LABEL_ZOOM};
@@ -115,4 +115,55 @@ fn tracks_are_labelled_once_the_text_fits() {
     let large = 20.0 / (tr.width as f64 * 1e-6 * 0.6);
     doc.update_net_labels(viewport(mid, large), large);
     assert!(count(&doc, &layer) > 0, "track {tr:?}");
+}
+
+fn opacity(doc: &Document, name: &str) -> f32 {
+    let scene = &doc.view(ViewId::Board).scene;
+    let layer = (0..scene.layer_count() as u16).find(|&i| scene.layer(i).name == name).unwrap();
+    scene.layer(layer).opacity
+}
+
+#[test]
+fn pad_text_fades_and_hides_with_the_copper_of_its_pad() {
+    let mut doc = doc();
+    let p = doc.project();
+    let smd = p
+        .board
+        .footprints
+        .iter()
+        .find(|f| editor_core::query::footprint_of_instance(p, f).unwrap().pads.iter().all(|p| p.kind == PadKind::Smd))
+        .unwrap()
+        .pos;
+    // Pad numbers by the copper their pad is on: top SMD pads, through-hole pads.
+    assert!(count(&doc, "Top pad numbers") > 0);
+    assert!(count(&doc, "Pad numbers") > 0);
+    assert_eq!(count(&doc, "Bottom pad numbers"), 0);
+    let zoom = PAD_LABEL_ZOOM * 1.5;
+    doc.update_net_labels(viewport(smd, zoom), zoom);
+    assert!(count(&doc, "Top pad net names") > 0);
+
+    // The bottom active: the top pads' text fades, through-hole pads' stays.
+    let mid = (LABEL_ZOOM + PAD_LABEL_ZOOM) / 2.0;
+    doc.set_active_copper(Some(LayerId::BOTTOM_COPPER), false);
+    for name in ["Top pad numbers", "Top pad net names"] {
+        assert_eq!(opacity(&doc, name), view::view::INACTIVE_COPPER_OPACITY, "{name}");
+    }
+    assert_eq!(opacity(&doc, "Pad numbers"), 1.0);
+    assert!(layer_shown(&doc, "Top pad numbers", mid));
+
+    // Only the active side: hidden at both zooms.
+    doc.set_active_copper(Some(LayerId::BOTTOM_COPPER), true);
+    assert!(!layer_shown(&doc, "Top pad numbers", mid));
+    assert!(!layer_shown(&doc, "Top pad net names", zoom));
+    assert!(layer_shown(&doc, "Pad numbers", mid));
+    assert!(layer_shown(&doc, "Pad net names", zoom));
+
+    // The menu's one "Pad numbers" entry shows and hides all of them.
+    doc.set_active_copper(Some(LayerId::TOP_COPPER), false);
+    assert!(layer_shown(&doc, "Top pad numbers", mid));
+    let board = doc.view_mut(ViewId::Board);
+    let numbers = (0..board.scene.layer_count() as u16).find(|&i| board.scene.layer(i).name == "Pad numbers").unwrap();
+    board.scene.layer_mut(numbers).visible = false;
+    assert!(!layer_shown(&doc, "Top pad numbers", mid));
+    assert!(!layer_shown(&doc, "Pad numbers", mid));
 }
