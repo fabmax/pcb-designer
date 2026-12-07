@@ -298,8 +298,8 @@ enum ElemRef<'a> {
 fn elem_ref(content: &Content, e: Elem) -> Option<ElemRef<'_>> {
     Some(match (content, e) {
         (Content::Symbol(s), Elem::Pin(id)) => ElemRef::Pin(s.pins.get(id)?),
-        (Content::Symbol(s), Elem::Graphic(i)) => ElemRef::Shape(s.graphics.get(i)?, None),
-        (Content::Symbol(s), Elem::Text(i)) => ElemRef::Text(s.texts.get(i)?, None),
+        (Content::Symbol(s), Elem::Graphic(i)) => ElemRef::Shape(&s.graphics.get(i)?.shape, None),
+        (Content::Symbol(s), Elem::Text(i)) => ElemRef::Text(&s.texts.get(i)?.text, None),
         (Content::Footprint(f), Elem::Pad(id)) => ElemRef::Pad(f.pads.get(id)?),
         (Content::Footprint(f), Elem::Graphic(i)) => {
             let g = f.graphics.get(i)?;
@@ -369,7 +369,7 @@ fn elem_set(content: &mut Content, e: Elem, prop: Prop, value: Value) {
         }
         (Content::Symbol(s), Elem::Graphic(i)) => {
             if let Some(g) = s.graphics.get_mut(i) {
-                shape_set(g, prop, value);
+                shape_set(&mut g.shape, prop, value);
             }
         }
         (Content::Footprint(f), Elem::Graphic(i)) => {
@@ -382,7 +382,7 @@ fn elem_set(content: &mut Content, e: Elem, prop: Prop, value: Value) {
         }
         (Content::Symbol(s), Elem::Text(i)) => {
             if let (Some(t), Prop::TextSize, Value::Length(l)) = (s.texts.get_mut(i), prop, value) {
-                t.size = l;
+                t.text.size = l;
             }
         }
         (Content::Footprint(f), Elem::Text(i)) => {

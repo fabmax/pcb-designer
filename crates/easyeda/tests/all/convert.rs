@@ -39,14 +39,13 @@ fn symbols_convert_with_units_pins_and_numbers() {
     for p in u.pins.iter() {
         assert_eq!((p.pos.x % mm(2.54), p.pos.y % mm(2.54)), (0, 0), "{} on the grid", p.name);
     }
-    assert!(u.texts.iter().any(|t| t.text == "${REF}") && u.texts.iter().any(|t| t.text == "${VALUE}"));
+    assert!(u.texts.iter().any(|t| t.text.text == "${REF}") && u.texts.iter().any(|t| t.text.text == "${VALUE}"));
     // Unit B: a nameless pin takes its number, the arc goes through its middle point.
     let b = &s.units[1];
     assert_eq!(b.pins.iter().next().unwrap().name, "7");
     assert!(!b.pins.iter().next().unwrap().show_name);
-    assert!(b.graphics.iter().any(|g| matches!(g, Shape::Polygon { .. })), "{:?}", b.graphics);
-    let Some(Shape::Arc { center, radius, sweep, .. }) = b.graphics.iter().find(|g| matches!(g, Shape::Arc { .. }))
-    else {
+    assert!(b.shapes().any(|g| matches!(g, Shape::Polygon { .. })), "{:?}", b.graphics);
+    let Some(Shape::Arc { center, radius, sweep, .. }) = b.shapes().find(|g| matches!(g, Shape::Arc { .. })) else {
         panic!("no arc: {:?}", b.graphics);
     };
     assert!((*center - Point::ZERO).length() < 3.0 && (radius - mm(2.54)).abs() < 3, "{center:?} {radius}");

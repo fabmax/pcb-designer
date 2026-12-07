@@ -95,7 +95,7 @@ pub struct ItemTab {
     /// The pointer went down on the text being edited and selects while it is held.
     text_drag: bool,
     /// The handle under the pointer: of the selected graphic (by index).
-    pub grip_hover: Option<(usize, view::handles::Grip)>,
+    pub grip_hover: Option<(Id, view::handles::Grip)>,
     grip_drag: Option<ShapeDrag>,
     /// Picked in the canvas's context menu; the app runs it.
     pub picked: Option<Action>,
@@ -119,7 +119,7 @@ pub struct ItemEditor<'a> {
 /// A handle drag of a graphic: as it was, the handle, its offset from the pointer, the
 /// undo group, the snap points (taken at the start) and whether it moved yet.
 struct ShapeDrag {
-    index: usize,
+    index: Id,
     original: Shape,
     grip: view::handles::Grip,
     offset: Point,
@@ -135,16 +135,16 @@ struct ShapeDrag {
 /// what it copies ("pad 1").
 type ArrayPreview = (Result<Vec<Slot>, String>, Vec<String>, Vec<Ghost>, String);
 
-fn graphic(c: &Content, i: usize) -> Option<&Shape> {
+fn graphic(c: &Content, i: Id) -> Option<&Shape> {
     match c {
-        Content::Symbol(s) => s.graphics.get(i),
+        Content::Symbol(s) => s.graphics.get(i).map(|g| &g.shape),
         Content::Footprint(f) => f.graphics.get(i).map(|g| &g.shape),
     }
 }
 
-fn set_graphic(c: &mut Content, i: usize, shape: Shape) -> Result<(), String> {
+fn set_graphic(c: &mut Content, i: Id, shape: Shape) -> Result<(), String> {
     let slot = match c {
-        Content::Symbol(s) => s.graphics.get_mut(i),
+        Content::Symbol(s) => s.graphics.get_mut(i).map(|g| &mut g.shape),
         Content::Footprint(f) => f.graphics.get_mut(i).map(|g| &mut g.shape),
     };
     *slot.ok_or("the drawing no longer exists")? = shape;
@@ -995,7 +995,7 @@ impl ItemEditor<'_> {
         (false, None)
     }
 
-    fn delete_corner(&mut self, item: Item, index: usize, grip: view::handles::Grip) -> Result<(), String> {
+    fn delete_corner(&mut self, item: Item, index: Id, grip: view::handles::Grip) -> Result<(), String> {
         let shape = self.tab.view.content().and_then(|c| graphic(c, index)).cloned().ok_or("no such drawing")?;
         let shape = view::handles::shape_without_corner(&shape, grip)?;
         view::item::update_item(&mut self.lib.doc, item, None, |c| set_graphic(c, index, shape))?;
@@ -1014,7 +1014,7 @@ impl ItemEditor<'_> {
     /// The selected rectangles as polygons.
     pub fn convert_to_polygon(&mut self) -> Result<(), String> {
         let Open::Item(item) = self.tab.open else { return Err("open a symbol or footprint".into()) };
-        let rects: Vec<usize> = self
+        let rects: Vec<Id> = self
             .tab
             .it
             .selection
@@ -1451,8 +1451,8 @@ impl ItemEditor<'_> {
             }
             (Content::Symbol(s), Elem::Graphic(i)) => {
                 let Some(g) = s.graphics.get_mut(i) else { return };
-                fields::subject(ui, view::describe::shape_name(g), "", None);
-                grid(ui, "graphic", |ui| changed = shape_fields(ui, f, g));
+                fields::subject(ui, view::describe::shape_name(&g.shape), "", None);
+                grid(ui, "graphic", |ui| changed = shape_fields(ui, f, &mut g.shape));
             }
             (Content::Footprint(fp), Elem::Graphic(i)) => {
                 let Some(g) = fp.graphics.get_mut(i) else { return };
@@ -1475,7 +1475,7 @@ impl ItemEditor<'_> {
             (Content::Symbol(s), Elem::Text(i)) => {
                 let Some(t) = s.texts.get_mut(i) else { return };
                 fields::subject(ui, "Text", "", None);
-                grid(ui, "text", |ui| changed = text_fields(ui, f, i, t));
+                grid(ui, "text", |ui| changed = text_fields(ui, f, i, &mut t.text));
             }
             (Content::Footprint(fp), Elem::Text(i)) => {
                 let Some(t) = fp.texts.get_mut(i) else { return };
@@ -1740,7 +1740,7 @@ fn shape_fields(ui: &mut egui::Ui, f: &mut Fields, s: &mut Shape) -> Option<bool
     changed
 }
 
-fn text_fields(ui: &mut egui::Ui, f: &mut Fields, index: usize, t: &mut Text) -> Option<bool> {
+fn text_fields(ui: &mut egui::Ui, f: &mut Fields, index: Id, t: &mut Text) -> Option<bool> {
     let mut changed = None;
     label(ui, "Text");
     if let Some(s) = f.text(ui, ("text", index), &t.text) {

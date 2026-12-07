@@ -1,6 +1,6 @@
 {
   "format": "pcb-designer/library",
-  "version": 2,
+  "version": 3,
   "id": null,
   "name": "Project Library",
   "symbols": [
@@ -10,29 +10,38 @@
       "category": "Passives",
       "graphics": [
         {
-          "type": "rect",
-          "a": [-2540000, -900000],
-          "b": [2540000, 900000],
-          "width": 254000,
-          "fill": false
+          "id": "4a70c53d-f0f1-8e9d-ae26-422bc40567ee",
+          "shape": {
+            "type": "rect",
+            "a": [-2540000, -900000],
+            "b": [2540000, 900000],
+            "width": 254000,
+            "fill": false
+          }
         }
       ],
       "texts": [
         {
-          "text": "${REF}",
-          "pos": [0, 1400000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "center",
-          "valign": "bottom"
+          "id": "014e01d4-8e66-8916-b322-6e054c54cf18",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 1400000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
         },
         {
-          "text": "${VALUE}",
-          "pos": [0, -1400000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "center",
-          "valign": "top"
+          "id": "014a01d4-8e62-803f-80a2-6e0557b8ab18",
+          "text": {
+            "text": "${VALUE}",
+            "pos": [0, -1400000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "top"
+          }
         }
       ],
       "pins": [
@@ -64,34 +73,46 @@
       "category": "Passives",
       "graphics": [
         {
-          "type": "line",
-          "a": [-500000, -2000000],
-          "b": [-500000, 2000000],
-          "width": 400000
+          "id": "8cb7fc4b-7ef2-8cda-87bb-71634274b92f",
+          "shape": {
+            "type": "line",
+            "a": [-500000, -2000000],
+            "b": [-500000, 2000000],
+            "width": 400000
+          }
         },
         {
-          "type": "line",
-          "a": [500000, -2000000],
-          "b": [500000, 2000000],
-          "width": 400000
+          "id": "8cb3fc4b-7eee-8403-ba3b-71633710dd2f",
+          "shape": {
+            "type": "line",
+            "a": [500000, -2000000],
+            "b": [500000, 2000000],
+            "width": 400000
+          }
         }
       ],
       "texts": [
         {
-          "text": "${REF}",
-          "pos": [0, 2500000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "center",
-          "valign": "bottom"
+          "id": "34ba63c3-8dcd-8ab3-81e5-9024afb49f46",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 2500000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
         },
         {
-          "text": "${VALUE}",
-          "pos": [0, -2500000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "center",
-          "valign": "top"
+          "id": "34be63c3-8dd1-838a-b465-9024a450c346",
+          "text": {
+            "text": "${VALUE}",
+            "pos": [0, -2500000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "top"
+          }
         }
       ],
       "pins": [
@@ -123,50 +144,68 @@
       "category": "Passives",
       "graphics": [
         {
-          "type": "rect",
-          "a": [-900000, -2000000],
-          "b": [-300000, 2000000],
-          "width": 254000,
-          "fill": false
+          "id": "1c90dd9e-0e02-8088-98b3-e3aad5244cca",
+          "shape": {
+            "type": "rect",
+            "a": [-900000, -2000000],
+            "b": [-300000, 2000000],
+            "width": 254000,
+            "fill": false
+          }
         },
         {
-          "type": "rect",
-          "a": [300000, -2000000],
-          "b": [900000, 2000000],
-          "width": 254000,
-          "fill": false
+          "id": "1c8cdd9e-0dfe-87b1-8b33-e3aac9c070ca",
+          "shape": {
+            "type": "rect",
+            "a": [300000, -2000000],
+            "b": [900000, 2000000],
+            "width": 254000,
+            "fill": false
+          }
         },
         {
-          "type": "line",
-          "a": [600000, -1800000],
-          "b": [600000, 1800000],
-          "width": 400000
+          "id": "1c98dd9e-0e0a-8236-b3f3-e3aaec58c4ca",
+          "shape": {
+            "type": "line",
+            "a": [600000, -1800000],
+            "b": [600000, 1800000],
+            "width": 400000
+          }
         }
       ],
       "texts": [
         {
-          "text": "${REF}",
-          "pos": [0, 2500000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "center",
-          "valign": "bottom"
+          "id": "69bd82f7-b418-8c19-a26b-ed4fe5a68911",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 2500000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
         },
         {
-          "text": "${VALUE}",
-          "pos": [0, -2500000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "center",
-          "valign": "top"
+          "id": "69c182f7-b41c-84f0-94eb-ed4fda42ad11",
+          "text": {
+            "text": "${VALUE}",
+            "pos": [0, -2500000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "top"
+          }
         },
         {
-          "text": "+",
-          "pos": [-1700000, 1700000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "center",
-          "valign": "center"
+          "id": "69c582f7-b420-8dc7-bdab-ed4ffcdb0111",
+          "text": {
+            "text": "+",
+            "pos": [-1700000, 1700000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "center"
+          }
         }
       ],
       "pins": [
@@ -198,38 +237,50 @@
       "category": "Diodes",
       "graphics": [
         {
-          "type": "polygon",
-          "points": [
-            [-1000000, 1200000],
-            [-1000000, -1200000],
-            [1000000, 0]
-          ],
-          "width": 254000,
-          "fill": true
+          "id": "c0b1363c-0033-8089-a52c-b08c4b8e81a3",
+          "shape": {
+            "type": "polygon",
+            "points": [
+              [-1000000, 1200000],
+              [-1000000, -1200000],
+              [1000000, 0]
+            ],
+            "width": 254000,
+            "fill": true
+          }
         },
         {
-          "type": "line",
-          "a": [1000000, 1200000],
-          "b": [1000000, -1200000],
-          "width": 254000
+          "id": "c0b3363c-0034-8360-b2ec-b08c575f1da3",
+          "shape": {
+            "type": "line",
+            "a": [1000000, 1200000],
+            "b": [1000000, -1200000],
+            "width": 254000
+          }
         }
       ],
       "texts": [
         {
-          "text": "${REF}",
-          "pos": [0, 1800000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "center",
-          "valign": "bottom"
+          "id": "a2f259ac-5e6c-873a-bf44-74aa4b739d95",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 1800000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
         },
         {
-          "text": "${VALUE}",
-          "pos": [0, -1800000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "center",
-          "valign": "top"
+          "id": "a2ee59ac-5e68-8e63-8cc4-74aa56d77995",
+          "text": {
+            "text": "${VALUE}",
+            "pos": [0, -1800000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "top"
+          }
         }
       ],
       "pins": [
@@ -261,57 +312,78 @@
       "category": "Transistors",
       "graphics": [
         {
-          "type": "circle",
-          "center": [600000, 0],
-          "radius": 2000000,
-          "width": 254000,
-          "fill": false
+          "id": "fb38b146-cc90-8c4b-ac67-55630102ae29",
+          "shape": {
+            "type": "circle",
+            "center": [600000, 0],
+            "radius": 2000000,
+            "width": 254000,
+            "fill": false
+          }
         },
         {
-          "type": "line",
-          "a": [0, -1200000],
-          "b": [0, 1200000],
-          "width": 400000
+          "id": "fb3cb146-cc94-8522-9ee7-5562f59ed229",
+          "shape": {
+            "type": "line",
+            "a": [0, -1200000],
+            "b": [0, 1200000],
+            "width": 400000
+          }
         },
         {
-          "type": "line",
-          "a": [0, 500000],
-          "b": [2540000, 2540000],
-          "width": 254000
+          "id": "fb32b146-cc8b-809d-9127-5562e9ce3629",
+          "shape": {
+            "type": "line",
+            "a": [0, 500000],
+            "b": [2540000, 2540000],
+            "width": 254000
+          }
         },
         {
-          "type": "line",
-          "a": [0, -500000],
-          "b": [2540000, -2540000],
-          "width": 254000
+          "id": "fb36b146-cc8f-8974-83a7-5562de6a5a29",
+          "shape": {
+            "type": "line",
+            "a": [0, -500000],
+            "b": [2540000, -2540000],
+            "width": 254000
+          }
         },
         {
-          "type": "polygon",
-          "points": [
-            [2540000, -2540000],
-            [1300000, -2300000],
-            [2100000, -1400000]
-          ],
-          "width": 254000,
-          "fill": true
+          "id": "fb46b146-cc9c-89a7-b627-5562d3067e29",
+          "shape": {
+            "type": "polygon",
+            "points": [
+              [2540000, -2540000],
+              [1300000, -2300000],
+              [2100000, -1400000]
+            ],
+            "width": 254000,
+            "fill": true
+          }
         }
       ],
       "texts": [
         {
-          "text": "${REF}",
-          "pos": [3300000, 600000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "left",
-          "valign": "bottom"
+          "id": "f1de3517-ed72-8c1c-b750-c73c004fb740",
+          "text": {
+            "text": "${REF}",
+            "pos": [3300000, 600000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "left",
+            "valign": "bottom"
+          }
         },
         {
-          "text": "${VALUE}",
-          "pos": [3300000, -600000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "left",
-          "valign": "top"
+          "id": "f1da3517-ed6f-8345-a9d0-c73bf4ebdb40",
+          "text": {
+            "text": "${VALUE}",
+            "pos": [3300000, -600000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "left",
+            "valign": "top"
+          }
         }
       ],
       "pins": [
@@ -353,57 +425,78 @@
       "category": "Transistors",
       "graphics": [
         {
-          "type": "circle",
-          "center": [600000, 0],
-          "radius": 2000000,
-          "width": 254000,
-          "fill": false
+          "id": "3088d675-c4a8-82a3-b49c-415bc1111735",
+          "shape": {
+            "type": "circle",
+            "center": [600000, 0],
+            "radius": 2000000,
+            "width": 254000,
+            "fill": false
+          }
         },
         {
-          "type": "line",
-          "a": [0, -1200000],
-          "b": [0, 1200000],
-          "width": 400000
+          "id": "308cd675-c4ac-8b7a-821c-415bcc74f336",
+          "shape": {
+            "type": "line",
+            "a": [0, -1200000],
+            "b": [0, 1200000],
+            "width": 400000
+          }
         },
         {
-          "type": "line",
-          "a": [0, 500000],
-          "b": [2540000, 2540000],
-          "width": 254000
+          "id": "3082d675-c4a4-86f5-8f9c-415bd7d8cf36",
+          "shape": {
+            "type": "line",
+            "a": [0, 500000],
+            "b": [2540000, 2540000],
+            "width": 254000
+          }
         },
         {
-          "type": "line",
-          "a": [0, -500000],
-          "b": [2540000, -2540000],
-          "width": 254000
+          "id": "3084d675-c4a4-89cc-9d5c-415be3a96b36",
+          "shape": {
+            "type": "line",
+            "a": [0, -500000],
+            "b": [2540000, -2540000],
+            "width": 254000
+          }
         },
         {
-          "type": "polygon",
-          "points": [
-            [250000, -600000],
-            [1200000, -700000],
-            [750000, -1400000]
-          ],
-          "width": 254000,
-          "fill": true
+          "id": "3096d675-c4b4-8fff-aadc-415bef0d4736",
+          "shape": {
+            "type": "polygon",
+            "points": [
+              [250000, -600000],
+              [1200000, -700000],
+              [750000, -1400000]
+            ],
+            "width": 254000,
+            "fill": true
+          }
         }
       ],
       "texts": [
         {
-          "text": "${REF}",
-          "pos": [3300000, 600000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "left",
-          "valign": "bottom"
+          "id": "e6f66e72-7230-84f4-95f5-81ac7fb4d10d",
+          "text": {
+            "text": "${REF}",
+            "pos": [3300000, 600000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "left",
+            "valign": "bottom"
+          }
         },
         {
-          "text": "${VALUE}",
-          "pos": [3300000, -600000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "left",
-          "valign": "top"
+          "id": "e6f46e72-7230-821d-8875-81ac7450f50d",
+          "text": {
+            "text": "${VALUE}",
+            "pos": [3300000, -600000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "left",
+            "valign": "top"
+          }
         }
       ],
       "pins": [
@@ -445,29 +538,38 @@
       "category": "Connectors",
       "graphics": [
         {
-          "type": "rect",
-          "a": [-2540000, -3810000],
-          "b": [2540000, 1270000],
-          "width": 254000,
-          "fill": true
+          "id": "7916fd8b-2f59-82e2-b5ac-60e0475cb1cb",
+          "shape": {
+            "type": "rect",
+            "a": [-2540000, -3810000],
+            "b": [2540000, 1270000],
+            "width": 254000,
+            "fill": true
+          }
         }
       ],
       "texts": [
         {
-          "text": "${REF}",
-          "pos": [0, 1800000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "center",
-          "valign": "bottom"
+          "id": "7c096db8-316b-87db-bc46-5cf9aee1f9d7",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 1800000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
         },
         {
-          "text": "${VALUE}",
-          "pos": [0, -4340000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "center",
-          "valign": "top"
+          "id": "7c0d6db8-316f-80b2-89c6-5cf9ba45d5d7",
+          "text": {
+            "text": "${VALUE}",
+            "pos": [0, -4340000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "top"
+          }
         }
       ],
       "pins": [
@@ -499,47 +601,65 @@
       "category": "Simulation",
       "graphics": [
         {
-          "type": "circle",
-          "center": [0, 0],
-          "radius": 2540000,
-          "width": 254000,
-          "fill": false
+          "id": "2cb2dee7-ef2b-85e9-b113-7b8edea0f805",
+          "shape": {
+            "type": "circle",
+            "center": [0, 0],
+            "radius": 2540000,
+            "width": 254000,
+            "fill": false
+          }
         },
         {
-          "type": "line",
-          "a": [-500000, 1200000],
-          "b": [500000, 1200000],
-          "width": 254000
+          "id": "2cb4dee7-ef2c-88c0-a393-7b8ed33d1c05",
+          "shape": {
+            "type": "line",
+            "a": [-500000, 1200000],
+            "b": [500000, 1200000],
+            "width": 254000
+          }
         },
         {
-          "type": "line",
-          "a": [0, 700000],
-          "b": [0, 1700000],
-          "width": 254000
+          "id": "2cb8dee7-ef30-8197-95d3-7b8ec76c8005",
+          "shape": {
+            "type": "line",
+            "a": [0, 700000],
+            "b": [0, 1700000],
+            "width": 254000
+          }
         },
         {
-          "type": "line",
-          "a": [-500000, -1200000],
-          "b": [500000, -1200000],
-          "width": 254000
+          "id": "2cbcdee7-ef34-8a6e-8853-7b8ebc08a405",
+          "shape": {
+            "type": "line",
+            "a": [-500000, -1200000],
+            "b": [500000, -1200000],
+            "width": 254000
+          }
         }
       ],
       "texts": [
         {
-          "text": "${REF}",
-          "pos": [3340000, 600000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "left",
-          "valign": "bottom"
+          "id": "edc0f6ba-be64-8a9a-ae18-f18c580a9337",
+          "text": {
+            "text": "${REF}",
+            "pos": [3340000, 600000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "left",
+            "valign": "bottom"
+          }
         },
         {
-          "text": "${VALUE}",
-          "pos": [3340000, -600000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "left",
-          "valign": "top"
+          "id": "edbcf6ba-be60-81c3-a098-f18c4ca6b737",
+          "text": {
+            "text": "${VALUE}",
+            "pos": [3340000, -600000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "left",
+            "valign": "top"
+          }
         }
       ],
       "pins": [
@@ -604,6 +724,7 @@
       ],
       "graphics": [
         {
+          "id": "b7199b5d-b4fb-87da-9bcf-8027b27e8ba7",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -614,6 +735,7 @@
           }
         },
         {
+          "id": "b7159b5d-b4f7-8f03-a94f-8027bde267a7",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -623,6 +745,7 @@
           }
         },
         {
+          "id": "b7119b5d-b4f3-862c-808f-80279b4a13a7",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -632,6 +755,7 @@
           }
         },
         {
+          "id": "b70f9b5d-b4f3-8355-8e0f-8027a6adefa7",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -644,6 +768,7 @@
       ],
       "texts": [
         {
+          "id": "ff4822a9-782d-8bb3-9e62-4baca8d46555",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -694,6 +819,7 @@
       ],
       "graphics": [
         {
+          "id": "008c69e1-f009-8964-a2b9-c30c819f53b9",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -704,6 +830,7 @@
           }
         },
         {
+          "id": "008a69e1-f008-868d-b039-c30c8d032fb9",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -716,6 +843,7 @@
       ],
       "texts": [
         {
+          "id": "4c151e31-307a-8bed-8c3a-5b2917cee81f",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -766,6 +894,7 @@
       ],
       "graphics": [
         {
+          "id": "f142e241-bb8b-8f1f-bd04-5a1c3b70a774",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -776,6 +905,7 @@
           }
         },
         {
+          "id": "f144e241-bb8b-81f6-af84-5a1c300ccb74",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -785,6 +915,7 @@
           }
         },
         {
+          "id": "f13ae241-bb83-8d71-a1c4-5a1c243c2f74",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -794,6 +925,7 @@
           }
         },
         {
+          "id": "f13ee241-bb87-8648-9444-5a1c18d85374",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -806,6 +938,7 @@
       ],
       "texts": [
         {
+          "id": "d1e05efd-0493-8698-bab0-1ff5bb692f4a",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -856,6 +989,7 @@
       ],
       "graphics": [
         {
+          "id": "931ad020-6496-86b7-827e-addf51bd57f8",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -866,6 +1000,7 @@
           }
         },
         {
+          "id": "931cd020-6497-898e-b4be-addf45ecbbf7",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -875,6 +1010,7 @@
           }
         },
         {
+          "id": "9312d020-648e-8509-a73e-addf3a88dff7",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -884,6 +1020,7 @@
           }
         },
         {
+          "id": "9316d020-6492-8de0-99be-addf2f2503f7",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -896,6 +1033,7 @@
       ],
       "texts": [
         {
+          "id": "9815c27b-0de6-83b0-b91e-97bb87c8b00e",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -946,6 +1084,7 @@
       ],
       "graphics": [
         {
+          "id": "44bc3447-e3ff-881e-942e-00b01f578664",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -956,6 +1095,7 @@
           }
         },
         {
+          "id": "44b83447-e3fb-8f47-86ae-00b013f3aa64",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -965,6 +1105,7 @@
           }
         },
         {
+          "id": "44b63447-e3fa-8c70-af6e-00b0368bfe64",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -974,6 +1115,7 @@
           }
         },
         {
+          "id": "44b23447-e3f7-8399-a1ae-00b02abb6264",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -986,6 +1128,7 @@
       ],
       "texts": [
         {
+          "id": "f317c952-9454-821f-a3e3-be32ad91ad06",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -1039,6 +1182,7 @@
       ],
       "graphics": [
         {
+          "id": "8590fe75-b742-8708-af89-433ab5220e49",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -1049,6 +1193,7 @@
           }
         },
         {
+          "id": "858cfe75-b73e-8e31-a1c9-433aa9517249",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1058,6 +1203,7 @@
           }
         },
         {
+          "id": "8596fe75-b747-82b6-9449-433a9ded9649",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1067,6 +1213,7 @@
           }
         },
         {
+          "id": "8592fe75-b743-89df-86c9-433a9289ba49",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1076,6 +1223,7 @@
           }
         },
         {
+          "id": "8582fe75-b736-89ac-a5c9-433ae31e3e4a",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1085,6 +1233,7 @@
           }
         },
         {
+          "id": "857efe75-b732-80d5-9849-433ad7ba624a",
           "layer": "fabrication",
           "shape": {
             "type": "line",
@@ -1094,6 +1243,7 @@
           }
         },
         {
+          "id": "8588fe75-b73b-855a-8a89-433acbe9c64a",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1103,6 +1253,7 @@
           }
         },
         {
+          "id": "8586fe75-b73a-8283-bd09-433ac085ea49",
           "layer": "fabrication",
           "shape": {
             "type": "line",
@@ -1112,6 +1263,7 @@
           }
         },
         {
+          "id": "8574fe75-b72a-8c50-82c9-433a58bcee49",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1121,6 +1273,7 @@
           }
         },
         {
+          "id": "8570fe75-b726-8379-b509-433a4cec5249",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -1133,6 +1286,7 @@
       ],
       "texts": [
         {
+          "id": "b619c58d-a37e-8399-8b57-66d79fc6b1d9",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -1186,6 +1340,7 @@
       ],
       "graphics": [
         {
+          "id": "4468ac81-ca29-8889-8999-986a1cce64f4",
           "layer": "fabrication",
           "shape": {
             "type": "circle",
@@ -1196,6 +1351,7 @@
           }
         },
         {
+          "id": "446aac81-ca29-8b60-9719-986a283240f4",
           "layer": "silkscreen",
           "shape": {
             "type": "circle",
@@ -1206,6 +1362,7 @@
           }
         },
         {
+          "id": "446eac81-ca2d-8437-ae59-986a0599ecf3",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -1218,6 +1375,7 @@
       ],
       "texts": [
         {
+          "id": "84c20f05-03ee-8f3a-a383-c51a60ee5668",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -1268,6 +1426,7 @@
       ],
       "graphics": [
         {
+          "id": "357b3ef1-1afd-84ce-aca3-87e1209e9ac2",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -1278,6 +1437,7 @@
           }
         },
         {
+          "id": "35773ef1-1af9-8bf7-9ee3-87e114cdfec2",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1287,6 +1447,7 @@
           }
         },
         {
+          "id": "35733ef1-1af5-8320-9163-87e1096a22c2",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1296,6 +1457,7 @@
           }
         },
         {
+          "id": "356f3ef1-1af1-8a49-83e3-87e0fe0646c2",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -1308,6 +1470,7 @@
       ],
       "texts": [
         {
+          "id": "1c4261c5-a550-8f4f-933f-66941540e23b",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -1361,6 +1524,7 @@
       ],
       "graphics": [
         {
+          "id": "c5fcfc09-2b2a-80db-934f-484889217738",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -1371,6 +1535,7 @@
           }
         },
         {
+          "id": "c600fc09-2b2e-89b2-a0cf-484894855338",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1380,6 +1545,7 @@
           }
         },
         {
+          "id": "c5f6fc09-2b25-852d-ae4f-48489fe92f38",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1389,6 +1555,7 @@
           }
         },
         {
+          "id": "c5fafc09-2b29-8e04-bc0f-4848abb9cb38",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1398,6 +1565,7 @@
           }
         },
         {
+          "id": "c60afc09-2b36-8e37-898f-4848b71da738",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1407,6 +1575,7 @@
           }
         },
         {
+          "id": "c60efc09-2b3a-870e-970f-4848c2818338",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -1419,6 +1588,7 @@
       ],
       "texts": [
         {
+          "id": "da5e999a-08b9-816c-8750-9408ac7fd270",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -1472,6 +1642,7 @@
       ],
       "graphics": [
         {
+          "id": "fe4451b9-4157-8741-a19e-5c359979da2e",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -1482,6 +1653,7 @@
           }
         },
         {
+          "id": "fe4851b9-415b-8018-af1e-5c35a4ddb62e",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1491,6 +1663,7 @@
           }
         },
         {
+          "id": "fe4c51b9-415f-88ef-bcde-5c35b0ae522e",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1500,6 +1673,7 @@
           }
         },
         {
+          "id": "fe4e51b9-415f-8bc6-8a5e-5c35bc122e2e",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1509,6 +1683,7 @@
           }
         },
         {
+          "id": "fe3651b9-414b-89e5-ab5e-5c356b7daa2d",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1518,6 +1693,7 @@
           }
         },
         {
+          "id": "fe3a51b9-414f-82bc-b8de-5c3576e1862d",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -1530,6 +1706,7 @@
       ],
       "texts": [
         {
+          "id": "5a98680f-6385-8692-8106-b0e611c256b8",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -1580,6 +1757,7 @@
       ],
       "graphics": [
         {
+          "id": "030f8c6f-8318-8b6e-a014-297e0aaef879",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -1590,6 +1768,7 @@
           }
         },
         {
+          "id": "030b8c6f-8314-8297-ad94-297e1612d479",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1599,6 +1778,7 @@
           }
         },
         {
+          "id": "03078c6f-8310-89c0-84d4-297df37a8079",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1608,6 +1788,7 @@
           }
         },
         {
+          "id": "03058c6f-830f-86e9-9254-297dfede5c79",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1617,6 +1798,7 @@
           }
         },
         {
+          "id": "03018c6f-830b-8e12-a994-297ddc460879",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -1629,6 +1811,7 @@
       ],
       "texts": [
         {
+          "id": "68ff0582-e3c6-83ef-b81c-a18a3ee2a937",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -1679,6 +1862,7 @@
       ],
       "graphics": [
         {
+          "id": "3301d1a7-c3d7-8b35-a7ca-ba5a12c5ac2d",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -1689,6 +1873,7 @@
           }
         },
         {
+          "id": "3305d1a7-c3db-840c-9a4a-ba5a0761d02d",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1698,6 +1883,7 @@
           }
         },
         {
+          "id": "3307d1a7-c3db-86e3-830a-ba5a29fa242d",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1707,6 +1893,7 @@
           }
         },
         {
+          "id": "330bd1a7-c3df-8fba-b54a-ba5a1e29882d",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1716,6 +1903,7 @@
           }
         },
         {
+          "id": "330fd1a7-c3e3-8891-9e0a-ba5a40c1dc2d",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -1728,6 +1916,7 @@
       ],
       "texts": [
         {
+          "id": "7cb3e23a-319a-89ce-8874-9871932df749",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -1778,6 +1967,7 @@
       ],
       "graphics": [
         {
+          "id": "5c529fe0-d535-8bda-93cc-9ce6160687c5",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -1788,6 +1978,7 @@
           }
         },
         {
+          "id": "5c4e9fe0-d531-8303-860c-9ce60a35ebc5",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1797,6 +1988,7 @@
           }
         },
         {
+          "id": "5c4a9fe0-d52d-8a2c-b88c-9ce5fed20fc5",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1806,6 +1998,7 @@
           }
         },
         {
+          "id": "5c489fe0-d52c-8755-ab0c-9ce5f36e33c5",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1815,6 +2008,7 @@
           }
         },
         {
+          "id": "5c609fe0-d541-8936-8a0c-9ce64402b7c6",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1824,6 +2018,7 @@
           }
         },
         {
+          "id": "5c5c9fe0-d53d-805f-bc8c-9ce6389edbc5",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1833,6 +2028,7 @@
           }
         },
         {
+          "id": "5c589fe0-d539-8788-aecc-9ce62cce3fc5",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1842,6 +2038,7 @@
           }
         },
         {
+          "id": "5c549fe0-d535-8eb1-a14c-9ce6216a63c5",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1851,6 +2048,7 @@
           }
         },
         {
+          "id": "5c369fe0-d51c-8122-808c-9ce6726ba7c6",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -1863,6 +2061,7 @@
       ],
       "texts": [
         {
+          "id": "c1bb32d1-ab09-87b3-95f1-24203c88d69c",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -1913,6 +2112,7 @@
       ],
       "graphics": [
         {
+          "id": "acb90eb7-b6d0-8248-a934-f97daca1c01e",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -1923,6 +2123,7 @@
           }
         },
         {
+          "id": "acb50eb7-b6cc-8971-9bb4-f97da13de41e",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1932,6 +2133,7 @@
           }
         },
         {
+          "id": "acbf0eb7-b6d4-8df6-8474-f97dc3d6381e",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1941,6 +2143,7 @@
           }
         },
         {
+          "id": "acbd0eb7-b6d4-8b1f-b6f4-f97db8725c1e",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1950,6 +2153,7 @@
           }
         },
         {
+          "id": "acab0eb7-b6c4-84ec-b2f4-f97d7ea5901d",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1959,6 +2163,7 @@
           }
         },
         {
+          "id": "aca70eb7-b6c0-8c15-a574-f97d7341b41d",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1968,6 +2173,7 @@
           }
         },
         {
+          "id": "acb30eb7-b6cb-869a-8e34-f97d95da081e",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1977,6 +2183,7 @@
           }
         },
         {
+          "id": "acaf0eb7-b6c7-8dc3-8074-f97d8a096c1e",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -1986,6 +2193,7 @@
           }
         },
         {
+          "id": "ac9d0eb7-b6b7-8790-bc74-f97d503ca01d",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -1998,6 +2206,7 @@
       ],
       "texts": [
         {
+          "id": "8db25ed9-69b9-84d9-8b3d-42ca3a3e2815",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -2048,6 +2257,7 @@
       ],
       "graphics": [
         {
+          "id": "7a5f9b67-34c6-81f6-b393-d8d41100aca2",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -2058,6 +2268,7 @@
           }
         },
         {
+          "id": "7a5d9b67-34c6-8f1f-a613-d8d4059cd0a2",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2067,6 +2278,7 @@
           }
         },
         {
+          "id": "7a599b67-34c2-8648-8ed3-d8d4283524a2",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2076,6 +2288,7 @@
           }
         },
         {
+          "id": "7a559b67-34be-8d71-8113-d8d41c6488a2",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2085,6 +2298,7 @@
           }
         },
         {
+          "id": "7a539b67-34bd-8a9a-a9d3-d8d43efcdca2",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2094,6 +2308,7 @@
           }
         },
         {
+          "id": "7a4f9b67-34b9-81c3-9c53-d8d4339900a2",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2103,6 +2318,7 @@
           }
         },
         {
+          "id": "7a4b9b67-34b5-88ec-8513-d8d4563154a3",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2112,6 +2328,7 @@
           }
         },
         {
+          "id": "7a479b67-34b2-8015-b793-d8d44acd78a2",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2121,6 +2338,7 @@
           }
         },
         {
+          "id": "7a459b67-34b1-8d3e-a053-d8d46d65cca3",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2130,6 +2348,7 @@
           }
         },
         {
+          "id": "7a419b67-34ad-8467-92d3-d8d46201f0a3",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -2142,6 +2361,7 @@
       ],
       "texts": [
         {
+          "id": "5598a7f1-7e59-8797-9ba6-c34d7f617499",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -2192,6 +2412,7 @@
       ],
       "graphics": [
         {
+          "id": "01238265-7b40-83ac-a6b9-0035e21b4e36",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -2202,6 +2423,7 @@
           }
         },
         {
+          "id": "011f8265-7b3c-8ad5-9939-0035d6b77236",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2211,6 +2433,7 @@
           }
         },
         {
+          "id": "01298265-7b45-8f5a-8b79-0035cae6d636",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2220,6 +2443,7 @@
           }
         },
         {
+          "id": "01278265-7b44-8c83-bdf9-0035bf82fa36",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2229,6 +2453,7 @@
           }
         },
         {
+          "id": "01318265-7b4d-8108-b079-0035b41f1e36",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2238,6 +2463,7 @@
           }
         },
         {
+          "id": "012d8265-7b49-8831-a2b9-0035a84e8236",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2247,6 +2473,7 @@
           }
         },
         {
+          "id": "01378265-7b51-8cb6-9539-00359ceaa636",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2256,6 +2483,7 @@
           }
         },
         {
+          "id": "01338265-7b4d-83df-87b9-00359186ca36",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2265,6 +2493,7 @@
           }
         },
         {
+          "id": "01078265-7b28-88f4-b9f9-003585b62e36",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2274,6 +2503,7 @@
           }
         },
         {
+          "id": "01058265-7b27-861d-ac79-00357a525236",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -2286,6 +2516,7 @@
       ],
       "texts": [
         {
+          "id": "4ea227da-e33c-8c55-9ed6-0bd813792d19",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -2336,6 +2567,7 @@
       ],
       "graphics": [
         {
+          "id": "0aa3761d-f1a2-8079-80e6-c0ad1b47429c",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -2346,6 +2578,7 @@
           }
         },
         {
+          "id": "0aa7761d-f1a6-8950-b366-c0ad0fe3669c",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2355,6 +2588,7 @@
           }
         },
         {
+          "id": "0aab761d-f1aa-8227-9c26-c0ad327bba9c",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2364,6 +2598,7 @@
           }
         },
         {
+          "id": "0aad761d-f1aa-84fe-8e66-c0ad26ab1e9c",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2373,6 +2608,7 @@
           }
         },
         {
+          "id": "0a97761d-f199-891d-b726-c0ad4943729c",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2382,6 +2618,7 @@
           }
         },
         {
+          "id": "0a99761d-f199-8bf4-a9a6-c0ad3ddf969c",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2391,6 +2628,7 @@
           }
         },
         {
+          "id": "0a9d761d-f19d-84cb-9266-c0ad6077ea9d",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2400,6 +2638,7 @@
           }
         },
         {
+          "id": "0aa1761d-f1a1-8da2-84e6-c0ad55140e9d",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2409,6 +2648,7 @@
           }
         },
         {
+          "id": "0abf761d-f1ba-8b31-9426-c0acbee2229c",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2418,6 +2658,7 @@
           }
         },
         {
+          "id": "0ac3761d-f1be-8408-86a6-c0acb37e469c",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -2430,6 +2671,7 @@
       ],
       "texts": [
         {
+          "id": "d802c465-d921-8baa-9b89-5dad59d5f0fc",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -2480,6 +2722,7 @@
       ],
       "graphics": [
         {
+          "id": "cbb8ecdd-92e3-88d1-b7c6-a00b4e93f61f",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -2490,6 +2733,7 @@
           }
         },
         {
+          "id": "cbbcecdd-92e7-81a8-aa46-a00b43301a1f",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2499,6 +2743,7 @@
           }
         },
         {
+          "id": "cbbeecdd-92e7-847f-9306-a00b65c86e1f",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2508,6 +2753,7 @@
           }
         },
         {
+          "id": "cbc2ecdd-92eb-8d56-8546-a00b59f7d21f",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2517,6 +2763,7 @@
           }
         },
         {
+          "id": "cbaaecdd-92d6-8b75-ae06-a00b7c90261f",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2526,6 +2773,7 @@
           }
         },
         {
+          "id": "cbaeecdd-92da-844c-a086-a00b712c4a1f",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2535,6 +2783,7 @@
           }
         },
         {
+          "id": "cbb2ecdd-92de-8d23-8946-a00b93c49e00",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2544,6 +2793,7 @@
           }
         },
         {
+          "id": "cbb4ecdd-92df-8ffa-bbc6-a00b8860c21f",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2553,6 +2803,7 @@
           }
         },
         {
+          "id": "cb9cecdd-92ca-8e19-8b06-a00af22ed61f",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2562,6 +2813,7 @@
           }
         },
         {
+          "id": "cba0ecdd-92ce-86f0-bd86-a00ae6cafa1f",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -2574,6 +2826,7 @@
       ],
       "texts": [
         {
+          "id": "0c4db8e6-6dbd-8ae2-bb42-8556684c25e4",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -2624,6 +2877,7 @@
       ],
       "graphics": [
         {
+          "id": "87b9fb89-5bb0-8069-b82c-901602a60bc2",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -2634,6 +2888,7 @@
           }
         },
         {
+          "id": "87bdfb89-5bb4-8940-85ec-90160e76a7c2",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2643,6 +2898,7 @@
           }
         },
         {
+          "id": "87bffb89-5bb4-8c17-9d2c-9015ebde53c2",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2652,6 +2908,7 @@
           }
         },
         {
+          "id": "87c3fb89-5bb8-84ee-aaac-9015f7422fc2",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2661,6 +2918,7 @@
           }
         },
         {
+          "id": "87abfb89-5ba4-830d-aeac-9016310efbc2",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2670,6 +2928,7 @@
           }
         },
         {
+          "id": "87affb89-5ba8-8be4-bc2c-90163c72d7c2",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2679,6 +2938,7 @@
           }
         },
         {
+          "id": "87b3fb89-5bac-84bb-936c-901619da83c2",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2688,6 +2948,7 @@
           }
         },
         {
+          "id": "87b5fb89-5bac-8792-a0ec-9016253e5fc2",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2697,6 +2958,7 @@
           }
         },
         {
+          "id": "87d5fb89-5bc8-8b21-8b6c-9015a640ebc1",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2706,6 +2968,7 @@
           }
         },
         {
+          "id": "87d7fb89-5bc9-8df8-992c-9015b21187c1",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -2718,6 +2981,7 @@
       ],
       "texts": [
         {
+          "id": "c5746b59-a215-8a1a-b095-77fdfd198fd0",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -2771,6 +3035,7 @@
       ],
       "graphics": [
         {
+          "id": "d291d893-dbb0-8754-85c1-2e7472580661",
           "layer": "fabrication",
           "shape": {
             "type": "circle",
@@ -2781,6 +3046,7 @@
           }
         },
         {
+          "id": "d28dd893-dbac-8e7d-b841-2e7466f42a61",
           "layer": "silkscreen",
           "shape": {
             "type": "circle",
@@ -2791,6 +3057,7 @@
           }
         },
         {
+          "id": "d299d893-dbb8-8902-a101-2e74898c7e61",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2800,6 +3067,7 @@
           }
         },
         {
+          "id": "d295d893-dbb4-802b-9341-2e747dbbe261",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2809,6 +3077,7 @@
           }
         },
         {
+          "id": "d29fd893-dbbc-84b0-bc01-2e74a0543661",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -2821,6 +3090,7 @@
       ],
       "texts": [
         {
+          "id": "d7d39ca3-7141-835d-8e1b-d588d60a5229",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -2874,6 +3144,7 @@
       ],
       "graphics": [
         {
+          "id": "bf2a73de-97bb-82c0-a9aa-41a5bcafad88",
           "layer": "fabrication",
           "shape": {
             "type": "circle",
@@ -2884,6 +3155,7 @@
           }
         },
         {
+          "id": "bf2873de-97bb-8fe9-b72a-41a5c8138988",
           "layer": "silkscreen",
           "shape": {
             "type": "circle",
@@ -2894,6 +3166,7 @@
           }
         },
         {
+          "id": "bf3273de-97c3-846e-84aa-41a5d3776588",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2903,6 +3176,7 @@
           }
         },
         {
+          "id": "bf2e73de-97bf-8b97-926a-41a5df480188",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -2912,6 +3186,7 @@
           }
         },
         {
+          "id": "bf1c73de-97af-8564-9fea-41a5eaabdd88",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -2924,6 +3199,7 @@
       ],
       "texts": [
         {
+          "id": "5b57823f-a3b0-88d1-930b-929635fdc67e",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -2977,6 +3253,7 @@
       ],
       "graphics": [
         {
+          "id": "b0602602-d498-8e5a-88f1-132f64d0b12e",
           "layer": "fabrication",
           "shape": {
             "type": "circle",
@@ -2987,6 +3264,7 @@
           }
         },
         {
+          "id": "b05e2602-d497-8b83-bb31-132f5900152e",
           "layer": "silkscreen",
           "shape": {
             "type": "circle",
@@ -2997,6 +3275,7 @@
           }
         },
         {
+          "id": "b05a2602-d493-82ac-adb1-132f4d9c392e",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3006,6 +3285,7 @@
           }
         },
         {
+          "id": "b0562602-d48f-89d5-a031-132f42385d2e",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3015,6 +3295,7 @@
           }
         },
         {
+          "id": "b06e2602-d4a4-8bb6-bf31-132f92cce12e",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -3027,6 +3308,7 @@
       ],
       "texts": [
         {
+          "id": "0368091e-a4fc-8f33-9311-bd273fa2f6bb",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -3080,6 +3362,7 @@
       ],
       "graphics": [
         {
+          "id": "6826a32d-5f46-8729-a73c-34e16c5fc8ac",
           "layer": "fabrication",
           "shape": {
             "type": "circle",
@@ -3090,6 +3373,7 @@
           }
         },
         {
+          "id": "6828a32d-5f47-8a00-b4fc-34e1783064ac",
           "layer": "silkscreen",
           "shape": {
             "type": "circle",
@@ -3100,6 +3384,7 @@
           }
         },
         {
+          "id": "682ca32d-5f4b-82d7-8c3c-34e1559810ac",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3109,6 +3394,7 @@
           }
         },
         {
+          "id": "6830a32d-5f4f-8bae-99bc-34e160fbecac",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3118,6 +3404,7 @@
           }
         },
         {
+          "id": "6818a32d-5f3a-89cd-9dbc-34e19ac8b8ad",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -3130,6 +3417,7 @@
       ],
       "texts": [
         {
+          "id": "f46b8c31-32e8-8bda-be81-0f15f24f645a",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -3180,6 +3468,7 @@
       ],
       "graphics": [
         {
+          "id": "a0008fde-d014-8137-a6f8-720cfa8e0e3e",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -3190,6 +3479,7 @@
           }
         },
         {
+          "id": "a0048fde-d017-8a0e-9978-720cef2a323e",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3199,6 +3489,7 @@
           }
         },
         {
+          "id": "9ffa8fde-d00f-8589-8bb8-720ce359963e",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3208,6 +3499,7 @@
           }
         },
         {
+          "id": "9ffc8fde-d010-8860-be38-720cd7f5ba3e",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3217,6 +3509,7 @@
           }
         },
         {
+          "id": "9ff28fde-d007-83db-b0b8-720ccc91de3e",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -3229,6 +3522,7 @@
       ],
       "texts": [
         {
+          "id": "ff4f32e2-49c5-8d30-b97a-c97f4075b558",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -3279,6 +3573,7 @@
       ],
       "graphics": [
         {
+          "id": "9b853633-2081-8cf1-a07d-332016ffc896",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -3289,6 +3584,7 @@
           }
         },
         {
+          "id": "9b873633-2081-8fc8-adfd-33202263a496",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3298,6 +3594,7 @@
           }
         },
         {
+          "id": "9b8b3633-2085-889f-853d-331fffcb5096",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3307,6 +3604,7 @@
           }
         },
         {
+          "id": "9b8f3633-2089-8176-92bd-33200b2f2c96",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3316,6 +3614,7 @@
           }
         },
         {
+          "id": "9b773633-2074-8f95-a9fd-331fe896d896",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3325,6 +3624,7 @@
           }
         },
         {
+          "id": "9b7b3633-2078-886c-b7bd-331ff4677496",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3334,6 +3634,7 @@
           }
         },
         {
+          "id": "9b7d3633-2079-8b43-8efd-331fd1cf2096",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3343,6 +3644,7 @@
           }
         },
         {
+          "id": "9b813633-207d-841a-9c7d-331fdd32fc96",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3352,6 +3654,7 @@
           }
         },
         {
+          "id": "9b693633-2068-8239-8d3d-33207364e897",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -3364,6 +3667,7 @@
       ],
       "texts": [
         {
+          "id": "fee72db6-4814-8402-9039-7e5d63e845d3",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -3414,6 +3718,7 @@
       ],
       "graphics": [
         {
+          "id": "00e26d87-e6ca-8081-85de-57306383a272",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -3424,6 +3729,7 @@
           }
         },
         {
+          "id": "00e46d87-e6cb-8358-939e-57306f543e72",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3433,6 +3739,7 @@
           }
         },
         {
+          "id": "00e86d87-e6cf-8c2f-aade-57304cbbea72",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3442,6 +3749,7 @@
           }
         },
         {
+          "id": "00ec6d87-e6d3-8506-b85e-5730581fc672",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3451,6 +3759,7 @@
           }
         },
         {
+          "id": "00d46d87-e6be-8325-bc5e-573091ec9272",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -3463,6 +3772,7 @@
       ],
       "texts": [
         {
+          "id": "ab9e825e-7cdb-89d2-a40c-9a7989618b33",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -3513,6 +3823,7 @@
       ],
       "graphics": [
         {
+          "id": "1377d3e3-587a-8891-8f9b-1c188ced2c95",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -3523,6 +3834,7 @@
           }
         },
         {
+          "id": "137bd3e3-587e-8168-821b-1c1881895095",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3532,6 +3844,7 @@
           }
         },
         {
+          "id": "137dd3e3-587e-843f-aadb-1c18a421a495",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3541,6 +3854,7 @@
           }
         },
         {
+          "id": "1381d3e3-5882-8d16-9d5b-1c1898bdc895",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3550,6 +3864,7 @@
           }
         },
         {
+          "id": "1369d3e3-586e-8b35-995b-1c185ef0fc95",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3559,6 +3874,7 @@
           }
         },
         {
+          "id": "136dd3e3-5872-840c-8bdb-1c18538d2095",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3568,6 +3884,7 @@
           }
         },
         {
+          "id": "136fd3e3-5872-86e3-b49b-1c1876257495",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3577,6 +3894,7 @@
           }
         },
         {
+          "id": "1373d3e3-5876-8fba-a6db-1c186a54d895",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3586,6 +3904,7 @@
           }
         },
         {
+          "id": "135bd3e3-5861-8dd9-bc5b-1c18e9524c96",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -3598,6 +3917,7 @@
       ],
       "texts": [
         {
+          "id": "51d0d331-0e88-89a2-bd54-35f671a2a9ac",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -3648,6 +3968,7 @@
       ],
       "graphics": [
         {
+          "id": "7a82911f-4128-888e-b0f6-fd5c7d412eab",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -3658,6 +3979,7 @@
           }
         },
         {
+          "id": "7a80911f-4127-85b7-beb6-fd5c8911caab",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3667,6 +3989,7 @@
           }
         },
         {
+          "id": "7a7c911f-4123-8ce0-95f6-fd5c667976ab",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3676,6 +3999,7 @@
           }
         },
         {
+          "id": "7a78911f-4120-8409-a376-fd5c71dd52ab",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3685,6 +4009,7 @@
           }
         },
         {
+          "id": "7a74911f-411c-8b32-a776-fd5cabaa1eab",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3694,6 +4019,7 @@
           }
         },
         {
+          "id": "7a72911f-411b-885b-b4f6-fd5cb70dfaab",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3703,6 +4029,7 @@
           }
         },
         {
+          "id": "7a6e911f-4117-8f84-8c36-fd5c9475a6ab",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3712,6 +4039,7 @@
           }
         },
         {
+          "id": "7a6a911f-4113-86ad-99b6-fd5c9fd982ab",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3721,6 +4049,7 @@
           }
         },
         {
+          "id": "7a9e911f-4140-8346-9db6-fd5cd9a64eac",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -3733,6 +4062,7 @@
       ],
       "texts": [
         {
+          "id": "c5fd8116-816b-850f-b891-f13161915139",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -3783,6 +4113,7 @@
       ],
       "graphics": [
         {
+          "id": "1d18e140-4701-86bf-a3ed-96366fde1835",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -3793,6 +4124,7 @@
           }
         },
         {
+          "id": "1d1ae140-4702-8996-b16d-96367b41f435",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3802,6 +4134,7 @@
           }
         },
         {
+          "id": "1d10e140-46f9-8511-88ad-963658a9a035",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3811,6 +4144,7 @@
           }
         },
         {
+          "id": "1d14e140-46fd-8de8-962d-9636640d7c35",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3820,6 +4154,7 @@
           }
         },
         {
+          "id": "1d0ae140-46f5-8963-ad6d-963641752835",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3829,6 +4164,7 @@
           }
         },
         {
+          "id": "1d0ee140-46f9-823a-bb2d-96364d45c435",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3838,6 +4174,7 @@
           }
         },
         {
+          "id": "1d04e140-46f0-8db5-926d-96362aad7035",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3847,6 +4184,7 @@
           }
         },
         {
+          "id": "1d06e140-46f1-808c-9fed-963636114c35",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3856,6 +4194,7 @@
           }
         },
         {
+          "id": "1cfce140-46e9-8c07-b72d-96361378f834",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -3868,6 +4207,7 @@
       ],
       "texts": [
         {
+          "id": "b460aef8-4012-80b8-8ab6-9a748f34ddb9",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -3921,6 +4261,7 @@
       ],
       "graphics": [
         {
+          "id": "06815814-879e-83a1-9c7d-13eca2115f8b",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -3931,6 +4272,7 @@
           }
         },
         {
+          "id": "06855814-87a2-8c78-8efd-13ec96ad838b",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3940,6 +4282,7 @@
           }
         },
         {
+          "id": "06895814-87a6-854f-b7bd-13ecb945d78b",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3949,6 +4292,7 @@
           }
         },
         {
+          "id": "068b5814-87a6-8826-aa3d-13ecade1fb8b",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3958,6 +4302,7 @@
           }
         },
         {
+          "id": "06735814-8792-8645-a63d-13ec74152f8b",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3967,6 +4312,7 @@
           }
         },
         {
+          "id": "06775814-8796-8f1c-98bd-13ec68b1538b",
           "layer": "fabrication",
           "shape": {
             "type": "line",
@@ -3976,6 +4322,7 @@
           }
         },
         {
+          "id": "067b5814-879a-87f3-817d-13ec8b49a78b",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -3985,6 +4332,7 @@
           }
         },
         {
+          "id": "067d5814-879a-8aca-b3bd-13ec7f790b8b",
           "layer": "fabrication",
           "shape": {
             "type": "line",
@@ -3994,6 +4342,7 @@
           }
         },
         {
+          "id": "06675814-8789-8ee9-893d-13ecfe767f8c",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4003,6 +4352,7 @@
           }
         },
         {
+          "id": "06695814-8789-81c0-bbbd-13ecf312a38c",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4012,6 +4362,7 @@
           }
         },
         {
+          "id": "b61531e2-7829-82ce-b6c9-e0844ef60790",
           "layer": "fabrication",
           "shape": {
             "type": "line",
@@ -4021,6 +4372,7 @@
           }
         },
         {
+          "id": "b61131e2-7825-89f7-a909-e08443256b90",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -4033,6 +4385,7 @@
       ],
       "texts": [
         {
+          "id": "a5c06e0d-7fba-84f2-ae44-b37d685b78a3",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -4086,6 +4439,7 @@
       ],
       "graphics": [
         {
+          "id": "9a633038-59af-86b2-a3b0-ee0db1d6cb52",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -4096,6 +4450,7 @@
           }
         },
         {
+          "id": "9a5f3038-59ab-8ddb-b170-ee0dbda76752",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4105,6 +4460,7 @@
           }
         },
         {
+          "id": "9a5d3038-59ab-8b04-88b0-ee0d9b0f1352",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4114,6 +4470,7 @@
           }
         },
         {
+          "id": "9a593038-59a7-822d-9630-ee0da672ef52",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4123,6 +4480,7 @@
           }
         },
         {
+          "id": "9a713038-59bb-840e-9a30-ee0de03fbb52",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4132,6 +4490,7 @@
           }
         },
         {
+          "id": "9a6d3038-59b7-8b37-a7b0-ee0deba39752",
           "layer": "fabrication",
           "shape": {
             "type": "line",
@@ -4141,6 +4500,7 @@
           }
         },
         {
+          "id": "9a693038-59b4-8260-bef0-ee0dc90b4352",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4150,6 +4510,7 @@
           }
         },
         {
+          "id": "9a673038-59b3-8f89-8c70-ee0dd46f1f52",
           "layer": "fabrication",
           "shape": {
             "type": "line",
@@ -4159,6 +4520,7 @@
           }
         },
         {
+          "id": "9a7f3038-59c8-816a-b6f0-ee0d5571ab51",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4168,6 +4530,7 @@
           }
         },
         {
+          "id": "9a7b3038-59c4-8893-84b0-ee0d61424751",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4177,6 +4540,7 @@
           }
         },
         {
+          "id": "fe0013c0-60f6-8ae7-a6c5-cb1f2ef872ea",
           "layer": "fabrication",
           "shape": {
             "type": "line",
@@ -4186,6 +4550,7 @@
           }
         },
         {
+          "id": "fe0213c0-60f7-8dbe-9945-cb1f239496ea",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -4198,6 +4563,7 @@
       ],
       "texts": [
         {
+          "id": "e1c12eeb-5933-81ab-a7ea-77913f135896",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -4251,6 +4617,7 @@
       ],
       "graphics": [
         {
+          "id": "e95473b0-ac7a-819c-b6ec-0088599ec5b5",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -4261,6 +4628,7 @@
           }
         },
         {
+          "id": "e95073b0-ac76-88c5-a96c-00884e3ae9b5",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4270,6 +4638,7 @@
           }
         },
         {
+          "id": "e95a73b0-ac7f-8d4a-922c-008870d33db5",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4279,6 +4648,7 @@
           }
         },
         {
+          "id": "e95673b0-ac7b-8473-846c-00886502a1b5",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4288,6 +4658,7 @@
           }
         },
         {
+          "id": "e96073b0-ac83-88f8-ad2c-0088879af5b5",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4297,6 +4668,7 @@
           }
         },
         {
+          "id": "e95e73b0-ac83-8621-9fac-00887c3719b5",
           "layer": "fabrication",
           "shape": {
             "type": "line",
@@ -4306,6 +4678,7 @@
           }
         },
         {
+          "id": "e96873b0-ac8b-8aa6-886c-00889ecf6db5",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4315,6 +4688,7 @@
           }
         },
         {
+          "id": "e96473b0-ac87-81cf-baec-0088936b91b5",
           "layer": "fabrication",
           "shape": {
             "type": "line",
@@ -4324,6 +4698,7 @@
           }
         },
         {
+          "id": "e93873b0-ac62-86e4-a3ac-0088b603e5b5",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4333,6 +4708,7 @@
           }
         },
         {
+          "id": "e93473b0-ac5e-8e0d-962c-0088aaa009b5",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4342,6 +4718,7 @@
           }
         },
         {
+          "id": "e9d6cf35-0d72-8fa5-b006-33946cd873c8",
           "layer": "fabrication",
           "shape": {
             "type": "line",
@@ -4351,6 +4728,7 @@
           }
         },
         {
+          "id": "e9dacf35-0d75-887c-bd86-3394783c4fc8",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -4363,6 +4741,7 @@
       ],
       "texts": [
         {
+          "id": "98240374-62d6-8745-b8f2-cfa530325101",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -4427,6 +4806,7 @@
       ],
       "graphics": [
         {
+          "id": "1953d44f-5b9d-8983-a3eb-39dd0dea3e3c",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -4437,6 +4817,7 @@
           }
         },
         {
+          "id": "1955d44f-5b9e-8c5a-962b-39dd0219a23c",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4446,6 +4827,7 @@
           }
         },
         {
+          "id": "194bd44f-5b95-87d5-88ab-39dcf6b5c63c",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4455,6 +4837,7 @@
           }
         },
         {
+          "id": "194fd44f-5b99-80ac-bb2b-39dceb51ea3b",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4464,6 +4847,7 @@
           }
         },
         {
+          "id": "195fd44f-5ba6-80df-9a2b-39dd3be66e3c",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4473,6 +4857,7 @@
           }
         },
         {
+          "id": "1963d44f-5baa-89b6-8cab-39dd3082923c",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4482,6 +4867,7 @@
           }
         },
         {
+          "id": "1959d44f-5ba2-8531-beeb-39dd24b1f63c",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -4494,6 +4880,7 @@
       ],
       "texts": [
         {
+          "id": "b3c9c795-4f91-86d4-a78b-76b091a0d07f",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -4572,6 +4959,7 @@
       ],
       "graphics": [
         {
+          "id": "19cf8804-8c50-8ef4-bb34-2ccbc3e11aaa",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -4582,6 +4970,7 @@
           }
         },
         {
+          "id": "19cd8804-8c50-8c1d-adb4-2ccbb87d3eaa",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4591,6 +4980,7 @@
           }
         },
         {
+          "id": "19d78804-8c58-80a2-9ff4-2ccbacaca2aa",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4600,6 +4990,7 @@
           }
         },
         {
+          "id": "19d38804-8c54-87cb-9274-2ccba148c6aa",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4609,6 +5000,7 @@
           }
         },
         {
+          "id": "19dd8804-8c5d-8c50-84f4-2ccb95e4eaaa",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4618,6 +5010,7 @@
           }
         },
         {
+          "id": "19d98804-8c59-8379-b734-2ccb8a144eaa",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -4630,6 +5023,7 @@
       ],
       "texts": [
         {
+          "id": "56fae9b7-9196-87fd-ad2f-188dd813ab78",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -4698,6 +5092,7 @@
       ],
       "graphics": [
         {
+          "id": "10e8a7cb-b7c7-8a8b-a579-8d6d169591f4",
           "layer": "silkscreen",
           "shape": {
             "type": "arc",
@@ -4709,6 +5104,7 @@
           }
         },
         {
+          "id": "10eaa7cb-b7c7-8d62-b2f9-8d6d21f96df4",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4718,6 +5114,7 @@
           }
         },
         {
+          "id": "10e0a7cb-b7bf-88dd-8a39-8d6cff6119f4",
           "layer": "fabrication",
           "shape": {
             "type": "line",
@@ -4727,6 +5124,7 @@
           }
         },
         {
+          "id": "10e4a7cb-b7c3-81b4-97b9-8d6d0ac4f5f4",
           "layer": "fabrication",
           "shape": {
             "type": "arc",
@@ -4738,6 +5136,7 @@
           }
         },
         {
+          "id": "10f6a7cb-b7d3-87e7-aef9-8d6ce82ca1f4",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -4750,6 +5149,7 @@
       ],
       "texts": [
         {
+          "id": "cee46637-ef02-825c-b428-833acb3e02a7",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -4803,6 +5203,7 @@
       ],
       "graphics": [
         {
+          "id": "a53af060-4399-8b63-83f3-18df1c77b1f1",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -4813,6 +5214,7 @@
           }
         },
         {
+          "id": "a53ef060-439d-843a-9173-18df27db8df1",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4822,6 +5224,7 @@
           }
         },
         {
+          "id": "a534f060-4395-8fb5-a8b3-18df054339f1",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4831,6 +5234,7 @@
           }
         },
         {
+          "id": "a536f060-4395-828c-b633-18df10a715f1",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4840,6 +5244,7 @@
           }
         },
         {
+          "id": "a548f060-43a6-88bf-8d73-18deee0ec1f1",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4849,6 +5254,7 @@
           }
         },
         {
+          "id": "a54af060-43a6-8b96-9b33-18def9df5df1",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4858,6 +5264,7 @@
           }
         },
         {
+          "id": "a540f060-439e-8711-b273-18ded74709f1",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -4870,6 +5277,7 @@
       ],
       "texts": [
         {
+          "id": "cdea8e60-1f6a-85b4-904d-841dbaf2c780",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -4923,6 +5331,7 @@
       ],
       "graphics": [
         {
+          "id": "af6c1365-0c18-8be7-acb7-c3fed5a0e656",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -4933,6 +5342,7 @@
           }
         },
         {
+          "id": "af6e1365-0c18-8ebe-9f37-c3feca3d0a56",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4942,6 +5352,7 @@
           }
         },
         {
+          "id": "af641365-0c10-8a39-87f7-c3feecd55e56",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4951,6 +5362,7 @@
           }
         },
         {
+          "id": "af681365-0c14-8310-ba77-c3fee1718256",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4960,6 +5372,7 @@
           }
         },
         {
+          "id": "af5e1365-0c0c-8e8b-b677-c3fea7a4b655",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4969,6 +5382,7 @@
           }
         },
         {
+          "id": "af601365-0c0c-8162-a8f7-c3fe9c40da55",
           "layer": "fabrication",
           "shape": {
             "type": "line",
@@ -4978,6 +5392,7 @@
           }
         },
         {
+          "id": "af561365-0c04-8cdd-91b7-c3febed92e56",
           "layer": "fabrication",
           "shape": {
             "type": "line",
@@ -4987,6 +5402,7 @@
           }
         },
         {
+          "id": "af5a1365-0c08-85b4-83f7-c3feb3089256",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -4996,6 +5412,7 @@
           }
         },
         {
+          "id": "af861365-0c2d-809f-9977-c3ff32060656",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -5008,6 +5425,7 @@
       ],
       "texts": [
         {
+          "id": "20580732-1ec8-89e0-8d8e-6673c87b8c50",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -5061,6 +5479,7 @@
       ],
       "graphics": [
         {
+          "id": "32ae4c7e-7842-8a43-a544-9d0d2a6bead0",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -5071,6 +5490,7 @@
           }
         },
         {
+          "id": "32b24c7e-7846-831a-97c4-9d0d1f080ed0",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5080,6 +5500,7 @@
           }
         },
         {
+          "id": "32a84c7e-783e-8e95-8a04-9d0d133772d0",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5089,6 +5510,7 @@
           }
         },
         {
+          "id": "32ac4c7e-7842-876c-bc84-9d0d07d396d0",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5098,6 +5520,7 @@
           }
         },
         {
+          "id": "32bc4c7e-784f-879f-af04-9d0cfc6fbad0",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5107,6 +5530,7 @@
           }
         },
         {
+          "id": "32c04c7e-7853-8076-a144-9d0cf09f1ed0",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5116,6 +5540,7 @@
           }
         },
         {
+          "id": "32b64c7e-784a-8bf1-93c4-9d0ce53b42d0",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -5128,6 +5553,7 @@
       ],
       "texts": [
         {
+          "id": "9ce13ca8-640e-8f94-bd15-93cebc91c013",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -5178,6 +5604,7 @@
       ],
       "graphics": [
         {
+          "id": "86988790-8e76-860e-be80-d75e14117f23",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -5188,6 +5615,7 @@
           }
         },
         {
+          "id": "86948790-8e72-8d37-8c00-d75e1f755b23",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5197,6 +5625,7 @@
           }
         },
         {
+          "id": "86908790-8e6e-8460-a340-d75dfcdd0723",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5206,6 +5635,7 @@
           }
         },
         {
+          "id": "868e8790-8e6d-8189-b0c0-d75e0840e323",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5215,6 +5645,7 @@
           }
         },
         {
+          "id": "868a8790-8e69-88b2-8800-d75de5a88f23",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5224,6 +5655,7 @@
           }
         },
         {
+          "id": "86868790-8e66-8fdb-95c0-d75df1792b23",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5233,6 +5665,7 @@
           }
         },
         {
+          "id": "86848790-8e65-8d04-ad00-d75dcee0d722",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5242,6 +5675,7 @@
           }
         },
         {
+          "id": "86808790-8e61-842d-ba80-d75dda44b322",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5251,6 +5685,7 @@
           }
         },
         {
+          "id": "86b28790-8e8b-8ac6-91c0-d75db7ac5f22",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -5263,6 +5698,7 @@
       ],
       "texts": [
         {
+          "id": "1199ac97-e691-8d8f-bf01-98310e39e6aa",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -5316,6 +5752,7 @@
       ],
       "graphics": [
         {
+          "id": "30092940-18cb-82d2-bbeb-131a67f5d025",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -5326,6 +5763,7 @@
           }
         },
         {
+          "id": "30052940-18c7-89fb-896b-131a7359ac25",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5335,6 +5773,7 @@
           }
         },
         {
+          "id": "30012940-18c3-8124-96eb-131a7ebd8825",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5344,6 +5783,7 @@
           }
         },
         {
+          "id": "2fff2940-18c2-8e4d-a4ab-131a8a8e2425",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5353,6 +5793,7 @@
           }
         },
         {
+          "id": "30152940-18d3-8a2e-b22b-131a95f20025",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5362,6 +5803,7 @@
           }
         },
         {
+          "id": "30132940-18d3-8757-bfab-131aa155dc25",
           "layer": "silkscreen",
           "shape": {
             "type": "circle",
@@ -5372,6 +5814,7 @@
           }
         },
         {
+          "id": "300f2940-18cf-8e80-8d6b-131aad267825",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -5384,6 +5827,7 @@
       ],
       "texts": [
         {
+          "id": "1de36d7e-143f-84cb-a654-9d63cddb96fe",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -5437,6 +5881,7 @@
       ],
       "graphics": [
         {
+          "id": "a14df59f-bd83-8ba1-a3ac-2217c0f4c145",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -5447,6 +5892,7 @@
           }
         },
         {
+          "id": "a151f59f-bd87-8478-95ec-2217b5242545",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5456,6 +5902,7 @@
           }
         },
         {
+          "id": "a155f59f-bd8b-8d4f-886c-2217a9c04945",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5465,6 +5912,7 @@
           }
         },
         {
+          "id": "a157f59f-bd8c-8026-baec-22179e5c6d44",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5474,6 +5922,7 @@
           }
         },
         {
+          "id": "a13ff59f-bd77-8e45-99ec-2217eef0f145",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5483,6 +5932,7 @@
           }
         },
         {
+          "id": "a143f59f-bd7b-871c-8c6c-2217e38d1545",
           "layer": "silkscreen",
           "shape": {
             "type": "circle",
@@ -5493,6 +5943,7 @@
           }
         },
         {
+          "id": "a147f59f-bd7f-8ff3-beac-2217d7bc7945",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -5505,6 +5956,7 @@
       ],
       "texts": [
         {
+          "id": "e31f5a81-224a-8cf2-b228-2589d730a487",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -5583,6 +6035,7 @@
       ],
       "graphics": [
         {
+          "id": "658524d1-acac-8220-8a81-849c0d32cd7d",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -5593,6 +6046,7 @@
           }
         },
         {
+          "id": "658124d1-aca8-8949-9801-849c1896a97d",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5602,6 +6056,7 @@
           }
         },
         {
+          "id": "658d24d1-acb4-83ce-a5c1-849c2467457d",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5611,6 +6066,7 @@
           }
         },
         {
+          "id": "658924d1-acb0-8af7-b341-849c2fcb217d",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5620,6 +6076,7 @@
           }
         },
         {
+          "id": "657724d1-aca0-84c4-9441-849bdf369d7c",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5629,6 +6086,7 @@
           }
         },
         {
+          "id": "657524d1-ac9f-81ed-a1c1-849bea9a797c",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5638,6 +6096,7 @@
           }
         },
         {
+          "id": "657f24d1-aca7-8672-af41-849bf5fe557c",
           "layer": "silkscreen",
           "shape": {
             "type": "circle",
@@ -5648,6 +6107,7 @@
           }
         },
         {
+          "id": "657b24d1-aca4-8d9b-bd01-849c01cef17c",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -5660,6 +6120,7 @@
       ],
       "texts": [
         {
+          "id": "ecfe90f2-fdd1-80b1-8973-21570cb553be",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -5713,6 +6174,7 @@
       ],
       "graphics": [
         {
+          "id": "4694bb4c-5976-8d28-9eb1-dc9fed28c5f8",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -5723,6 +6185,7 @@
           }
         },
         {
+          "id": "4692bb4c-5976-8a51-9131-dc9fe1c4e9f8",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5732,6 +6195,7 @@
           }
         },
         {
+          "id": "469cbb4c-597e-8ed6-b9f1-dca0045d3df8",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5741,6 +6205,7 @@
           }
         },
         {
+          "id": "4698bb4c-597a-85ff-ac31-dc9ff88ca1f8",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5750,6 +6215,7 @@
           }
         },
         {
+          "id": "4686bb4c-596a-8fcc-94f1-dca01b24f5f9",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5759,6 +6225,7 @@
           }
         },
         {
+          "id": "4684bb4c-5969-8cf5-8771-dca00fc119f9",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -5771,6 +6238,7 @@
       ],
       "texts": [
         {
+          "id": "5db46365-cbb9-83b9-bec1-caa3c61fc721",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -5824,6 +6292,7 @@
       ],
       "graphics": [
         {
+          "id": "5a8fc7a7-a06a-8b9e-ac24-6230a9345dbb",
           "layer": "fabrication",
           "shape": {
             "type": "rect",
@@ -5834,6 +6303,7 @@
           }
         },
         {
+          "id": "5a8bc7a7-a066-82c7-9e64-62309d63c1bb",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5843,6 +6313,7 @@
           }
         },
         {
+          "id": "5a87c7a7-a062-89f0-90e4-623091ffe5bb",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5852,6 +6323,7 @@
           }
         },
         {
+          "id": "5a83c7a7-a05f-8119-8364-6230869c09bb",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5861,6 +6333,7 @@
           }
         },
         {
+          "id": "5a81c7a7-a05e-8e42-a264-6230d7308dbb",
           "layer": "silkscreen",
           "shape": {
             "type": "line",
@@ -5870,6 +6343,7 @@
           }
         },
         {
+          "id": "5a7dc7a7-a05a-856b-94e4-6230cbccb1bb",
           "layer": "courtyard",
           "shape": {
             "type": "rect",
@@ -5882,6 +6356,7 @@
       ],
       "texts": [
         {
+          "id": "394edbc2-a914-8a9f-bb67-1c45fa4761ee",
           "layer": "silkscreen",
           "text": {
             "text": "${REF}",
@@ -6040,7 +6515,7 @@
         "library": "5ce10000-0000-4000-8000-000000000001",
         "library_name": "Built-in",
         "part": "5ce10000-0000-4000-9000-1596e0022042",
-        "content_hash": "4fa719c68573a69b"
+        "content_hash": "1f6b23546d1af8f9"
       }
     },
     {
@@ -6186,7 +6661,7 @@
         "library": "5ce10000-0000-4000-8000-000000000001",
         "library_name": "Built-in",
         "part": "5ce10000-0000-4000-9000-f5f6c40b8a2b",
-        "content_hash": "1a0af2bf80c7e4bb"
+        "content_hash": "65c1330198838f4f"
       }
     },
     {
@@ -6434,7 +6909,7 @@
         "library": "5ce10000-0000-4000-8000-000000000001",
         "library_name": "Built-in",
         "part": "5ce10000-0000-4000-9000-a47b041f5342",
-        "content_hash": "5ddc23706e5fc6d6"
+        "content_hash": "9b075f1cac517531"
       }
     },
     {
@@ -6616,7 +7091,7 @@
         "library": "5ce10000-0000-4000-8000-000000000001",
         "library_name": "Built-in",
         "part": "5ce10000-0000-4000-9000-7d4165cb34a4",
-        "content_hash": "ba37ce9df4912689"
+        "content_hash": "518871df651bad2c"
       }
     },
     {
@@ -6730,7 +7205,7 @@
         "library": "5ce10000-0000-4000-8000-000000000001",
         "library_name": "Built-in",
         "part": "5ce10000-0000-4000-9000-a4ce8e41411b",
-        "content_hash": "c12aa9413cc8fafb"
+        "content_hash": "ddbef91d12fbb599"
       }
     },
     {
@@ -6844,7 +7319,7 @@
         "library": "5ce10000-0000-4000-8000-000000000001",
         "library_name": "Built-in",
         "part": "5ce10000-0000-4000-9000-e4ce985c3205",
-        "content_hash": "850d2a4b0524025e"
+        "content_hash": "ba61447c19d495e7"
       }
     },
     {
@@ -7024,7 +7499,7 @@
         "library": "5ce10000-0000-4000-8000-000000000001",
         "library_name": "Built-in",
         "part": "5ce10000-0000-4000-9000-467040fc756f",
-        "content_hash": "1d7b8ff06f659700"
+        "content_hash": "28ba7ba1f3369756"
       }
     },
     {
@@ -7056,7 +7531,7 @@
         "library": "5ce10000-0000-4000-8000-000000000001",
         "library_name": "Built-in",
         "part": "5ce10000-0000-4000-9000-c2699b2b9768",
-        "content_hash": "7109318bec706660"
+        "content_hash": "50bf4125d029dcc0"
       }
     },
     {
@@ -7088,7 +7563,7 @@
         "library": "5ce10000-0000-4000-8000-000000000001",
         "library_name": "Built-in",
         "part": "5ce10000-0000-4000-9000-2317d9697b26",
-        "content_hash": "fcb239a97ed26261"
+        "content_hash": "bf631fdb3d819daf"
       }
     }
   ]

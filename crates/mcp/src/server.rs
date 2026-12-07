@@ -915,9 +915,9 @@ impl PcbTools {
         direction (degrees from pos toward the body: 0 for a pin on the left side, 180 \
         right, 270 top, 90 bottom), length (default 2.54 mm), kind (input, output, \
         bidirectional, tri_state, passive, power_in, power_out, open_collector, \
-        not_connected). Graphics are shapes ({\"type\": \"rect\", \"a\": [x, y], \"b\": [x, y], \
+        not_connected). Graphics are {\"id\"?, \"shape\": …} or just the shape ({\"type\": \"rect\", \"a\": [x, y], \"b\": [x, y], \
         \"width\": 254000, \"fill\": true}, line a/b (dashed with \"dash\": {\"dash\": 1000000, \
-        \"gap\": 500000}), circle center/radius, arc, polygon points). Texts: text (${REF}, ${VALUE} show the component's), pos, size, halign, \
+        \"gap\": 500000}), circle center/radius, arc, polygon points). Texts are {\"id\"?, \"text\": {…}} or just the text: text (${REF}, ${VALUE} show the component's), pos, size, halign, \
         valign; width defaults to size/7.\n\
         - lib_footprint: name, description, pads, graphics, texts. Pad: name (as in the \
         datasheet), pos (centre), size [w, h], shape ({\"type\": \"rect\"}, round_rect with \

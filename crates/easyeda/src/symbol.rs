@@ -69,8 +69,8 @@ pub fn convert(text_: &str, code: &str, name: &str) -> Result<ESymbol, String> {
             id: Id::derived(&["easyeda-symbol", code, &u.to_string()]),
             name: if several { format!("{name} {letter}") } else { name.to_string() },
             category: String::new(),
-            graphics: Vec::new(),
-            texts: Vec::new(),
+            graphics: Store::default(),
+            texts: Store::default(),
             pins: Store::default(),
             attribution: None,
         };
@@ -122,14 +122,14 @@ pub fn convert(text_: &str, code: &str, name: &str) -> Result<ESymbol, String> {
                 }
                 "POLY" => {
                     let pts: Vec<Point> = numbers(&r[2]).as_chunks::<2>().0.iter().map(|c| p(c[0], c[1])).collect();
-                    sym.graphics.extend(polyline(&pts, LINE));
+                    polyline(&pts, LINE).into_iter().for_each(|s| sym.push_shape(s));
                 }
                 "RECT" => {
                     let (Some(x1), Some(y1), Some(x2), Some(y2)) = (num(r, 2), num(r, 3), num(r, 4), num(r, 5)) else {
                         continue;
                     };
                     let radius = (num(r, 6).unwrap_or(0.0) * UNIT).round() as Coord;
-                    sym.graphics.push(Shape::Rect {
+                    sym.push_shape(Shape::Rect {
                         a: p(x1, y1),
                         b: p(x2, y2),
                         width: LINE,
@@ -141,7 +141,7 @@ pub fn convert(text_: &str, code: &str, name: &str) -> Result<ESymbol, String> {
                 "CIRCLE" => {
                     let (Some(x), Some(y), Some(rad)) = (num(r, 2), num(r, 3), num(r, 4)) else { continue };
                     let radius = (rad * UNIT).round() as Coord;
-                    sym.graphics.push(Shape::Circle { center: p(x, y), radius, width: LINE, fill: false, dash: None });
+                    sym.push_shape(Shape::Circle { center: p(x, y), radius, width: LINE, fill: false, dash: None });
                 }
                 "ELLIPSE" => {
                     let (Some(x), Some(y), Some(rx), Some(ry)) = (num(r, 2), num(r, 3), num(r, 4), num(r, 5)) else {
@@ -150,13 +150,7 @@ pub fn convert(text_: &str, code: &str, name: &str) -> Result<ESymbol, String> {
                     let rot = num(r, 6).unwrap_or(0.0).to_radians();
                     if (rx - ry).abs() < 1e-6 {
                         let radius = (rx * UNIT).round() as Coord;
-                        sym.graphics.push(Shape::Circle {
-                            center: p(x, y),
-                            radius,
-                            width: LINE,
-                            fill: false,
-                            dash: None,
-                        });
+                        sym.push_shape(Shape::Circle { center: p(x, y), radius, width: LINE, fill: false, dash: None });
                     } else {
                         let points = (0..48)
                             .map(|i| {
@@ -165,13 +159,13 @@ pub fn convert(text_: &str, code: &str, name: &str) -> Result<ESymbol, String> {
                                 p(x + ex * rot.cos() - ey * rot.sin(), y + ex * rot.sin() + ey * rot.cos())
                             })
                             .collect();
-                        sym.graphics.push(Shape::Polygon { points, width: LINE, fill: false, dash: None });
+                        sym.push_shape(Shape::Polygon { points, width: LINE, fill: false, dash: None });
                     }
                 }
                 "ARC" => match arc3(r) {
                     Some([a, m, b]) => {
                         let (a, m, b) = (p(a.0, a.1), p(m.0, m.1), p(b.0, b.1));
-                        sym.graphics.extend(arc_through(a, m, b, LINE));
+                        arc_through(a, m, b, LINE).into_iter().for_each(|s| sym.push_shape(s));
                     }
                     None => *skipped.entry("arc".into()).or_default() += 1,
                 },
@@ -179,7 +173,7 @@ pub fn convert(text_: &str, code: &str, name: &str) -> Result<ESymbol, String> {
                     let (Some(x), Some(y), Some(s)) = (num(r, 2), num(r, 3), text(r, 5)) else { continue };
                     let mut t = Text::new(s, p(x, y), TEXT_SIZE).aligned(HAlign::Left, VAlign::Bottom);
                     t.rotation = Angle::deg(num(r, 4).unwrap_or(0.0));
-                    sym.texts.push(t);
+                    sym.push_text(t);
                 }
                 other => *skipped.entry(other.to_lowercase()).or_default() += 1,
             }
@@ -269,7 +263,7 @@ pub(crate) fn arc_through(a: Point, m: Point, b: Point, width: Coord) -> Vec<Sha
 /// Reference above the unit's body and value below it, at its left edge.
 fn place_fields(sym: &mut Symbol) {
     let mut pts: Vec<Point> = sym.pins.iter().map(|p| p.pos).collect();
-    for g in &sym.graphics {
+    for g in sym.shapes() {
         let b = g.bounds();
         pts.extend([b.min, b.max]);
     }
@@ -279,7 +273,6 @@ fn place_fields(sym: &mut Symbol) {
         return;
     };
     let gap = TEXT_SIZE / 2;
-    sym.texts
-        .push(Text::new("${REF}", Point::new(min_x, max_y + gap), TEXT_SIZE).aligned(HAlign::Left, VAlign::Bottom));
-    sym.texts.push(Text::new("${VALUE}", Point::new(min_x, min_y - gap), TEXT_SIZE).aligned(HAlign::Left, VAlign::Top));
+    sym.push_text(Text::new("${REF}", Point::new(min_x, max_y + gap), TEXT_SIZE).aligned(HAlign::Left, VAlign::Bottom));
+    sym.push_text(Text::new("${VALUE}", Point::new(min_x, min_y - gap), TEXT_SIZE).aligned(HAlign::Left, VAlign::Top));
 }

@@ -65,6 +65,21 @@ things to do **later**.
   (`PartVariant::no_footprint`, "No footprint") has no connections; components using it
   are off the board (power flags, logos, KiCad's "exclude from board"). Off-board is a
   choice the part offers, never a free per-component switch.
+- Library format 3 (`element_ids`): the graphics and texts of symbols and footprints
+  have ids (`SymbolGraphic {id, shape}`, `SymbolText {id, text}`, `FootprintGraphic` and
+  `FootprintText` with an `id`; all four lists are `Store`s), so the editors address
+  them like pins and pads (`view::item::Elem::Graphic(Id)` / `Text(Id)`): a selection
+  survives undo and edits by someone else, where an index pointed at another element.
+  Content without ids of its own derives them from the owner and the place in the list
+  (`library::element_id`): the migration, the importers and generators
+  (`Symbol::push_shape` / `push_text`, `Footprint::push_graphic` / `push_text`,
+  `with_elements`), so importing again gives the same ids and a project's migrated copy
+  of a part has the ids its library has (the content hash covers them; `saved_files`
+  checks both). Gotcha: `push_*` are for content built in order; an editor adds elements
+  with ids of their own (`SymbolGraphic::new`), since a place in the list is taken again
+  after a deletion. In JSON an element's id may be left out (a new one): MCP's
+  `edit_library` also takes a symbol's bare shapes and texts. Old stored hashes follow
+  as in format 2.
 - Categories: `Part`, `Symbol` and `Footprint` each have a plain-text `category` (empty:
   none; not written then). There is no list of categories: `Library::categories` derives
   them (parts and symbols share one vocabulary, footprints have their own).
@@ -278,7 +293,8 @@ things to do **later**.
   gives new ids, keeps a refdes if it's free (so cut + paste keeps it) else the next
   one, imports missing parts (present ones win), then moves everything by
   `at - anchor`. Library item clips (pins, pads, graphics, texts) are pasted by
-  `view::item::paste_elems` as an `Update`. Version 2: an older clip is refused.
+  `view::item::paste_elems` as an `Update` (the copies get ids of their own). Version 3:
+  an older clip is refused.
   - A sheet symbol is copied with its sheet tree (`Sheet` objects parents first, then the
     sub-sheets' contents). Paste maps old sheet ids to new ones, names a top-level copy
     like `unique_sheet_name` (amp → amp2 → amp3) and drops copied title blocks. Only the

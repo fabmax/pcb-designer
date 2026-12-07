@@ -152,7 +152,8 @@ fn main() {
     let mut fp = doc.project().library.footprint_of(cap.id, cap.variants[0].id).unwrap().clone();
     let users = doc.project().schematic.components.iter().filter(|c| c.part == cap.id).count();
     let pad = fp.pads.ids().next().unwrap();
-    sym.graphics.push(Shape::line(Point::ZERO, Point::mm(1.0, 0.0), mm(0.2)));
+    let line_id = SymbolGraphic::new(Shape::line(Point::ZERO, Point::mm(1.0, 0.0), mm(0.2)));
+    let (line_id, _) = (line_id.id, sym.graphics.insert(line_id));
     let step = |doc: &mut Document, o: Object| {
         let t = Instant::now();
         doc.execute_grouped(editor_core::Command::Update { objects: vec![o] }, Some(77)).unwrap();
@@ -162,7 +163,7 @@ fn main() {
     let mut line = Vec::new();
     let mut pads = Vec::new();
     for i in 0..50 {
-        if let Some(Shape::Line { b, .. }) = sym.graphics.last_mut() {
+        if let Some(Shape::Line { b, .. }) = sym.graphics.get_mut(line_id).map(|g| &mut g.shape) {
             b.x += mm(0.1);
         }
         line.push(step(&mut doc, Object::LibSymbol(sym.clone())));

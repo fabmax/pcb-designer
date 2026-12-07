@@ -43,7 +43,8 @@ fn build_part_from_scratch_then_update_project() {
     placer.set_tool(Tool::Rect, view.content());
     placer.click(&mut lib.doc, &mut view, Point::mm(-5.08, -5.08)).unwrap();
     let rect = placer.click(&mut lib.doc, &mut view, Point::mm(5.08, 5.08)).unwrap();
-    assert_eq!(rect, Some(Elem::Graphic(0)));
+    let first = lib.library().symbols.iter().last().unwrap().graphics[0].id;
+    assert_eq!(rect, Some(Elem::Graphic(first)));
     placer.set_tool(Tool::Pin, view.content());
     assert_eq!(placer.settings.name, "1");
     for y in [2.54, 0.0] {
@@ -146,18 +147,19 @@ fn symbol_edits_mirror_delete_and_undo() {
     let anode = before.pins.iter().find(|p| p.name == "A").unwrap();
     let m = mirrored.pins.get(anode.id).unwrap();
     assert_eq!(m.direction, anode.direction.mirrored());
-    assert_eq!(mirrored.texts[0].pos, before.texts[0].pos, "centered texts stay on the axis");
+    assert_eq!(mirrored.texts[0].text.pos, before.texts[0].text.pos, "centered texts stay on the axis");
 
     // Delete a graphic by clicking its outline, then a pin; texts keep their indices valid.
     {
         let mut t = ItemTarget { doc: &mut lib.doc, view: &mut view };
         it.key(&mut t, KeyAction::Escape);
-        let bar = match &mirrored.graphics[1] {
+        let bar_id = mirrored.graphics[1].id;
+        let bar = match &mirrored.graphics[1].shape {
             Shape::Line { a, .. } => *a,
             other => panic!("{other:?}"),
         };
         click(&mut it, &mut t, bar);
-        assert_eq!(it.selection, vec![Elem::Graphic(1)]);
+        assert_eq!(it.selection, vec![Elem::Graphic(bar_id)]);
         it.key(&mut t, KeyAction::Delete);
     }
     assert_eq!(symbol(&lib, sym).graphics.len(), before.graphics.len() - 1);

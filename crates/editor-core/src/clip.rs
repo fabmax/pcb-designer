@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use model::*;
 
 /// Format version, also the marker that tells our clips from other text.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Clip {
@@ -43,9 +43,9 @@ pub enum ClipContent {
         #[serde(default)]
         pins: Vec<Pin>,
         #[serde(default)]
-        graphics: Vec<Shape>,
+        graphics: Vec<SymbolGraphic>,
         #[serde(default)]
-        texts: Vec<Text>,
+        texts: Vec<SymbolText>,
     },
     Footprint {
         #[serde(default)]

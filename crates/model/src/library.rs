@@ -75,6 +75,44 @@ impl Pin {
     }
 }
 
+/// The id of element `index` of the `kind` ("graphic", "text") list of the symbol or
+/// footprint `owner`, for content that has no ids of its own: imported, generated, and
+/// files saved before elements had ids. All of these derive the same way, so a project's
+/// copy of a part and its library agree (the part's content hash covers the ids).
+pub fn element_id(owner: Id, kind: &str, index: usize) -> Id {
+    Id::derived(&[&owner.to_string(), kind, &index.to_string()])
+}
+
+/// A drawing of a symbol.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SymbolGraphic {
+    /// Left out: a new one.
+    #[serde(default = "Id::new")]
+    pub id: Id,
+    pub shape: Shape,
+}
+
+/// A text of a symbol.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SymbolText {
+    /// Left out: a new one.
+    #[serde(default = "Id::new")]
+    pub id: Id,
+    pub text: Text,
+}
+
+impl SymbolGraphic {
+    pub fn new(shape: Shape) -> Self {
+        SymbolGraphic { id: Id::new(), shape }
+    }
+}
+
+impl SymbolText {
+    pub fn new(text: Text) -> Self {
+        SymbolText { id: Id::new(), text }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Symbol {
     pub id: Id,
@@ -83,9 +121,9 @@ pub struct Symbol {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub category: String,
     #[serde(default)]
-    pub graphics: Vec<Shape>,
+    pub graphics: Store<SymbolGraphic>,
     #[serde(default)]
-    pub texts: Vec<Text>,
+    pub texts: Store<SymbolText>,
     pub pins: Store<Pin>,
     /// Where it was imported from (kept and shown with it); `None`: made here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -93,6 +131,38 @@ pub struct Symbol {
 }
 
 impl Symbol {
+    /// A symbol of `shapes` and `texts` without ids of their own (see [`element_id`]).
+    pub fn with_elements(mut self, shapes: Vec<Shape>, texts: Vec<Text>) -> Self {
+        let id = self.id;
+        self.graphics = shapes
+            .into_iter()
+            .enumerate()
+            .map(|(i, shape)| SymbolGraphic { id: element_id(id, "graphic", i), shape })
+            .collect();
+        self.texts =
+            texts.into_iter().enumerate().map(|(i, text)| SymbolText { id: element_id(id, "text", i), text }).collect();
+        self
+    }
+
+    /// Add a shape at the end, with the id of its place in the list ([`element_id`]): for
+    /// content built in order (importers, generators), so building it again gives the
+    /// same ids. Editors add elements with ids of their own ([`SymbolGraphic::new`]).
+    pub fn push_shape(&mut self, shape: Shape) {
+        let id = free_id(element_id(self.id, "graphic", self.graphics.len()), |id| self.graphics.contains(id));
+        self.graphics.insert(SymbolGraphic { id, shape });
+    }
+
+    /// Add a text at the end; see [`Symbol::push_shape`].
+    pub fn push_text(&mut self, text: Text) {
+        let id = free_id(element_id(self.id, "text", self.texts.len()), |id| self.texts.contains(id));
+        self.texts.insert(SymbolText { id, text });
+    }
+
+    /// The shapes drawn, in order.
+    pub fn shapes(&self) -> impl Iterator<Item = &Shape> {
+        self.graphics.iter().map(|g| &g.shape)
+    }
+
     /// `wanted`, or the first name after it no other pin has: a trailing number counts
     /// up ("A9" → "A10"), others get one ("GND" → "GND_2").
     pub fn unique_pin_name(&self, wanted: &str) -> String {
@@ -213,6 +283,9 @@ pub enum FootprintLayer {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct FootprintGraphic {
+    /// Left out: a new one.
+    #[serde(default = "Id::new")]
+    pub id: Id,
     pub layer: FootprintLayer,
     /// On the opposite side of the footprint (KiCad's `B.SilkS` in a front footprint).
     #[serde(default, skip_serializing_if = "is_false")]
@@ -222,6 +295,9 @@ pub struct FootprintGraphic {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct FootprintText {
+    /// Left out: a new one.
+    #[serde(default = "Id::new")]
+    pub id: Id,
     pub layer: FootprintLayer,
     /// On the opposite side of the footprint.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -229,7 +305,47 @@ pub struct FootprintText {
     pub text: Text,
 }
 
+impl Footprint {
+    /// A footprint of `graphics` and `texts` whose ids are derived from their place in the
+    /// list (see [`element_id`]): for content that has no ids of its own.
+    pub fn with_elements(mut self, graphics: Vec<FootprintGraphic>, texts: Vec<FootprintText>) -> Self {
+        let id = self.id;
+        self.graphics = graphics
+            .into_iter()
+            .enumerate()
+            .map(|(i, g)| FootprintGraphic { id: element_id(id, "graphic", i), ..g })
+            .collect();
+        self.texts =
+            texts.into_iter().enumerate().map(|(i, t)| FootprintText { id: element_id(id, "text", i), ..t }).collect();
+        self
+    }
+}
+
+impl Footprint {
+    /// Add a graphic at the end, with the id of its place in the list; see
+    /// [`Symbol::push_shape`].
+    pub fn push_graphic(&mut self, layer: FootprintLayer, back: bool, shape: Shape) {
+        let id = free_id(element_id(self.id, "graphic", self.graphics.len()), |id| self.graphics.contains(id));
+        self.graphics.insert(FootprintGraphic { id, layer, back, shape });
+    }
+
+    /// Add a text at the end; see [`Symbol::push_shape`].
+    pub fn push_text(&mut self, layer: FootprintLayer, back: bool, text: Text) {
+        let id = free_id(element_id(self.id, "text", self.texts.len()), |id| self.texts.contains(id));
+        self.texts.insert(FootprintText { id, layer, back, text });
+    }
+}
+
+/// `id`, or a new one when it is taken (elements were removed before this one came).
+fn free_id(id: Id, taken: impl Fn(Id) -> bool) -> Id {
+    if taken(id) { Id::new() } else { id }
+}
+
 impl FootprintGraphic {
+    pub fn new(layer: FootprintLayer, shape: Shape) -> Self {
+        FootprintGraphic { id: Id::new(), layer, back: false, shape }
+    }
+
     /// Board layer of this graphic for a footprint placed on `side`.
     pub fn board_layer(&self, side: crate::board::Side) -> crate::board::LayerId {
         crate::board::LayerId::for_footprint(self.layer, if self.back { side.flipped() } else { side })
@@ -237,6 +353,10 @@ impl FootprintGraphic {
 }
 
 impl FootprintText {
+    pub fn new(layer: FootprintLayer, text: Text) -> Self {
+        FootprintText { id: Id::new(), layer, back: false, text }
+    }
+
     /// The reference or value text (exactly `${REF}` or `${VALUE}`): a template that
     /// placed footprints copy into a [`crate::board::FootprintField`] of their own.
     pub fn is_field(&self) -> bool {
@@ -260,9 +380,9 @@ pub struct Footprint {
     pub description: String,
     pub pads: Store<Pad>,
     #[serde(default)]
-    pub graphics: Vec<FootprintGraphic>,
+    pub graphics: Store<FootprintGraphic>,
     #[serde(default)]
-    pub texts: Vec<FootprintText>,
+    pub texts: Store<FootprintText>,
     /// Where it was imported from (kept and shown with it); `None`: made here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attribution: Option<Attribution>,
@@ -397,7 +517,7 @@ pub fn unit_letters(i: usize) -> String {
     }
 }
 
-has_id!(Pin, Symbol, Pad, Footprint, Part);
+has_id!(Pin, Symbol, SymbolGraphic, SymbolText, Pad, Footprint, FootprintGraphic, FootprintText, Part);
 
 /// Compare names so that embedded numbers sort by value ("2" < "10", "A2" < "A10").
 /// Other text compares case-insensitively; ties fall back to a byte comparison.
@@ -767,8 +887,8 @@ mod tests {
             id: Id::new(),
             name: "S".into(),
             category: String::new(),
-            graphics: Vec::new(),
-            texts: Vec::new(),
+            graphics: Store::default(),
+            texts: Store::default(),
             pins: ["1", "2", "A9", "GND", "GND_2", "007"].into_iter().map(pin).collect(),
             attribution: None,
         };

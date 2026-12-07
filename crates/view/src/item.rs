@@ -69,13 +69,13 @@ impl PartPreview {
     }
 }
 
-/// An element inside a symbol or footprint. Graphics and texts are addressed by index.
+/// An element inside a symbol or footprint, by its id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Elem {
     Pin(Id),
     Pad(Id),
-    Graphic(usize),
-    Text(usize),
+    Graphic(Id),
+    Text(Id),
 }
 
 /// Current content of the edited item.
@@ -103,11 +103,11 @@ impl Content {
     pub fn exists(&self, e: Elem) -> bool {
         match (self, e) {
             (Content::Symbol(s), Elem::Pin(id)) => s.pins.contains(id),
-            (Content::Symbol(s), Elem::Graphic(i)) => i < s.graphics.len(),
-            (Content::Symbol(s), Elem::Text(i)) => i < s.texts.len(),
+            (Content::Symbol(s), Elem::Graphic(i)) => s.graphics.contains(i),
+            (Content::Symbol(s), Elem::Text(i)) => s.texts.contains(i),
             (Content::Footprint(f), Elem::Pad(id)) => f.pads.contains(id),
-            (Content::Footprint(f), Elem::Graphic(i)) => i < f.graphics.len(),
-            (Content::Footprint(f), Elem::Text(i)) => i < f.texts.len(),
+            (Content::Footprint(f), Elem::Graphic(i)) => f.graphics.contains(i),
+            (Content::Footprint(f), Elem::Text(i)) => f.texts.contains(i),
             _ => false,
         }
     }
@@ -116,8 +116,8 @@ impl Content {
     pub fn anchor(&self, e: Elem) -> Option<Point> {
         match (self, e) {
             (Content::Symbol(s), Elem::Pin(id)) => s.pins.get(id).map(|p| p.pos),
-            (Content::Symbol(s), Elem::Graphic(i)) => s.graphics.get(i).map(shape_anchor),
-            (Content::Symbol(s), Elem::Text(i)) => s.texts.get(i).map(|t| t.pos),
+            (Content::Symbol(s), Elem::Graphic(i)) => s.graphics.get(i).map(|g| shape_anchor(&g.shape)),
+            (Content::Symbol(s), Elem::Text(i)) => s.texts.get(i).map(|t| t.text.pos),
             (Content::Footprint(f), Elem::Pad(id)) => f.pads.get(id).map(|p| p.pos),
             (Content::Footprint(f), Elem::Graphic(i)) => f.graphics.get(i).map(|g| shape_anchor(&g.shape)),
             (Content::Footprint(f), Elem::Text(i)) => f.texts.get(i).map(|t| t.text.pos),
@@ -129,7 +129,7 @@ impl Content {
     pub fn snap_points(&self) -> Vec<Point> {
         match self {
             Content::Symbol(s) => {
-                s.pins.iter().map(|p| p.pos).chain(s.graphics.iter().flat_map(crate::measure::shape_points)).collect()
+                s.pins.iter().map(|p| p.pos).chain(s.shapes().flat_map(crate::measure::shape_points)).collect()
             }
             Content::Footprint(f) => crate::measure::footprint_points(f).collect(),
         }
@@ -141,15 +141,15 @@ impl Content {
                 .pins
                 .ids()
                 .map(Elem::Pin)
-                .chain((0..s.graphics.len()).map(Elem::Graphic))
-                .chain((0..s.texts.len()).map(Elem::Text))
+                .chain(s.graphics.ids().map(Elem::Graphic))
+                .chain(s.texts.ids().map(Elem::Text))
                 .collect(),
             Content::Footprint(f) => f
                 .pads
                 .ids()
                 .map(Elem::Pad)
-                .chain((0..f.graphics.len()).map(Elem::Graphic))
-                .chain((0..f.texts.len()).map(Elem::Text))
+                .chain(f.graphics.ids().map(Elem::Graphic))
+                .chain(f.texts.ids().map(Elem::Text))
                 .collect(),
         }
     }
@@ -189,22 +189,6 @@ fn edit_ids<I: Copy>(edit: &Edit<I>) -> &[I] {
     }
 }
 
-/// Indices of graphics/texts to delete, highest first (so removal keeps the others valid).
-fn indices(ids: &[Elem], f: fn(Elem) -> Option<usize>) -> Vec<usize> {
-    let mut v: Vec<usize> = ids.iter().filter_map(|&e| f(e)).collect();
-    v.sort_unstable_by(|a, b| b.cmp(a));
-    v.dedup();
-    v
-}
-
-fn graphic_index(e: Elem) -> Option<usize> {
-    if let Elem::Graphic(i) = e { Some(i) } else { None }
-}
-
-fn text_index(e: Elem) -> Option<usize> {
-    if let Elem::Text(i) = e { Some(i) } else { None }
-}
-
 pub fn apply_symbol(sym: &mut Symbol, edit: &Edit<Elem>) -> Result<(), String> {
     let ids = edit_ids(edit);
     let Some(t) = edit_transform(edit) else {
@@ -213,14 +197,11 @@ pub fn apply_symbol(sym: &mut Symbol, edit: &Edit<Elem>) -> Result<(), String> {
                 sym.pins.remove(id);
             }
         }
-        for i in indices(ids, graphic_index) {
-            if i < sym.graphics.len() {
-                sym.graphics.remove(i);
-            }
-        }
-        for i in indices(ids, text_index) {
-            if i < sym.texts.len() {
-                sym.texts.remove(i);
+        for &e in ids {
+            match e {
+                Elem::Graphic(id) => drop(sym.graphics.remove(id)),
+                Elem::Text(id) => drop(sym.texts.remove(id)),
+                _ => {}
             }
         }
         return Ok(());
@@ -234,11 +215,11 @@ pub fn apply_symbol(sym: &mut Symbol, edit: &Edit<Elem>) -> Result<(), String> {
             }
             Elem::Graphic(i) => {
                 let g = sym.graphics.get_mut(i).ok_or("graphic not found")?;
-                *g = g.transformed(&t);
+                g.shape = g.shape.transformed(&t);
             }
             Elem::Text(i) => {
                 let tx = sym.texts.get_mut(i).ok_or("text not found")?;
-                *tx = tx.transformed(&t);
+                tx.text = tx.text.transformed(&t);
             }
             Elem::Pad(_) => return Err("symbols have no pads".into()),
         }
@@ -254,14 +235,11 @@ pub fn apply_footprint(fp: &mut Footprint, edit: &Edit<Elem>) -> Result<(), Stri
                 fp.pads.remove(id);
             }
         }
-        for i in indices(ids, graphic_index) {
-            if i < fp.graphics.len() {
-                fp.graphics.remove(i);
-            }
-        }
-        for i in indices(ids, text_index) {
-            if i < fp.texts.len() {
-                fp.texts.remove(i);
+        for &e in ids {
+            match e {
+                Elem::Graphic(id) => drop(fp.graphics.remove(id)),
+                Elem::Text(id) => drop(fp.texts.remove(id)),
+                _ => {}
             }
         }
         return Ok(());
@@ -326,13 +304,23 @@ pub fn copy_elems(content: &Content, elems: &[Elem], anchor: Point) -> Option<Cl
         Content::Symbol(s) => ClipContent::Symbol {
             // In the symbol's order, so pasted pins are numbered in it.
             pins: s.pins.iter().filter(|p| elems.binary_search(&Elem::Pin(p.id)).is_ok()).cloned().collect(),
-            graphics: elems.iter().filter_map(|&e| graphic_index(e).and_then(|i| s.graphics.get(i).cloned())).collect(),
-            texts: elems.iter().filter_map(|&e| text_index(e).and_then(|i| s.texts.get(i).cloned())).collect(),
+            graphics: s
+                .graphics
+                .iter()
+                .filter(|g| elems.binary_search(&Elem::Graphic(g.id)).is_ok())
+                .cloned()
+                .collect(),
+            texts: s.texts.iter().filter(|t| elems.binary_search(&Elem::Text(t.id)).is_ok()).cloned().collect(),
         },
         Content::Footprint(f) => ClipContent::Footprint {
             pads: f.pads.iter().filter(|p| elems.binary_search(&Elem::Pad(p.id)).is_ok()).cloned().collect(),
-            graphics: elems.iter().filter_map(|&e| graphic_index(e).and_then(|i| f.graphics.get(i).cloned())).collect(),
-            texts: elems.iter().filter_map(|&e| text_index(e).and_then(|i| f.texts.get(i).cloned())).collect(),
+            graphics: f
+                .graphics
+                .iter()
+                .filter(|g| elems.binary_search(&Elem::Graphic(g.id)).is_ok())
+                .cloned()
+                .collect(),
+            texts: f.texts.iter().filter(|t| elems.binary_search(&Elem::Text(t.id)).is_ok()).cloned().collect(),
         },
     };
     (!clip.is_empty()).then(|| Clip::new(anchor, clip))
@@ -352,10 +340,17 @@ pub fn paste_elems(content: &mut Content, clip: &Clip, at: Point) -> Result<Vec<
                 added.push(Elem::Pin(pin.id));
                 s.pins.insert(pin);
             }
-            added.extend((s.graphics.len()..s.graphics.len() + graphics.len()).map(Elem::Graphic));
-            s.graphics.extend(graphics.iter().cloned());
-            added.extend((s.texts.len()..s.texts.len() + texts.len()).map(Elem::Text));
-            s.texts.extend(texts.iter().cloned());
+            // Copies are elements of their own.
+            for g in graphics {
+                let g = model::SymbolGraphic { id: Id::new(), ..g.clone() };
+                added.push(Elem::Graphic(g.id));
+                s.graphics.insert(g);
+            }
+            for t in texts {
+                let t = model::SymbolText { id: Id::new(), ..t.clone() };
+                added.push(Elem::Text(t.id));
+                s.texts.insert(t);
+            }
         }
         (Content::Footprint(f), ClipContent::Footprint { pads, graphics, texts }) => {
             for pad in pads {
@@ -365,10 +360,17 @@ pub fn paste_elems(content: &mut Content, clip: &Clip, at: Point) -> Result<Vec<
                 added.push(Elem::Pad(pad.id));
                 f.pads.insert(pad);
             }
-            added.extend((f.graphics.len()..f.graphics.len() + graphics.len()).map(Elem::Graphic));
-            f.graphics.extend(graphics.iter().cloned());
-            added.extend((f.texts.len()..f.texts.len() + texts.len()).map(Elem::Text));
-            f.texts.extend(texts.iter().cloned());
+            // Copies are elements of their own.
+            for g in graphics {
+                let g = FootprintGraphic { id: Id::new(), ..g.clone() };
+                added.push(Elem::Graphic(g.id));
+                f.graphics.insert(g);
+            }
+            for t in texts {
+                let t = FootprintText { id: Id::new(), ..t.clone() };
+                added.push(Elem::Text(t.id));
+                f.texts.insert(t);
+            }
         }
         (Content::Symbol(_), other) => {
             return Err(format!("The clipboard holds {}, not symbol pins", other.describe()));
@@ -742,7 +744,7 @@ impl ItemView {
                     .map(|d| (0, d)),
                 (Content::Footprint(_), Elem::Pad(_)) => inside.then_some((0, area)),
                 (Content::Symbol(s), Elem::Graphic(i)) => {
-                    s.graphics.get(i).and_then(|g| shape_score(g, p, tol, inside, area))
+                    s.graphics.get(i).and_then(|g| shape_score(&g.shape, p, tol, inside, area))
                 }
                 (Content::Footprint(f), Elem::Graphic(i)) => {
                     f.graphics.get(i).and_then(|g| shape_score(&g.shape, p, tol, inside, area))
@@ -801,12 +803,12 @@ fn draw_elem(l: &Layers, content: &Content, e: Elem, p: &mut Painter, color: Opt
         (Content::Symbol(s), Elem::Graphic(i)) => {
             if let Some(g) = s.graphics.get(i) {
                 let fill = if color.is_some() { None } else { Some((l.body_fill, pal().sch_body_fill)) };
-                p.shape(l.body, g, c(pal().sch_body), fill);
+                p.shape(l.body, &g.shape, c(pal().sch_body), fill);
             }
         }
         (Content::Symbol(s), Elem::Text(i)) => {
             if let Some(t) = s.texts.get(i) {
-                p.text(l.text, t, c(pal().sch_text), &placeholder, true);
+                p.text(l.text, &t.text, c(pal().sch_text), &placeholder, true);
             }
         }
         (Content::Footprint(f), Elem::Pad(id)) => {

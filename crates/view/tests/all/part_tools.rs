@@ -16,7 +16,7 @@ fn footprint_doc() -> (LibraryDoc, ItemView, Id) {
 }
 
 fn last_graphic(lib: &LibraryDoc, fp: Id) -> Shape {
-    lib.library().footprints.get(fp).unwrap().graphics.last().unwrap().shape.clone()
+    lib.library().footprints.get(fp).unwrap().graphics.iter().last().unwrap().shape.clone()
 }
 
 #[test]

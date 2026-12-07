@@ -475,7 +475,7 @@ fn footprint(n: &Node, layers: &Layers, ids: &mut Ids, report: &mut Report) -> O
     for (content, node) in fields {
         let local_node = canonical_item(&node, orient, back);
         let Some((layer, field_back, text, hidden)) = field(&local_node, content) else { continue };
-        def.texts.push(FootprintText { back: field_back, layer, text: text.clone() });
+        def.push_text(layer, field_back, text.clone());
         field_objects.push(FootprintField { id: Id::new(), footprint: id, layer, back: field_back, text, hidden });
     }
     let _ = layers;

@@ -507,7 +507,7 @@ fn library_edits_redraw_their_users() {
 
     // A line in the symbol: every resistor grows, nets stay as they are.
     let before = doc.view(ViewId::Sheet(r1.sheet)).index.bounds(ObjectId::Symbol(r1.id)).unwrap();
-    sym.graphics.push(Shape::line(Point::mm(0.0, 0.0), Point::mm(20.0, 0.0), mm(0.25)));
+    sym.graphics.insert(SymbolGraphic::new(Shape::line(Point::mm(0.0, 0.0), Point::mm(20.0, 0.0), mm(0.25))));
     doc.execute(Command::Update { objects: vec![Object::LibSymbol(sym)] }).unwrap();
     assert!(!doc.update_connectivity(false), "graphics don't change connectivity");
     assert_ne!(doc.view(ViewId::Sheet(r1.sheet)).index.bounds(ObjectId::Symbol(r1.id)).unwrap(), before);
@@ -548,7 +548,7 @@ fn slow_library_redraws_wait_for_the_drag() {
     let mut sym = doc.project().library.symbols.get(part.units[r1.unit as usize].symbol).unwrap().clone();
     let bounds = |doc: &Document| doc.view(ViewId::Sheet(r1.sheet)).index.bounds(ObjectId::Symbol(r1.id)).unwrap();
     let mut grow = |doc: &mut Document, x: f64| {
-        sym.graphics.push(Shape::line(Point::ZERO, Point::mm(x, 0.0), mm(0.25)));
+        sym.graphics.insert(SymbolGraphic::new(Shape::line(Point::ZERO, Point::mm(x, 0.0), mm(0.25))));
         doc.execute_grouped(Command::Update { objects: vec![Object::LibSymbol(sym.clone())] }, Some(1)).unwrap();
     };
 

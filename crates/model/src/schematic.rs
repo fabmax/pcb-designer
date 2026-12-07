@@ -617,8 +617,8 @@ impl SymbolField {
     pub fn for_symbol(symbol: Id, def: &crate::library::Symbol) -> Vec<SymbolField> {
         def.texts
             .iter()
-            .filter(|t| crate::geom::is_field_text(&t.text))
-            .map(|t| SymbolField { id: Id::new(), symbol, text: t.clone(), hidden: false })
+            .filter(|t| crate::geom::is_field_text(&t.text.text))
+            .map(|t| SymbolField { id: Id::new(), symbol, text: t.text.clone(), hidden: false })
             .collect()
     }
 

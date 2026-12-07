@@ -178,15 +178,16 @@ impl Document {
         (*site == EditSite::Item(item)).then(|| (e.geometry(), *color))
     }
 
-    /// Start editing text `index` of a symbol or footprint (library editors). Returns
+    /// Start editing text `text` of a symbol or footprint (library editors). Returns
     /// false if there is no such text.
-    pub fn begin_item_text_edit(&mut self, item: crate::item::Item, index: usize) -> bool {
+    pub fn begin_item_text_edit(&mut self, item: crate::item::Item, text: Id) -> bool {
+        let index = text;
         use crate::item::Content;
         self.commit_text_edit().ok();
         let (text, color) = match Content::get(self.editor.project(), item) {
             Some(Content::Symbol(s)) => match s.texts.get(index) {
                 Some(t) => (
-                    t.clone(),
+                    t.text.clone(),
                     crate::style::with_editor(crate::style::Editor::Schematic, || crate::style::pal().sch_text),
                 ),
                 None => return false,

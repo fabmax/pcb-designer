@@ -101,7 +101,7 @@ impl Fp {
     }
 
     fn graphic(&mut self, layer: FootprintLayer, shape: Shape) {
-        self.graphics.push(FootprintGraphic { layer, back: false, shape });
+        self.graphics.push(FootprintGraphic::new(layer, shape));
     }
 
     /// The body outline on the fabrication layer (inside the courtyard).
@@ -233,29 +233,23 @@ impl Fp {
         let court = [down(ext[0]), down(ext[1]), up(ext[2]), up(ext[3])];
         let mut graphics = self.graphics;
         let (a, b) = rect_points(court);
-        graphics.push(FootprintGraphic {
-            layer: FootprintLayer::Courtyard,
-            back: false,
-            shape: Shape::rect(a, b, mm(COURT)),
-        });
+        graphics.push(FootprintGraphic::new(FootprintLayer::Courtyard, Shape::rect(a, b, mm(COURT))));
         let name = self.name;
         let pads = self.pads.into_iter().enumerate().map(|(i, p)| Pad { id: gid(&format!("fp/{name}/pad/{i}")), ..p });
+        let reference = Text::new("${REF}", Point::mm(0.0, court[3] + 0.2), mm(1.0))
+            .aligned(HAlign::Center, VAlign::Bottom)
+            .with_bold(true);
         Footprint {
             id: gid(&format!("fp/{name}")),
             pads: pads.collect(),
             name,
             description: self.description,
             category,
-            graphics,
-            texts: vec![FootprintText {
-                layer: FootprintLayer::Silkscreen,
-                back: false,
-                text: Text::new("${REF}", Point::mm(0.0, court[3] + 0.2), mm(1.0))
-                    .aligned(HAlign::Center, VAlign::Bottom)
-                    .with_bold(true),
-            }],
+            graphics: Default::default(),
+            texts: Default::default(),
             attribution: None,
         }
+        .with_elements(graphics, vec![FootprintText::new(FootprintLayer::Silkscreen, reference)])
     }
 }
 

@@ -85,3 +85,32 @@ fn migrated_parts_keep_their_content_hash() {
         }
     }
 }
+
+/// Graphics and texts got ids in library format 3. A project's copy of a built-in symbol
+/// or footprint migrates to the ids the built-in library has now (both derive them from
+/// the owner and the place in the list), so the copy doesn't count as changed.
+#[test]
+fn migrated_elements_get_the_ids_the_builtin_library_has() {
+    let builtin = model::builtin::builtin_library();
+    let mut compared = 0;
+    for dir in saved_projects() {
+        let project = io::load_project(&dir).unwrap_or_else(|e| panic!("{e}"));
+        for s in project.library.symbols.iter() {
+            let Some(b) = builtin.symbols.get(s.id) else { continue };
+            if (s.graphics.len(), s.texts.len()) != (b.graphics.len(), b.texts.len()) {
+                continue; // The built-in symbol was redrawn since that release.
+            }
+            assert!(s.graphics.ids().eq(b.graphics.ids()) && s.texts.ids().eq(b.texts.ids()), "{}", s.name);
+            compared += 1;
+        }
+        for f in project.library.footprints.iter() {
+            let Some(b) = builtin.footprints.get(f.id) else { continue };
+            if (f.graphics.len(), f.texts.len()) != (b.graphics.len(), b.texts.len()) {
+                continue;
+            }
+            assert!(f.graphics.ids().eq(b.graphics.ids()) && f.texts.ids().eq(b.texts.ids()), "{}", f.name);
+            compared += 1;
+        }
+    }
+    assert!(compared > 10, "{compared} built-in items compared");
+}

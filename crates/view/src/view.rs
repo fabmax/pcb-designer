@@ -1856,7 +1856,7 @@ fn draw_symbol(project: &Project, inst: &SymbolInstance, l: &SchLayers, p: &mut 
         p.fade(start);
         // A cross over the body, as KiCad marks it.
         let t = inst.transform();
-        if let Some(b) = Rect::union_all(sym.graphics.iter().map(|g| g.transformed(&t).bounds())) {
+        if let Some(b) = Rect::union_all(sym.shapes().map(|g| g.transformed(&t).bounds())) {
             let w = WIRE_WIDTH * 2;
             let saved = p.bounds;
             p.line(l.body, b.min, b.max, w, pal().sch_dnp);
@@ -1921,7 +1921,7 @@ fn draw_symbol_graphics(
     p: &mut Painter,
 ) {
     let t = *t;
-    for shape in &sym.graphics {
+    for shape in sym.shapes() {
         p.shape(l.body, &shape.transformed(&t), pal().sch_body, Some((l.body_fill, pal().sch_body_fill)));
     }
 
@@ -1965,8 +1965,8 @@ fn draw_symbol_graphics(
     }
 
     let sideways = t.rotation.quarter_turns().is_some_and(|q| q % 2 == 1);
-    let body = Rect::union_all(sym.graphics.iter().map(|g| g.transformed(&t).bounds()));
-    for text in &sym.texts {
+    let body = Rect::union_all(sym.shapes().map(|g| g.transformed(&t).bounds()));
+    for text in sym.texts.iter().map(|t| &t.text) {
         // Placed symbols have their own reference and value texts ([`draw_symbol_field`]).
         if !with_fields && model::geom::is_field_text(&text.text) {
             continue;

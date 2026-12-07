@@ -674,6 +674,17 @@ fn symbol(work: &Library, map: Map<String, Value>) -> Result<Symbol, String> {
             p.entry("length").or_insert(json!(mm(2.54)));
         }
     }
+    // A bare shape or text stands for `{"shape": …}` / `{"text": …}` (the id is optional).
+    for (list, inner, bare) in [
+        ("graphics", "shape", (|e| e.get("type").is_some()) as fn(&Value) -> bool),
+        ("texts", "text", |e| e.get("text").is_some_and(Value::is_string)),
+    ] {
+        if let Some(Value::Array(elements)) = m.get_mut(list) {
+            for e in elements.iter_mut().filter(|e| bare(e)) {
+                *e = json!({ inner: e.take() });
+            }
+        }
+    }
     let what = format!("lib_symbol {:?}", m.get("name").and_then(Value::as_str).unwrap_or_default());
     m.entry("id").or_insert(json!(Id::new()));
     let s: Symbol = parse(m, &what)?;

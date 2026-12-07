@@ -135,8 +135,8 @@ pub fn convert(lib: &str, node: &Node, parent: Option<&Node>) -> KiSymbol {
             id,
             name: symbol_name,
             category: String::new(),
-            graphics: Vec::new(),
-            texts: Vec::new(),
+            graphics: Store::default(),
+            texts: Store::default(),
             pins: Store::default(),
             attribution: None,
         };
@@ -191,11 +191,11 @@ pub fn convert(lib: &str, node: &Node, parent: Option<&Node>) -> KiSymbol {
                         if let Some(at) = item.child("at")
                             && let Some(t) = text(content, at, item.child("effects"), false, 0.1)
                         {
-                            sym.texts.push(t);
+                            sym.push_text(t);
                         }
                     }
                     "text_box" => warnings.push("text box skipped".into()),
-                    _ => sym.graphics.extend(convert_graphic(item)),
+                    _ => convert_graphic(item).into_iter().for_each(|s| sym.push_shape(s)),
                 }
             }
         }
@@ -206,7 +206,7 @@ pub fn convert(lib: &str, node: &Node, parent: Option<&Node>) -> KiSymbol {
                 && let Some(at) = p.child("at")
                 && let Some(t) = text(placeholder.into(), at, p.child("effects"), false, 1.0)
             {
-                sym.texts.push(t);
+                sym.push_text(t);
             }
         }
         units.push(sym);
@@ -438,8 +438,10 @@ mod tests {
         assert!(plus.show_name && plus.show_pad);
         assert_eq!(s.units[2].pins.iter().filter(|p| p.kind == PinKind::PowerIn).count(), 2);
         // Filled triangle body, reference and value texts.
-        assert!(matches!(&s.units[0].graphics[0], Shape::Polygon { points, fill: true, .. } if points.len() == 3));
-        assert_eq!(s.units[0].texts.iter().filter(|t| t.text.starts_with("${")).count(), 2);
+        assert!(
+            matches!(&s.units[0].graphics[0].shape, Shape::Polygon { points, fill: true, .. } if points.len() == 3)
+        );
+        assert_eq!(s.units[0].texts.iter().filter(|t| t.text.text.starts_with("${")).count(), 2);
     }
 
     #[test]
@@ -512,12 +514,12 @@ mod tests {
         let names: Vec<(&str, &str)> =
             s.numbers.iter().map(|(_, id, n)| (u.pins.get(*id).unwrap().name.as_str(), n.as_str())).collect();
         assert_eq!(names, [("1", "1"), ("2", "2")], "unnamed pins are named by their number");
-        assert!(matches!(u.graphics[0], Shape::Rect { width: 254_000, fill: false, .. }));
-        assert!(matches!(u.graphics[1], Shape::Arc { width: DEFAULT_LINE, .. }));
-        assert!(matches!(u.graphics[2], Shape::Circle { fill: true, .. }));
-        let x = u.texts.iter().find(|t| t.text == "X").unwrap();
+        assert!(matches!(u.graphics[0].shape, Shape::Rect { width: 254_000, fill: false, .. }));
+        assert!(matches!(u.graphics[1].shape, Shape::Arc { width: DEFAULT_LINE, .. }));
+        assert!(matches!(u.graphics[2].shape, Shape::Circle { fill: true, .. }));
+        let x = u.texts.iter().map(|t| &t.text).find(|t| t.text == "X").unwrap();
         assert_eq!(x.rotation.degrees(), 90.0, "text angles are in tenths of a degree");
-        let r = u.texts.iter().find(|t| t.text == "${REF}").unwrap();
+        let r = u.texts.iter().map(|t| &t.text).find(|t| t.text == "${REF}").unwrap();
         assert_eq!(r.rotation.degrees(), 90.0);
         assert_eq!(r.pos, Point::new(2_032_000, 0));
         assert_eq!(u.pins.len(), 2);

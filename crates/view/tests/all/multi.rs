@@ -212,10 +212,8 @@ fn pads_share_all_but_name_and_position() {
 fn footprint_drawings_share_layer_and_line_style() {
     let mut c = builtin_content(false, "DIP-8_W7.62mm");
     let Content::Footprint(f) = &c else { panic!() };
-    let silk: Vec<Elem> = (0..f.graphics.len())
-        .filter(|&i| f.graphics[i].layer == FootprintLayer::Silkscreen)
-        .map(Elem::Graphic)
-        .collect();
+    let silk: Vec<Elem> =
+        f.graphics.iter().filter(|g| g.layer == FootprintLayer::Silkscreen).map(|g| Elem::Graphic(g.id)).collect();
     assert!(silk.len() >= 2);
     assert_eq!(
         elem_value(&c, &silk, Prop::FootprintLayer),
@@ -225,5 +223,8 @@ fn footprint_drawings_share_layer_and_line_style() {
     assert!(set_elems(&mut c, &silk, Prop::FootprintLayer, Value::FootprintLayer(FootprintLayer::Fabrication)));
     assert_eq!(elem_value(&c, &silk, Prop::Width), Some(Some(Value::Length(mm(0.2)))));
     let Content::Footprint(f) = &c else { panic!() };
-    assert!(silk.iter().all(|e| matches!(e, Elem::Graphic(i) if f.graphics[*i].layer == FootprintLayer::Fabrication)));
+    assert!(
+        silk.iter()
+            .all(|e| matches!(e, Elem::Graphic(i) if f.graphics.get(*i).unwrap().layer == FootprintLayer::Fabrication))
+    );
 }

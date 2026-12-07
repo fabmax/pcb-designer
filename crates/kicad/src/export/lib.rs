@@ -293,7 +293,8 @@ pub fn symbol(d: &SymbolDef, report: &mut Report) -> X {
         .yes_no("on_board", d.variant.footprint.is_some());
 
     // Reference and value where the first unit shows them.
-    let field = |placeholder: &str| units.first().and_then(|u| u.texts.iter().find(|t| t.text == placeholder));
+    let field =
+        |placeholder: &str| units.first().and_then(|u| u.texts.iter().map(|t| &t.text).find(|t| t.text == placeholder));
     let at_field = |t: Option<&Text>| match t {
         Some(t) => (l("at").mm(t.pos.x).mm(t.pos.y).num(t.rotation.degrees()), false, effects(t, false, None)),
         None => (l("at").num(0.0).num(0.0).num(0.0), true, small_font()),
@@ -319,10 +320,10 @@ pub fn symbol(d: &SymbolDef, report: &mut Report) -> X {
         if part.units.len() > 1 && !unit.name.is_empty() {
             sub = sub.push(l("unit_name").str(&unit.name));
         }
-        for g in &sym.graphics {
+        for g in sym.shapes() {
             sub = sub.push(symbol_graphic(g));
         }
-        for t in sym.texts.iter().filter(|t| !is_field_text(&t.text)) {
+        for t in sym.texts.iter().map(|t| &t.text).filter(|t| !is_field_text(&t.text)) {
             // Library texts turn in tenths of a degree.
             sub = sub.push(
                 l("text")

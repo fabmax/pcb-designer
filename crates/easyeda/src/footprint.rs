@@ -239,8 +239,8 @@ pub fn convert(text_: &str, uuid: &str, name: &str) -> Result<EFootprint, String
         category: String::new(),
         description: String::new(),
         pads: Store::default(),
-        graphics: Vec::new(),
-        texts: Vec::new(),
+        graphics: Store::default(),
+        texts: Store::default(),
         attribution: None,
     };
     let mut warnings = Vec::new();
@@ -280,7 +280,7 @@ pub fn convert(text_: &str, uuid: &str, name: &str) -> Result<EFootprint, String
                     let paths = r.get(7).and_then(Value::as_array).cloned().unwrap_or_default();
                     paths.iter().flat_map(|p| filled(&path(p, &mut unknown))).collect()
                 };
-                fp.graphics.extend(shapes.into_iter().map(|shape| FootprintGraphic { layer, back, shape }));
+                shapes.into_iter().for_each(|shape| fp.push_graphic(layer, back, shape));
             }
             "DOCTYPE" | "HEAD" | "LAYER" | "LAYER_PHYS" | "ACTIVE_LAYER" | "CANVAS" | "PREFERENCE" | "ATTR"
             | "RULE" | "RULE_SELECTOR" | "PRIMITIVE" | "NET" | "PANELIZE" | "PANELIZE_STAMP" | "PANELIZE_SIDE" => {}
@@ -392,22 +392,13 @@ fn add_courtyard_and_texts(fp: &mut Footprint) {
     let Some(b) = bounds else { return };
     let m = Point::new(COURTYARD_MARGIN, COURTYARD_MARGIN);
     let (a, c) = (b.min - m, b.max + m);
-    fp.graphics.push(FootprintGraphic {
-        layer: FootprintLayer::Courtyard,
-        back: false,
-        shape: Shape::Rect { a, b: c, width: COURTYARD_LINE, fill: false, dash: None, radius: 0 },
-    });
+    let court = Shape::Rect { a, b: c, width: COURTYARD_LINE, fill: false, dash: None, radius: 0 };
+    fp.push_graphic(FootprintLayer::Courtyard, false, court);
     let size = 1_000_000;
-    fp.texts.push(FootprintText {
-        layer: FootprintLayer::Silkscreen,
-        back: false,
-        text: Text::new("${REF}", Point::new((a.x + c.x) / 2, c.y + 200_000), size)
-            .aligned(HAlign::Center, VAlign::Bottom),
-    });
-    fp.texts.push(FootprintText {
-        layer: FootprintLayer::Fabrication,
-        back: false,
-        text: Text::new("${VALUE}", Point::new((a.x + c.x) / 2, a.y - 200_000), size)
-            .aligned(HAlign::Center, VAlign::Top),
-    });
+    let reference =
+        Text::new("${REF}", Point::new((a.x + c.x) / 2, c.y + 200_000), size).aligned(HAlign::Center, VAlign::Bottom);
+    fp.push_text(FootprintLayer::Silkscreen, false, reference);
+    let value =
+        Text::new("${VALUE}", Point::new((a.x + c.x) / 2, a.y - 200_000), size).aligned(HAlign::Center, VAlign::Top);
+    fp.push_text(FootprintLayer::Fabrication, false, value);
 }

@@ -36,7 +36,7 @@ pub enum TextTarget {
     /// Text `index` of a symbol or footprint (in the library editors). Removed if emptied.
     ItemText {
         item: Item,
-        index: usize,
+        index: Id,
     },
 }
 
@@ -514,18 +514,18 @@ impl TextEdit {
             TextTarget::ItemText { item, index } => {
                 let mut content = Content::get(project, *item).ok_or("the item is gone")?;
                 match &mut content {
-                    Content::Symbol(s) if *index < s.texts.len() => {
+                    Content::Symbol(s) if s.texts.contains(*index) => {
                         if empty {
                             s.texts.remove(*index);
-                        } else {
-                            s.texts[*index].text = text;
+                        } else if let Some(t) = s.texts.get_mut(*index) {
+                            t.text.text = text;
                         }
                     }
-                    Content::Footprint(f) if *index < f.texts.len() => {
+                    Content::Footprint(f) if f.texts.contains(*index) => {
                         if empty {
                             f.texts.remove(*index);
-                        } else {
-                            f.texts[*index].text.text = text;
+                        } else if let Some(t) = f.texts.get_mut(*index) {
+                            t.text.text = text;
                         }
                     }
                     _ => return Err("the text is gone".into()),

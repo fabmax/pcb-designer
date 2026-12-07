@@ -110,8 +110,8 @@ pub fn convert(lib: &str, root: &Node) -> KiFootprint {
         category: String::new(),
         description: root.child("descr").and_then(|d| d.arg(0)).unwrap_or("").to_string(),
         pads: Store::default(),
-        graphics: Vec::new(),
-        texts: Vec::new(),
+        graphics: Store::default(),
+        texts: Store::default(),
         attribution: None,
     };
     let mut seen_pads: std::collections::HashMap<String, usize> = Default::default();
@@ -121,7 +121,7 @@ pub fn convert(lib: &str, root: &Node) -> KiFootprint {
             "fp_line" | "fp_rect" | "fp_circle" | "fp_arc" | "fp_poly" | "fp_curve" => {
                 if let Some((layer, back)) = cx.layer_of(item, "graphic") {
                     for shape in graphic(item, Point::ZERO, Angle::ZERO) {
-                        fp.graphics.push(FootprintGraphic { back, layer, shape });
+                        fp.push_graphic(layer, back, shape);
                     }
                 }
             }
@@ -133,7 +133,7 @@ pub fn convert(lib: &str, root: &Node) -> KiFootprint {
                     _ => continue, // other properties are hidden metadata
                 };
                 if let Some(t) = fp_text(&mut cx, item, content) {
-                    fp.texts.push(t);
+                    fp.push_text(t.layer, t.back, t.text);
                 }
             }
             "fp_text" => {
@@ -143,7 +143,7 @@ pub fn convert(lib: &str, root: &Node) -> KiFootprint {
                     _ => substitute(&plain(item.arg(1).unwrap_or(""))),
                 };
                 if let Some(t) = fp_text(&mut cx, item, content) {
-                    fp.texts.push(t);
+                    fp.push_text(t.layer, t.back, t.text);
                 }
             }
             "fp_text_box" => cx.warn("text box skipped"),
@@ -188,7 +188,7 @@ fn fp_text(cx: &mut Ctx, n: &Node, content: String) -> Option<FootprintText> {
     let mut t = text(content, n.child("at")?, n.child("effects"), true, 1.0)?;
     // Board texts are bold: thin silkscreen doesn't fabricate well.
     t.bold = true;
-    Some(FootprintText { back, layer, text: t })
+    Some(FootprintText { id: Id::new(), back, layer, text: t })
 }
 
 /// A graphic item (also pad primitives: `gr_*` relative to the pad at `origin`/`rot`).
@@ -436,7 +436,7 @@ fn pad(cx: &mut Ctx, n: &Node, fp: &mut Footprint, seen: &mut std::collections::
                             dash: None,
                         },
                     };
-                    fp.graphics.push(FootprintGraphic { back, layer, shape: outline });
+                    fp.push_graphic(layer, back, outline);
                 }
                 return;
             }
@@ -444,7 +444,7 @@ fn pad(cx: &mut Ctx, n: &Node, fp: &mut Footprint, seen: &mut std::collections::
         }
     };
     for shape in extra {
-        fp.graphics.push(FootprintGraphic { back: false, layer: FootprintLayer::Copper, shape });
+        fp.push_graphic(FootprintLayer::Copper, false, shape);
     }
     let occurrence = seen.entry(name.clone()).or_default();
     *occurrence += 1;
@@ -548,8 +548,10 @@ mod tests {
         assert_eq!(flags("2"), (true, true, false), "card edge finger on the back");
         assert_eq!(flags("3"), (true, true, true));
         assert_eq!(flags("4"), (false, false, false));
-        assert!(matches!(&k.footprint.graphics[..], [g] if g.back && g.layer == FootprintLayer::SolderPaste));
-        assert!(matches!(&k.footprint.texts[..], [t] if t.back && t.layer == FootprintLayer::Silkscreen));
+        let graphics: Vec<_> = k.footprint.graphics.iter().collect();
+        assert!(matches!(&graphics[..], [g] if g.back && g.layer == FootprintLayer::SolderPaste));
+        let texts: Vec<_> = k.footprint.texts.iter().collect();
+        assert!(matches!(&texts[..], [t] if t.back && t.layer == FootprintLayer::Silkscreen));
         assert!(k.warnings.is_empty(), "{:?}", k.warnings);
     }
 

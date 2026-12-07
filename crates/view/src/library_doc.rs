@@ -349,11 +349,14 @@ pub fn blank_symbol(name: String) -> Symbol {
         id: Id::new(),
         name,
         category: String::new(),
-        graphics: Vec::new(),
-        texts: vec![
+        graphics: Default::default(),
+        texts: [
             Text::new("${REF}", Point::mm(0.0, 3.81), mm(1.27)).aligned(HAlign::Center, VAlign::Bottom),
             Text::new("${VALUE}", Point::mm(0.0, -3.81), mm(1.27)).aligned(HAlign::Center, VAlign::Top),
-        ],
+        ]
+        .into_iter()
+        .map(SymbolText::new)
+        .collect(),
         pins: Default::default(),
         attribution: None,
     }
@@ -367,14 +370,17 @@ pub fn blank_footprint(name: String) -> Footprint {
         category: String::new(),
         description: String::new(),
         pads: Default::default(),
-        graphics: Vec::new(),
-        texts: vec![FootprintText {
+        graphics: Default::default(),
+        texts: [FootprintText {
+            id: Id::new(),
             back: false,
             layer: FootprintLayer::Silkscreen,
             text: Text::new("${REF}", Point::mm(0.0, 2.0), mm(1.0))
                 .aligned(HAlign::Center, VAlign::Bottom)
                 .with_bold(true),
-        }],
+        }]
+        .into_iter()
+        .collect(),
         attribution: None,
     }
 }

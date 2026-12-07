@@ -371,12 +371,16 @@ pub fn add(doc: &mut Document, item: Item, ghost: Ghost, layer: FootprintLayer) 
                 Elem::Pin(id)
             }
             (Content::Symbol(s), Ghost::Shape(shape)) => {
-                s.graphics.push(shape);
-                Elem::Graphic(s.graphics.len() - 1)
+                let g = model::SymbolGraphic::new(shape);
+                let id = g.id;
+                s.graphics.insert(g);
+                Elem::Graphic(id)
             }
             (Content::Symbol(s), Ghost::Text(t)) => {
-                s.texts.push(t);
-                Elem::Text(s.texts.len() - 1)
+                let t = model::SymbolText::new(t);
+                let id = t.id;
+                s.texts.insert(t);
+                Elem::Text(id)
             }
             (Content::Footprint(f), Ghost::Pad(pad)) => {
                 let id = pad.id;
@@ -384,12 +388,16 @@ pub fn add(doc: &mut Document, item: Item, ghost: Ghost, layer: FootprintLayer) 
                 Elem::Pad(id)
             }
             (Content::Footprint(f), Ghost::Shape(shape)) => {
-                f.graphics.push(FootprintGraphic { back: false, layer, shape });
-                Elem::Graphic(f.graphics.len() - 1)
+                let g = FootprintGraphic::new(layer, shape);
+                let id = g.id;
+                f.graphics.insert(g);
+                Elem::Graphic(id)
             }
             (Content::Footprint(f), Ghost::Text(text)) => {
-                f.texts.push(FootprintText { back: false, layer, text });
-                Elem::Text(f.texts.len() - 1)
+                let t = FootprintText::new(layer, text);
+                let id = t.id;
+                f.texts.insert(t);
+                Elem::Text(id)
             }
             (Content::Symbol(_), Ghost::Pad(_)) => return Err("symbols have pins, not pads".into()),
             (Content::Footprint(_), Ghost::Pin(_)) => return Err("footprints have pads, not pins".into()),

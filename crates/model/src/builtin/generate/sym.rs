@@ -103,11 +103,12 @@ impl Sym {
             name: self.name,
             // The part's (`Builder::part`).
             category: String::new(),
-            graphics: self.graphics,
-            texts: self.texts,
+            graphics: Default::default(),
+            texts: Default::default(),
             pins: self.pins.into_iter().collect(),
             attribution: None,
         }
+        .with_elements(self.graphics, self.texts)
     }
 }
 

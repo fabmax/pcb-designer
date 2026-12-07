@@ -76,6 +76,20 @@ impl<T> Store<T> {
         self.items.is_empty()
     }
 
+    pub fn clear(&mut self) {
+        self.items.clear();
+    }
+
+    /// The item at `index` in the stored order.
+    pub fn nth(&self, index: usize) -> Option<&T> {
+        self.items.get_index(index).map(|(_, t)| t)
+    }
+
+    /// Keep the items `keep` says to, in order.
+    pub fn retain(&mut self, mut keep: impl FnMut(&T) -> bool) {
+        self.items.retain(|_, t| keep(t));
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &T> {
         self.items.values()
     }
@@ -86,6 +100,32 @@ impl<T> Store<T> {
 
     pub fn ids(&self) -> impl Iterator<Item = Id> + '_ {
         self.items.keys().copied()
+    }
+}
+
+/// The item at an index in the stored order (panics when out of range, like a slice).
+impl<T> std::ops::Index<usize> for Store<T> {
+    type Output = T;
+
+    fn index(&self, index: usize) -> &T {
+        &self.items[index]
+    }
+}
+
+impl<'a, T> IntoIterator for &'a Store<T> {
+    type Item = &'a T;
+    type IntoIter = indexmap::map::Values<'a, Id, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.items.values()
+    }
+}
+
+impl<T: HasId> Extend<T> for Store<T> {
+    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
+        for t in iter {
+            self.insert(t);
+        }
     }
 }
 

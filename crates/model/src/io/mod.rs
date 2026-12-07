@@ -53,7 +53,8 @@ impl FileKind {
     pub fn current_version(self) -> u32 {
         match self {
             // 2: pins without numbers (`migrations::pins_without_numbers`).
-            FileKind::Library => 2,
+            // 3: graphics and texts of symbols and footprints have ids (`migrations::element_ids`).
+            FileKind::Library => 3,
             _ => 1,
         }
     }
@@ -74,8 +75,10 @@ pub struct Migration {
 }
 
 /// All known migrations, oldest first.
-pub const MIGRATIONS: &[Migration] =
-    &[Migration { kind: FileKind::Library, from: 1, apply: migrations::pins_without_numbers }];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration { kind: FileKind::Library, from: 1, apply: migrations::pins_without_numbers },
+    Migration { kind: FileKind::Library, from: 2, apply: migrations::element_ids },
+];
 
 mod migrations;
 

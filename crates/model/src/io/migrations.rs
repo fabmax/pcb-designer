@@ -118,6 +118,47 @@ pub(super) fn pins_without_numbers(v: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Library 2 → 3: the graphics and texts of symbols and footprints get ids, derived from
+/// their owner and place in the list ([`crate::library::element_id`]; importers and the
+/// built-in library derive theirs the same way, so copies and libraries still agree). A
+/// symbol's bare shapes and texts become `{id, shape}` and `{id, text}`. Content hashes
+/// follow as in [`pins_without_numbers`].
+pub(super) fn element_ids(v: &mut Value) -> Result<(), String> {
+    let lib = v.as_object_mut().ok_or("not an object")?;
+    let unchanged: Vec<bool> =
+        parts(lib).iter().map(|p| stored_hash(p).is_some_and(|h| Some(h) == content_hash(lib, p).as_deref())).collect();
+    for (list, wrap) in [("symbols", true), ("footprints", false)] {
+        let Some(Value::Array(items)) = lib.get_mut(list) else { continue };
+        for item in items {
+            let owner: crate::Id = id_of(item).parse().map_err(|_| format!("{list}: an item without id"))?;
+            for (field, kind, inner) in [("graphics", "graphic", "shape"), ("texts", "text", "text")] {
+                let Some(Value::Array(elements)) = item.get_mut(field) else { continue };
+                for (i, e) in elements.iter_mut().enumerate() {
+                    // The id first, as the types write it.
+                    let mut with_id = Map::new();
+                    with_id.insert("id".into(), Value::from(crate::library::element_id(owner, kind, i).to_string()));
+                    match (wrap, std::mem::take(e)) {
+                        (true, old) => drop(with_id.insert(inner.into(), old)),
+                        (false, Value::Object(old)) => with_id.extend(old),
+                        (false, _) => return Err(format!("{list}: a {kind} is no object")),
+                    }
+                    *e = Value::Object(with_id);
+                }
+            }
+        }
+    }
+    let hashes: Vec<Option<String>> =
+        parts(lib).iter().zip(&unchanged).map(|(p, &same)| if same { content_hash(lib, p) } else { None }).collect();
+    if let Some(Value::Array(parts)) = lib.get_mut("parts") {
+        for (part, hash) in parts.iter_mut().zip(hashes) {
+            if let (Some(h), Some(source)) = (hash, part.get_mut("source")) {
+                source["content_hash"] = Value::from(h);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn parts(lib: &Map<String, Value>) -> Vec<Value> {
     match lib.get("parts") {
         Some(Value::Array(p)) => p.clone(),
@@ -200,5 +241,43 @@ mod tests {
         assert!(s.pins.iter().all(|p| p.show_pad && !p.show_name));
         let c = &lib.parts.iter().next().unwrap().variants[0].connections[0];
         assert_eq!(c.pin.to_string(), id(13), "the stacked pin's pad moves to the first");
+    }
+
+    #[test]
+    fn graphics_and_texts_get_ids() {
+        let id = |n: u32| format!("00000000-0000-4000-8000-{n:012}");
+        let line = json!({ "type": "line", "a": [0, 0], "b": [1, 0], "width": 100 });
+        let text = json!({ "text": "${REF}", "pos": [0, 0], "size": 1000 });
+        let mut v = json!({
+            "id": id(99), "name": "L",
+            "symbols": [{ "id": id(1), "name": "S", "graphics": [line, line], "texts": [text], "pins": [] }],
+            "footprints": [{ "id": id(2), "name": "F", "pads": [],
+                "graphics": [{ "layer": "silkscreen", "shape": line }],
+                "texts": [{ "layer": "silkscreen", "text": text }] }],
+            "parts": [{ "id": id(3), "name": "P", "prefix": "U", "default_value": "",
+                "units": [{ "name": "", "symbol": id(1) }],
+                "variants": [{ "id": id(4), "name": "V", "footprint": id(2), "connections": [] }],
+                "source": { "library": id(98), "library_name": "Lib", "part": id(3), "content_hash": "" } }]
+        });
+        // The copy is as its library has it.
+        let before = content_hash(v.as_object().unwrap(), &v["parts"][0]).unwrap();
+        v["parts"][0]["source"]["content_hash"] = Value::from(before.clone());
+        element_ids(&mut v).unwrap();
+        // Still up to date: the stored hash is the migrated content's (on the file's JSON,
+        // as the migration computes it; `saved_files` checks real files against the types).
+        let stored = stored_hash(&v["parts"][0]).unwrap().to_string();
+        assert_ne!(stored, before);
+        assert_eq!(content_hash(v.as_object().unwrap(), &v["parts"][0]), Some(stored));
+        let lib: Library = serde_json::from_value(v).unwrap();
+        let (s, f) = (lib.symbols.iter().next().unwrap(), lib.footprints.iter().next().unwrap());
+        let ids: Vec<crate::Id> = s.graphics.ids().collect();
+        assert_eq!(
+            ids,
+            [crate::library::element_id(s.id, "graphic", 0), crate::library::element_id(s.id, "graphic", 1)]
+        );
+        assert_eq!(s.texts[0].id, crate::library::element_id(s.id, "text", 0));
+        assert_eq!(s.texts[0].text.text, "${REF}");
+        assert_eq!(f.graphics[0].id, crate::library::element_id(f.id, "graphic", 0));
+        assert_eq!(f.texts[0].id, crate::library::element_id(f.id, "text", 0));
     }
 }

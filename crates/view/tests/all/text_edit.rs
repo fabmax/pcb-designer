@@ -153,22 +153,23 @@ fn library_texts_are_edited_in_their_item() {
     let sym = lib.new_symbol("S").unwrap();
     let item = Item::Symbol(sym);
     let doc = &mut lib.doc;
-    assert!(doc.begin_item_text_edit(item, 0));
+    let first = doc.project().library.symbols.get(sym).unwrap().texts[0].id;
+    assert!(doc.begin_item_text_edit(item, first));
     assert_eq!(doc.text_edit().map(|(s, e)| (s, e.text.clone())), Some((EditSite::Item(item), "${REF}".into())));
     // The editor of that item draws it; others don't.
     assert!(doc.item_text_edit(item).is_some());
     assert!(doc.item_text_edit(Item::Symbol(Id::new())).is_none());
     doc.with_text_edit(|e| e.insert("Note"));
     doc.commit_text_edit().unwrap();
-    assert_eq!(doc.project().library.symbols.get(sym).unwrap().texts[0].text, "Note");
+    assert_eq!(doc.project().library.symbols.get(sym).unwrap().texts[0].text.text, "Note");
     // Emptied, it is removed (one undo step brings it back).
-    assert!(doc.begin_item_text_edit(item, 0));
+    assert!(doc.begin_item_text_edit(item, first));
     doc.text_edit_key(EditKey::Backspace, NONE).unwrap();
     doc.text_edit_key(EditKey::Enter, NONE).unwrap();
     assert_eq!(doc.project().library.symbols.get(sym).unwrap().texts.len(), 1);
     doc.undo();
-    assert_eq!(doc.project().library.symbols.get(sym).unwrap().texts[0].text, "Note");
-    assert!(!doc.begin_item_text_edit(item, 5));
+    assert_eq!(doc.project().library.symbols.get(sym).unwrap().texts[0].text.text, "Note");
+    assert!(!doc.begin_item_text_edit(item, Id::new()));
 }
 
 #[test]
@@ -236,7 +237,8 @@ fn library_editors_hide_the_original_text_too() {
     v.show(Some(Item::Symbol(sym)));
     v.sync(&lib.doc);
     let with = v.scene.instance_count();
-    v.hide_text_of(Some(Elem::Text(0)));
+    let first = lib.library().symbols.get(sym).unwrap().texts[0].id;
+    v.hide_text_of(Some(Elem::Text(first)));
     assert!(v.scene.instance_count() < with);
     v.hide_text_of(None);
     assert_eq!(v.scene.instance_count(), with);
