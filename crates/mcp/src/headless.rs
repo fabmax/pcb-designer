@@ -11,12 +11,12 @@ use std::path::PathBuf;
 use editor_core::Command;
 use kicad::Catalog;
 use kicad::download::{self, Source};
-use model::{Id, Library, ObjectId};
+use model::{Id, ObjectId};
 use render::gpu::Background;
 use render::offscreen::Offscreen;
 use render::{Camera, Scene};
 use serde_json::Value;
-use view::{Document, LibraryDoc, ViewId, ViewKind};
+use view::{Document, ViewId, ViewKind};
 
 use crate::host::{
     Host, KicadImport, Reply, Responder, kicad_download_reply, kicad_import_reply, kicad_request, render_png,
@@ -85,19 +85,6 @@ impl HeadlessHost {
         self.catalog.get_or_insert_with(|| Catalog::scan(&paths))
     }
 
-    /// The open library named `name`, or a new one.
-    fn library_named(&mut self, name: &str) -> &mut LibraryDoc {
-        let key = match self.session.libraries.by_name(name) {
-            Some(l) => l.key,
-            None => {
-                let mut lib = LibraryDoc::new(Library::new(name));
-                lib.doc.mark_saved();
-                self.session.libraries.add(lib)
-            }
-        };
-        &mut self.session.libraries.by_key_mut(key).expect("just found or added").doc
-    }
-
     fn import(&mut self, job: &KicadImport) -> Result<Value, String> {
         let req = kicad_request(job, |symbol| {
             let c = self.catalog();
@@ -128,8 +115,9 @@ impl HeadlessHost {
         footprints: &[model::Footprint],
         parts: &[model::Part],
     ) -> Result<(String, usize, usize), String> {
-        let target = self.library_named(library);
-        let (added, replaced) = target.upsert(symbols.to_vec(), footprints.to_vec(), parts.to_vec())?;
+        let target = self.session.libraries.by_name(library).map(|l| l.key);
+        let (key, added, replaced) = self.session.import_into(target, library, symbols, footprints, parts)?;
+        let target = &self.session.libraries.by_key(key).expect("imported into").doc;
         let name = target.name().to_string();
         let ids: Vec<model::Id> = parts.iter().map(|p| p.id).collect();
         if !ids.is_empty() {
@@ -149,7 +137,7 @@ impl HeadlessHost {
     #[cfg(not(target_arch = "wasm32"))]
     fn import_lcsc(&mut self, job: &crate::host::LcscImport) -> Result<Value, String> {
         let (client, cache) = self.lcsc()?;
-        let imported = crate::host::lcsc_fetch(&client, &cache, &job.codes);
+        let imported = session::imports::lcsc_fetch(&client, &cache, &job.codes);
         if imported.parts.is_empty() {
             return Err(if imported.errors.is_empty() {
                 "nothing to import".into()

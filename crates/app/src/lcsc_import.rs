@@ -202,7 +202,7 @@ impl LcscImport {
     /// Fetch (through the cache) and convert `codes` in the background.
     fn fetch_job(&self, codes: Vec<String>) -> Job<Imported> {
         let (client, cache) = (self.client.clone(), self.cache.clone());
-        background::spawn(move || mcp::host::lcsc_fetch(&client, &cache, &codes))
+        background::spawn(move || session::imports::lcsc_fetch(&client, &cache, &codes))
     }
 
     /// The parts picked, fetched (and cached) in the background.

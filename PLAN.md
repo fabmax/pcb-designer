@@ -1909,6 +1909,10 @@ selections, tabs, panel state) or reach for egui.
   (`PcbApp::session`); `mcp::library::respond` works on a `Workspace {session,
   offscreen}`, the same code for both (the `Libraries` trait with an implementation per
   host is gone).
+- `Session::import_into` puts imported symbols, footprints and parts into a loaded
+  library (by key, else a new unsaved one with a free name): the app's import windows
+  and the headless host's KiCad and LCSC imports use it. `imports::lcsc_fetch` fetches
+  and converts LCSC parts (the app's import window ran it from `mcp` before).
 - `mcp::Host` is what a shell adds to the session: `session()` and `workspace()` (the
   session with the host's offscreen renderer) are required, and the document, the
   libraries, their sync and the library tools are answered from them for every host.
@@ -2912,19 +2916,26 @@ defers.
   `--script`. Loses the crash isolation of separate processes. Several days, mostly the
   `PcbApp` split.
 - The rest of the GUI-free session layer ("Session (`session`)" has what is there),
-  before the two entries above (several windows, several projects): what one open project is, without egui, between `editor-core` and
-  `view`: the editor, the derived data (connectivity, copper, DRC), the open
-  libraries (`view::project_libs`), the selection per view, the simulation runs
-  (`sim_ui::SimPanel`'s queue, stale check and tuner) and the import services (KiCad
-  catalog and downloads, LCSC). The project, the libraries and the simulation runs are
-  in the session now; for the rest `PcbApp` and `mcp::HeadlessHost` each still
-  hold a copy, the controllers sit in egui panels holding MCP `Responder`s, and
-  `Document` owns the scenes (a headless agent and every open library build them all).
-  The session implements `mcp::Host` once; views subscribe to its `ChangeSet`s (one per
-  window, created when shown); the app keeps the shell. That split is the one the
-  entries above need: per-project state is the session, per-window state the views,
-  tiles and panels, and MCP's "which project" is "which session". Start with what
-  exists twice (the simulation controller, the libraries).
+  before the two entries above (several windows, several projects). In the order it
+  pays off:
+  - `Document` without scenes. Today it owns a `View` per sheet and the board, the
+    in-place text edit and the sim overlay, so a headless session and every open library
+    build scenes nobody looks at, and a second window couldn't have views of its own.
+    Split it into the session's part (editor, path, revision, read-only, connectivity,
+    copper, DRC, the route preview, net class sizes) and a set of views that follows it
+    by `ChangeSet` (one set per window, made when shown). This is the piece several
+    windows need.
+  - The import services: the KiCad catalog with its background scan and downloads
+    (`kicad_import::KicadImport`, which is also the import window) and LCSC
+    (`lcsc_import`) hold MCP `Responder`s in window structs; the headless host has
+    synchronous copies. One service per session (or per process: catalogs are not a
+    project's), windows as views of it.
+  - The selection per view (`Pane::it` in the app, a map in the headless host) and
+    `SchPlacer` / `PcbPlacer`: per window, but `mcp::Host` asks for "the" selection; with
+    several windows that is the focused one's.
+  - `PcbApp` then splits into shared state (settings, keymap, catalogs, the agent
+    server, the native menu) and per-project-window state, as the entry above says;
+    MCP's "which project" is "which session".
 - Remove weird items in native macOS Edit menu: Autofill, Start dictation, Emoji and symbols?
   Is that even possible? It seems to be there in any app...
 - CJK text in the editor views: the canvas font (`render::font`, SDF) has Latin only, so

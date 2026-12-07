@@ -2,6 +2,7 @@
 //! app's windows, the MCP host without one). It grows by taking over what the shells
 //! each held a copy of; see PLAN.md, "Session (`session`)".
 
+pub mod imports;
 pub mod libraries;
 pub mod sim_runner;
 

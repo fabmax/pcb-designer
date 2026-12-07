@@ -501,24 +501,6 @@ pub fn lcsc_search_reply(page: &easyeda::api::Page, page_no: u32) -> Value {
     json!({ "total": page.total, "page": page_no, "pages": page.pages, "parts": parts })
 }
 
-/// Fetch LCSC parts through `cache` and convert them; parts that can't be fetched are
-/// errors.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn lcsc_fetch(client: &easyeda::api::Client, cache: &easyeda::cache::Cache, codes: &[String]) -> easyeda::Imported {
-    let mut fetched = Vec::new();
-    let mut errors = Vec::new();
-    for code in codes {
-        match cache.fetch(client, code) {
-            Ok(f) => fetched.push(f),
-            Err(e) => errors.push(format!("{code}: {e}")),
-        }
-    }
-    let mut imported = easyeda::import(&fetched);
-    errors.append(&mut imported.errors);
-    imported.errors = errors;
-    imported
-}
-
 /// Reply to a download: the version, where it is and what it holds.
 pub fn kicad_download_reply(installed: &kicad::download::Installed, downloaded: bool) -> Value {
     let catalog = kicad::Catalog::scan(&installed.paths());

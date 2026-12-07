@@ -2726,22 +2726,9 @@ impl PcbApp {
                 imported.errors.join("; ")
             });
         }
-        let key = match target.filter(|k| self.libs().any(|l| l.key == *k)) {
-            Some(k) => k,
-            None => {
-                let taken = |n: &str| self.libs().any(|l| l.lib.name() == n);
-                let name = std::iter::once(new_name.to_string())
-                    .chain((2..).map(|i| format!("{new_name} {i}")))
-                    .find(|n| !taken(n))
-                    .unwrap();
-                let mut lib = LibraryDoc::new(Library::new(name));
-                lib.doc.mark_saved();
-                self.add_library(lib, false)
-            }
-        };
-        let l = self.lib(key).ok_or("library closed")?;
-        let (added, replaced) =
-            l.lib.upsert(imported.symbols.clone(), imported.footprints.clone(), imported.parts.clone())?;
+        let (key, added, replaced) =
+            self.session.import_into(target, new_name, &imported.symbols, &imported.footprints, &imported.parts)?;
+        self.reconcile_tabs();
         Ok((key, added, replaced))
     }
 
