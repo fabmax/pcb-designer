@@ -38,9 +38,6 @@ pub enum SimAct {
 
 #[derive(Default)]
 pub struct SimPanel {
-    /// The runs (ngspice, the queue, results, tuned values): GUI-free, see
-    /// [`session::SimRunner`]. The panel derefs to it.
-    pub runner: session::SimRunner,
     /// The simulation the panel shows: selected last in the project tree, or by its tab.
     pub current: Option<Id>,
     /// The simulation whose output is in the preview tab.
@@ -81,20 +78,6 @@ pub struct SimPanel {
     pub tune_pending: bool,
     /// The components with a control (switches, potentiometers), as of a revision.
     controlled: Option<(u64, Vec<(Id, SimControl)>)>,
-}
-
-impl std::ops::Deref for SimPanel {
-    type Target = session::SimRunner;
-
-    fn deref(&self) -> &session::SimRunner {
-        &self.runner
-    }
-}
-
-impl std::ops::DerefMut for SimPanel {
-    fn deref_mut(&mut self) -> &mut session::SimRunner {
-        &mut self.runner
-    }
 }
 
 /// What the schematic overlay depends on.
@@ -171,35 +154,6 @@ impl SimPanel {
         }
     }
 
-    pub fn clear(&mut self) {
-        self.runner.clear();
-        self.current = None;
-        self.preview = None;
-        self.si.clear();
-        self.netlist = None;
-        self.plots.clear();
-        self.spectra.clear();
-        self.overlay = None;
-        self.hover = None;
-        self.tune_pending = false;
-    }
-
-    /// Per frame: collects a finished run: `Ok(sweep)` when it worked (a sweep: it has a
-    /// plot), else a status line. Answers an agent's run that ended.
-    pub fn poll(&mut self, doc: &Document) -> Option<Result<bool, String>> {
-        let setup = &doc.project().schematic.simulation;
-        self.plots.retain(|id, _| setup.analyses.iter().any(|a| a.id == *id));
-        self.spectra.retain(|id, _| setup.analyses.iter().any(|a| a.id == *id));
-        let outcome = self.runner.poll(doc);
-        if let Some((job, _)) = &self.agent
-            && let Some(answer) = mcp::simulation::check(job, &mut self.runner.session, doc)
-            && let Some((_, reply)) = self.agent.take()
-        {
-            let _ = reply.send(answer.map(mcp::Reply::Json));
-        }
-        outcome
-    }
-
     /// The simulation shown, if it still exists.
     pub fn current<'a>(&self, setup: &'a Simulation) -> Option<&'a Analysis> {
         self.current.and_then(|id| setup.analyses.iter().find(|a| a.id == id))
@@ -209,15 +163,6 @@ impl SimPanel {
     pub fn probe_analysis<'a>(&self, setup: &'a Simulation) -> Option<&'a Analysis> {
         let sweep = |a: &&Analysis| !matches!(a.kind, AnalysisKind::Op);
         self.current(setup).filter(sweep).or_else(|| setup.analyses.iter().find(sweep))
-    }
-
-    /// The operating point whose values the schematic shows: the one shown, else the
-    /// last one run.
-    fn values_analysis<'a>(&self, setup: &'a Simulation) -> Option<&'a Analysis> {
-        let op = |a: &&Analysis| matches!(a.kind, AnalysisKind::Op) && self.runner.session.result(a.id).is_some();
-        self.current(setup).filter(op).or_else(|| {
-            setup.analyses.iter().filter(op).max_by_key(|a| self.runner.session.result(a.id).map(|r| r.run))
-        })
     }
 
     /// Adds a probe to or removes it from the probe analysis (one `SetSimulation`).
@@ -262,298 +207,10 @@ impl SimPanel {
             .is_some_and(|a| a.probes.iter().any(|p| sim::plot::Signal::of_probe(p, conn) == sig))
     }
 
-    /// What the schematic shows (`shown`: the Simulation panel or tab is open): the probe
-    /// analysis' probes in their trace colours, the operating point's voltages and the
-    /// currents of two-pin parts, the hovered target, and the controls of switches and
-    /// potentiometers.
-    pub fn overlay(&mut self, doc: &Document, shown: bool) -> SimOverlay {
-        let mut o = self.values_overlay(doc, shown);
-        if shown {
-            o.controls = self.controls(doc);
-        }
-        o
-    }
-
-    /// The controls of switches and potentiometers at their settings: dragged, tuned,
-    /// else the component's.
-    fn controls(&mut self, doc: &Document) -> Vec<view::sim_overlay::Control> {
-        let project = doc.project();
-        if self.controlled.as_ref().is_none_or(|(r, _)| *r != doc.revision) {
-            let list = project
-                .schematic
-                .components
-                .iter()
-                .filter(|c| !c.sim.exclude)
-                .filter_map(|c| {
-                    let model = project.library.parts.get(c.part)?.sim.as_ref()?;
-                    Some((c.id, model.control()?))
-                })
-                .collect();
-            self.controlled = Some((doc.revision, list));
-        }
-        let list = &self.controlled.as_ref().expect("set above").1;
-        list.iter()
-            .map(|&(component, kind)| {
-                let param = TuneParam::Param { component, name: kind.param().into() };
-                let value = match self.control_drag {
-                    Some((c, v)) if c == component => v,
-                    _ => self.runner.tuner.value(project, &param).unwrap_or(0.0),
-                };
-                view::sim_overlay::Control { component, kind, value }
-            })
-            .collect()
-    }
-
-    /// Sets a switch or potentiometer on the schematic: writes it into the component
-    /// (one undo step) and forgets its tuned value and drag.
-    pub fn set_control(&mut self, doc: &mut Document, component: Id, kind: SimControl, v: f64) -> Result<(), String> {
-        self.control_drag = None;
-        let param = TuneParam::Param { component, name: kind.param().into() };
-        self.runner.tuner.forget(&param);
-        if sim::tune::current(doc.project(), &param) == Some(v) {
-            return Ok(());
-        }
-        let Some(mut c) = doc.project().schematic.components.get(component).cloned() else { return Ok(()) };
-        if !sim::tune::apply(&mut c, &param, v) {
-            return Ok(());
-        }
-        doc.execute(Command::Update { objects: vec![Object::Component(c)] }).map(|_| ()).map_err(|e| e.to_string())
-    }
-
-    fn values_overlay(&mut self, doc: &Document, shown: bool) -> SimOverlay {
-        // Its colours are the schematic's.
-        let _theme = view::style::scope(view::style::Editor::Schematic);
-        let setup = &doc.project().schematic.simulation;
-        let probes = shown.then(|| self.probe_analysis(setup)).flatten().map(|a| a.id);
-        let values = if shown { self.values_analysis(setup) } else { None };
-        let key = OverlayKey {
-            revision: doc.revision,
-            probes,
-            values: values.and_then(|a| {
-                let step = self.plots.get(&a.id).map_or(0, |p| p.sort.0.saturating_sub(1));
-                Some((a.id, self.runner.session.result(a.id)?.run, step))
-            }),
-            hover: self.hover.clone().filter(|_| shown),
-            dark: view::style::theme() == view::style::Theme::Dark,
-            tuned: self.tuned(doc.project()),
-            drag: self.control_drag.map(|(c, v)| (c, v.to_bits())),
-        };
-        if let Some((k, o, _)) = &self.overlay
-            && *k == key
-        {
-            return o.clone();
-        }
-        let conn = doc.connectivity();
-        let mut o = SimOverlay::default();
-        if let Some(a) = probes.and_then(|id| setup.analyses.iter().find(|a| a.id == id)) {
-            for (i, p) in a.probes.iter().enumerate() {
-                let color = view::style::trace_color(i);
-                match sim::plot::Signal::of_probe(p, conn) {
-                    sim::plot::Signal::Voltage(net) => o.nets.push((net, color)),
-                    sim::plot::Signal::Diff(net, reference) => {
-                        o.nets.push((net, color));
-                        o.nets.push((reference, color));
-                    }
-                    sim::plot::Signal::Current(s, pin) => o.pins.push((s, pin, color)),
-                    sim::plot::Signal::Power(c) => o.parts.push((c, color)),
-                }
-            }
-        }
-        let mut devices = Vec::new();
-        let stale = values.is_some_and(|a| {
-            let overrides = self.overrides(doc.project(), a);
-            self.runner.session.is_stale(doc.project(), conn, a, &overrides, doc.revision)
-        });
-        if let Some(a) = values
-            && let Some(done) = self.runner.session.result(a.id)
-        {
-            o.dim = stale;
-            // A sweep: the step its table is sorted by, else the first.
-            let results = done.results();
-            let r = results.get(key.values.map_or(0, |v| v.2)).unwrap_or(&results[0]).1;
-            for (net, node) in &r.netlist.nodes {
-                if node != "0"
-                    && let Some(v) = r.op_voltage(net)
-                {
-                    o.voltages.push((net.clone(), si::format(three_digits(sim::plot::reading(v, "V")), "V")));
-                }
-            }
-            devices = sim::report::devices(r);
-            for d in devices.iter().filter(|d| d.pins.len() == 2) {
-                let (a, b) = (&d.pins[0], &d.pins[1]);
-                let (Some(ia), Some(sa), Some(sb)) = (a.current, a.symbol, b.symbol) else { continue };
-                if ia.abs() < 1e-12 {
-                    continue;
-                }
-                let (symbol, pin) = if ia > 0.0 { (sa, a.pin) } else { (sb, b.pin) };
-                o.currents.push((symbol, pin, si::format(three_digits(ia.abs()), "A")));
-            }
-        }
-        match key.hover.clone() {
-            Some(ProbeTarget::Net { net, .. }) => o.hover_nets.push(net),
-            Some(ProbeTarget::Diff { net, reference, .. }) => o.hover_nets.extend([net, reference]),
-            Some(ProbeTarget::Pin { symbol, pin }) => o.hover_pins.push((symbol, pin)),
-            Some(ProbeTarget::Part { component }) => o.hover_parts.push(component),
-            None => {}
-        }
-        self.overlay = Some((key, o.clone(), devices));
-        o
-    }
-
     /// The operating point of a device whose values the schematic shows (as of the last
     /// [`overlay`](Self::overlay)).
     pub fn device(&self, component: Id) -> Option<&sim::report::Device> {
         self.overlay.as_ref()?.2.iter().find(|d| d.component == component)
-    }
-
-    /// The tuner changed a value: runs the tab's analysis with it, or once the run going
-    /// ends. Quiet when ngspice is missing (the panel says so) or the netlist has errors
-    /// (the panel's problems show them).
-    pub fn tune_run(&mut self, doc: &mut Document, engine: &sim::EngineSettings) {
-        let setup = &doc.project().schematic.simulation;
-        let Some(id) = self.current(setup).or_else(|| self.values_analysis(setup)).map(|a| a.id) else { return };
-        if self.runner.session.running().is_some() {
-            self.tune_pending = true;
-            return;
-        }
-        self.tune_pending = false;
-        // Nothing to do when the last run had these values already.
-        doc.update_connectivity(false);
-        let project = doc.project();
-        if let Some(a) = project.schematic.simulation.analyses.iter().find(|a| a.id == id)
-            && self.runner.session.result(id).is_some()
-        {
-            let overrides = self.overrides(project, a);
-            if !self.runner.session.is_stale(project, doc.connectivity(), a, &overrides, doc.revision) {
-                return;
-            }
-        }
-        let _ = self.run(doc, id, engine);
-    }
-
-    /// Whether the tab's last run was quick enough to re-run while a slider moves.
-    pub fn tune_live(&self, project: &Project) -> bool {
-        let setup = &project.schematic.simulation;
-        self.current(setup)
-            .or_else(|| self.values_analysis(setup))
-            .and_then(|a| self.runner.session.result(a.id))
-            .is_some_and(|f| f.duration < sim::tune::LIVE)
-    }
-
-    /// Starts an agent's run; [`poll`](Self::poll) answers it when it ends.
-    pub fn start_agent(
-        &mut self,
-        doc: &Document,
-        job: mcp::simulation::SimJob,
-        reply: mcp::host::Responder,
-        engine: &sim::EngineSettings,
-    ) {
-        if let Some((_, earlier)) = self.agent.take() {
-            let _ = earlier.send(Err("stopped: another simulate call came".into()));
-        }
-        let analysis = doc.project().schematic.simulation.analyses.iter().find(|a| a.id == job.analysis);
-        let backend =
-            match analysis.ok_or_else(|| "no such analysis".to_string()).and_then(|a| self.engine(engine).backend(a)) {
-                Ok(b) => b,
-                Err(e) => {
-                    let _ = reply.send(Err(e));
-                    return;
-                }
-            };
-        self.runner.drop_queue();
-        match mcp::simulation::start(&mut self.runner.session, doc, &job, backend) {
-            Ok(()) => self.agent = Some((job, reply)),
-            Err(e) => _ = reply.send(Err(e)),
-        }
-    }
-
-    /// A simulation's state in the project tree (outdated as of [`check_stale`](Self::check_stale)).
-    pub fn tree_detail(&self, a: &Analysis) -> crate::project_panel::AnalysisDetail {
-        use crate::project_panel::{AnalysisDetail, OUTDATED};
-        if self.runner.session.running().is_some_and(|(id, _)| id == a.id) {
-            let text = self.runner.session.progress().map_or("running".into(), |p| format!("{:.0} %", p * 100.0));
-            return AnalysisDetail { text, warn: false };
-        }
-        if self.runner.is_queued(a.id) {
-            return AnalysisDetail { text: "queued".into(), warn: false };
-        }
-        if let Some(n) = self.runner.failed(a.id) {
-            return AnalysisDetail { text: plural(n.max(1), "error"), warn: true };
-        }
-        if self.runner.is_stale(a.id) {
-            return AnalysisDetail { text: OUTDATED.into(), warn: true };
-        }
-        AnalysisDetail::default()
-    }
-
-    /// The status bar's text while running: "Simulating Transient… 3.2 s".
-    pub fn running_text(&self) -> Option<String> {
-        let (_, elapsed) = self.runner.session.running()?;
-        let name = self.runner.session.attempt().map_or("", |a| a.name.as_str());
-        let percent = self.runner.session.progress().map(|p| format!(" {:.0} %", p * 100.0)).unwrap_or_default();
-        Some(format!("Simulating {name}…{percent} {:.1} s", elapsed.as_secs_f64()))
-    }
-
-    /// The panel: the current simulation's settings and results with the circuit
-    /// settings collapsed below, or (`circuit`: the Simulation node is selected) the
-    /// circuit settings only.
-    pub fn ui(
-        &mut self,
-        ui: &mut Ui,
-        doc: &mut Document,
-        circuit: bool,
-        message: &mut Option<String>,
-    ) -> Option<SimAct> {
-        let mut act = None;
-        if let Some(e) = self.engine_error() {
-            not_found(ui, &e, &mut act);
-            ui.add_space(6.0);
-        }
-        let mut setup = doc.project().schematic.simulation.clone();
-        let before = setup.clone();
-        let current = self.current(&setup).and_then(|a| setup.analyses.iter().position(|b| b.id == a.id));
-        match current {
-            _ if circuit => {
-                crate::fields::section(ui, "Circuit", Some("The settings every simulation shares"));
-                self.circuit_grid(ui, &mut setup, doc, &mut act);
-                if !setup.analyses.is_empty() {
-                    ui.add_space(8.0);
-                    self.run_all_button(ui, &mut act);
-                }
-            }
-            Some(i) => {
-                let a = &setup.analyses[i];
-                let kind = if a.name.eq_ignore_ascii_case(a.kind.label()) { "" } else { a.kind.label() };
-                crate::fields::section_note(ui, &a.name, kind);
-                self.run_row(ui, &setup.analyses[i], &mut act);
-                ui.add_space(4.0);
-                self.analysis_ui(ui, &mut setup.analyses[i], doc.project());
-                ui.add_space(8.0);
-                let a = setup.analyses[i].clone();
-                match self.results_ui(ui, doc, &a, &mut act) {
-                    Some(RowEdit::Toggle(probe)) => toggle(&mut setup.analyses[i].probes, probe, doc.connectivity()),
-                    Some(RowEdit::Logic(net, on)) => set_logic(&mut setup.analyses[i].probes, &net, on),
-                    None => {}
-                }
-                ui.add_space(8.0);
-                crate::fields::collapsing(ui, "Circuit", "sim_circuit", |ui| {
-                    self.circuit_grid(ui, &mut setup, doc, &mut act)
-                });
-            }
-            None => {
-                hint(ui, "Create or select a simulation in the project tree.");
-                ui.add_space(4.0);
-                if setup.analyses.is_empty() {
-                    hint(ui, "Right-click its Simulation node, or use the + above the tree, to add one.");
-                }
-            }
-        }
-        if setup != before
-            && let Err(e) = doc.set_simulation(setup)
-        {
-            *message = Some(e.to_string());
-        }
-        act
     }
 
     /// Adds a simulation of `kind` ([`KINDS`]) to `setup` and makes it the current one.
@@ -564,56 +221,6 @@ impl SimPanel {
         setup.analyses.push(a);
         self.current = Some(id);
         Ok(id)
-    }
-
-    /// Run or Stop, and how the last run went.
-    fn run_row(&mut self, ui: &mut Ui, a: &Analysis, act: &mut Option<SimAct>) {
-        ui.horizontal(|ui| {
-            let running = self.runner.session.running();
-            if let Some((_, elapsed)) = running {
-                if icon_button(ui, Icon::Stop, "Stop", theme::error())
-                    .on_hover_text("Stop the simulation (⌘.)")
-                    .clicked()
-                {
-                    *act = Some(SimAct::Stop);
-                }
-                ui.spinner();
-                let name = self.runner.session.attempt().map_or("", |a| a.name.as_str());
-                let name = if self.running_all() { format!("Run all: {name}") } else { name.to_string() };
-                let percent =
-                    self.runner.session.progress().map(|p| format!(" {:.0} %", p * 100.0)).unwrap_or_default();
-                ui.label(format!("{name}…{percent} {:.1} s", elapsed.as_secs_f64()));
-                ui.ctx().request_repaint_after(Duration::from_millis(100));
-                return;
-            }
-            if icon_button(ui, Icon::Play, "Run", theme::success()).on_hover_text("Run this analysis (⌘R)").clicked()
-            {
-                *act = Some(SimAct::Run(a.id));
-            }
-            if ui.button("Run all").on_hover_text("Run every simulation (⇧⌘R)").clicked() {
-                *act = Some(SimAct::RunAll);
-            }
-            if self.runner.session.result(a.id).is_some()
-                && ui.button("Show").on_hover_text("Show its output in a tab").clicked()
-            {
-                *act = Some(SimAct::ShowPlot(a.id));
-            }
-            let Some(attempt) = self.runner.session.attempt().filter(|t| t.analysis == a.id) else { return };
-            let errors = attempt.problems.iter().filter(|p| p.level == Level::Error).count();
-            let warnings = attempt.problems.iter().filter(|p| p.level == Level::Warning).count();
-            let stopped = self.runner.session.result(a.id).and_then(crate::plot_ui::stopped_at);
-            let (text, color) = match &attempt.outcome {
-                Outcome::Cancelled => ("Stopped".to_string(), theme::text_dim()),
-                Outcome::Done if let Some(at) = stopped => (format!("Stopped at {at}"), theme::text_dim()),
-                Outcome::Done if warnings > 0 => (plural(warnings, "warning"), theme::warn()),
-                Outcome::Done => return,
-                _ => (plural(errors.max(1), "error"), theme::error()),
-            };
-            ui.label(RichText::new(text).color(color));
-            if attempt.outcome != Outcome::Cancelled && ui.link("show").clicked() {
-                *act = Some(SimAct::ShowMessages);
-            }
-        });
     }
 
     /// The settings of an analysis' kind.
@@ -794,6 +401,534 @@ impl SimPanel {
         self.si.field(ui, ("sim_value", salt), value, unit, empty)
     }
 
+    /// Ground, supplies, temperature and extra lines (for every analysis), and the netlist
+    /// and log.
+    fn circuit_grid(&mut self, ui: &mut Ui, setup: &mut Simulation, doc: &Document, act: &mut Option<SimAct>) {
+        {
+            let mut nets: Vec<String> = doc.connectivity().netlist().map(|n| n.name.clone()).collect();
+            nets.sort_by(|a, b| natural_cmp(a, b));
+            grid(ui, "sim_circuit_grid", |ui| {
+                label(ui, "Ground");
+                let options: Vec<(Option<String>, String)> = std::iter::once((None, "GND ports".into()))
+                    .chain(nets.iter().map(|n| (Some(n.clone()), n.clone())))
+                    .collect();
+                if let Some(g) = crate::fields::combo(ui, "sim_ground", &setup.ground, &options) {
+                    setup.ground = g;
+                }
+                ui.end_row();
+                label(ui, "Temperature");
+                if let Some(Some(t)) = self.si_field(ui, "temperature", Some(setup.temperature), "°C", "") {
+                    setup.temperature = t;
+                }
+                ui.end_row();
+            });
+            ui.add_space(4.0);
+            label(ui, "Supplies (DC sources for power nets without one drawn)");
+            let conn = doc.connectivity();
+            let automatic = sim::netlist::automatic_supplies(doc.project(), conn);
+            let unsupplied = sim::netlist::unsupplied_nets(doc.project(), conn);
+            // Applied after the grids: a supply removed, an automatic one left out,
+            // supplies added (an automatic one set to another voltage becomes one).
+            let mut remove = None;
+            let mut leave_out = None;
+            let mut add: Vec<Supply> = Vec::new();
+            grid(ui, "sim_supplies", |ui| {
+                for (i, s) in setup.supplies.iter_mut().enumerate() {
+                    let options: Vec<(String, String)> = nets.iter().map(|n| (n.clone(), n.clone())).collect();
+                    if let Some(n) = crate::fields::combo(ui, ("sim_supply", i), &s.net, &options) {
+                        s.net = n;
+                    }
+                    if trailing_button(ui, "✕", "Remove", true, |ui| {
+                        if let Some(Some(v)) = self.si_field(ui, ("supply", i), Some(s.voltage), "V", "") {
+                            s.voltage = v;
+                        }
+                    }) {
+                        remove = Some(i);
+                    }
+                    ui.end_row();
+                }
+                for a in &automatic {
+                    ui.label(&a.net).on_hover_text("Automatic: the voltage its name says");
+                    let hint = "Leave it without a supply (something else powers it)";
+                    if trailing_button(ui, "✕", hint, true, |ui| {
+                        if let Some(Some(v)) = self.si_field(ui, ("auto", a.net.as_str()), Some(a.voltage), "V", "")
+                            && v != a.voltage
+                        {
+                            add.push(Supply { net: a.net.clone(), voltage: v });
+                        }
+                    }) {
+                        leave_out = Some(a.net.clone());
+                    }
+                    ui.end_row();
+                }
+            });
+            if ui.button("Add supply").clicked() {
+                let net = unsupplied.first().map(|s| s.net.clone()).or(nets.first().cloned()).unwrap_or_default();
+                let voltage = sim::netlist::supply_voltage(&net).unwrap_or(0.0);
+                add.push(Supply { net, voltage });
+            }
+            if !unsupplied.is_empty() {
+                ui.add_space(4.0);
+                label(ui, "Power nets without a source");
+                grid(ui, "sim_suggested", |ui| {
+                    for n in &unsupplied {
+                        let r = ui.label(&n.net);
+                        if n.power_out {
+                            r.on_hover_text("A power output pin (a regulator) is on it");
+                        } else if n.voltage.is_some() {
+                            r.on_hover_text("Left without its automatic supply");
+                        }
+                        let v = self.suggest.get(&n.net).copied().or(n.voltage);
+                        let hint = if v.is_some() { "Power it with a supply" } else { "Enter its voltage first" };
+                        if trailing_button(ui, "Add", hint, v.is_some(), |ui| {
+                            if let Some(new) = self.si_field(ui, ("suggest", n.net.as_str()), v, "V", "volts") {
+                                match new {
+                                    Some(x) => _ = self.suggest.insert(n.net.clone(), x),
+                                    None => _ = self.suggest.remove(&n.net),
+                                }
+                            }
+                        }) && let Some(v) = v
+                        {
+                            add.push(Supply { net: n.net.clone(), voltage: v });
+                        }
+                        ui.end_row();
+                    }
+                });
+            }
+            if remove.is_some() || leave_out.is_some() || !add.is_empty() {
+                if let Some(i) = remove {
+                    setup.supplies.remove(i);
+                }
+                setup.unsupplied.extend(leave_out);
+                for s in add {
+                    // A net left out goes back to automatic at the voltage its name says.
+                    let left_out = setup.unsupplied.contains(&s.net);
+                    setup.unsupplied.retain(|n| n != &s.net);
+                    if !(left_out && sim::netlist::supply_voltage(&s.net) == Some(s.voltage)) {
+                        setup.supplies.push(s);
+                    }
+                }
+                self.si.clear();
+            }
+            ui.add_space(4.0);
+            label(ui, "Extra SPICE lines (.param, .options, models)");
+            let id = egui::Id::unique("sim_extra");
+            let (_, text) = crate::fields::committed(ui, id, &setup.extra, true, |e| {
+                e.code_editor().desired_rows(3).desired_width(f32::INFINITY)
+            });
+            if let Some(text) = text {
+                setup.extra = text;
+            }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if ui.button("SPICE netlist").clicked() {
+                    *act = Some(SimAct::ShowNetlist);
+                }
+                if ui.button("Log").clicked() {
+                    *act = Some(SimAct::ShowLog);
+                }
+            });
+        }
+    }
+
+    /// Opens the netlist window on its netlist or log tab.
+    pub fn show_window(&mut self, log: bool) {
+        self.window = true;
+        self.window_log = log;
+    }
+}
+
+/// A simulation's state in the project tree (outdated as of [`check_stale`](Self::check_stale)).
+pub fn tree_detail(runner: &session::SimRunner, a: &Analysis) -> crate::project_panel::AnalysisDetail {
+    use crate::project_panel::{AnalysisDetail, OUTDATED};
+    if runner.session.running().is_some_and(|(id, _)| id == a.id) {
+        let text = runner.session.progress().map_or("running".into(), |p| format!("{:.0} %", p * 100.0));
+        return AnalysisDetail { text, warn: false };
+    }
+    if runner.is_queued(a.id) {
+        return AnalysisDetail { text: "queued".into(), warn: false };
+    }
+    if let Some(n) = runner.failed(a.id) {
+        return AnalysisDetail { text: plural(n.max(1), "error"), warn: true };
+    }
+    if runner.is_stale(a.id) {
+        return AnalysisDetail { text: OUTDATED.into(), warn: true };
+    }
+    AnalysisDetail::default()
+}
+
+/// The Simulation panel with the session's runs, for the length of a borrow: what shows
+/// and drives them.
+pub struct SimUi<'a> {
+    pub runner: &'a mut session::SimRunner,
+    pub state: &'a mut SimPanel,
+}
+
+impl<'r> SimUi<'r> {
+    pub fn of(runner: &'r mut session::SimRunner, state: &'r mut SimPanel) -> Self {
+        SimUi { runner, state }
+    }
+
+    pub fn clear(&mut self) {
+        self.runner.clear();
+        self.state.current = None;
+        self.state.preview = None;
+        self.state.si.clear();
+        self.state.netlist = None;
+        self.state.plots.clear();
+        self.state.spectra.clear();
+        self.state.overlay = None;
+        self.state.hover = None;
+        self.state.tune_pending = false;
+    }
+
+    /// Per frame: collects a finished run: `Ok(sweep)` when it worked (a sweep: it has a
+    /// plot), else a status line. Answers an agent's run that ended.
+    pub fn poll(&mut self, doc: &Document) -> Option<Result<bool, String>> {
+        let setup = &doc.project().schematic.simulation;
+        self.state.plots.retain(|id, _| setup.analyses.iter().any(|a| a.id == *id));
+        self.state.spectra.retain(|id, _| setup.analyses.iter().any(|a| a.id == *id));
+        let outcome = self.runner.poll(doc);
+        if let Some((job, _)) = &self.state.agent
+            && let Some(answer) = mcp::simulation::check(job, &mut self.runner.session, doc)
+            && let Some((_, reply)) = self.state.agent.take()
+        {
+            let _ = reply.send(answer.map(mcp::Reply::Json));
+        }
+        outcome
+    }
+
+    /// The operating point whose values the schematic shows: the one shown, else the
+    /// last one run.
+    fn values_analysis<'a>(&self, setup: &'a Simulation) -> Option<&'a Analysis> {
+        let op = |a: &&Analysis| matches!(a.kind, AnalysisKind::Op) && self.runner.session.result(a.id).is_some();
+        self.state.current(setup).filter(op).or_else(|| {
+            setup.analyses.iter().filter(op).max_by_key(|a| self.runner.session.result(a.id).map(|r| r.run))
+        })
+    }
+
+    /// What the schematic shows (`shown`: the Simulation panel or tab is open): the probe
+    /// analysis' probes in their trace colours, the operating point's voltages and the
+    /// currents of two-pin parts, the hovered target, and the controls of switches and
+    /// potentiometers.
+    pub fn overlay(&mut self, doc: &Document, shown: bool) -> SimOverlay {
+        let mut o = self.values_overlay(doc, shown);
+        if shown {
+            o.controls = self.controls(doc);
+        }
+        o
+    }
+
+    /// The controls of switches and potentiometers at their settings: dragged, tuned,
+    /// else the component's.
+    fn controls(&mut self, doc: &Document) -> Vec<view::sim_overlay::Control> {
+        let project = doc.project();
+        if self.state.controlled.as_ref().is_none_or(|(r, _)| *r != doc.revision) {
+            let list = project
+                .schematic
+                .components
+                .iter()
+                .filter(|c| !c.sim.exclude)
+                .filter_map(|c| {
+                    let model = project.library.parts.get(c.part)?.sim.as_ref()?;
+                    Some((c.id, model.control()?))
+                })
+                .collect();
+            self.state.controlled = Some((doc.revision, list));
+        }
+        let list = &self.state.controlled.as_ref().expect("set above").1;
+        list.iter()
+            .map(|&(component, kind)| {
+                let param = TuneParam::Param { component, name: kind.param().into() };
+                let value = match self.runner.control_drag {
+                    Some((c, v)) if c == component => v,
+                    _ => self.runner.tuner.value(project, &param).unwrap_or(0.0),
+                };
+                view::sim_overlay::Control { component, kind, value }
+            })
+            .collect()
+    }
+
+    /// Sets a switch or potentiometer on the schematic: writes it into the component
+    /// (one undo step) and forgets its tuned value and drag.
+    pub fn set_control(&mut self, doc: &mut Document, component: Id, kind: SimControl, v: f64) -> Result<(), String> {
+        self.runner.control_drag = None;
+        let param = TuneParam::Param { component, name: kind.param().into() };
+        self.runner.tuner.forget(&param);
+        if sim::tune::current(doc.project(), &param) == Some(v) {
+            return Ok(());
+        }
+        let Some(mut c) = doc.project().schematic.components.get(component).cloned() else { return Ok(()) };
+        if !sim::tune::apply(&mut c, &param, v) {
+            return Ok(());
+        }
+        doc.execute(Command::Update { objects: vec![Object::Component(c)] }).map(|_| ()).map_err(|e| e.to_string())
+    }
+
+    fn values_overlay(&mut self, doc: &Document, shown: bool) -> SimOverlay {
+        // Its colours are the schematic's.
+        let _theme = view::style::scope(view::style::Editor::Schematic);
+        let setup = &doc.project().schematic.simulation;
+        let probes = shown.then(|| self.state.probe_analysis(setup)).flatten().map(|a| a.id);
+        let values = if shown { self.values_analysis(setup) } else { None };
+        let key = OverlayKey {
+            revision: doc.revision,
+            probes,
+            values: values.and_then(|a| {
+                let step = self.state.plots.get(&a.id).map_or(0, |p| p.sort.0.saturating_sub(1));
+                Some((a.id, self.runner.session.result(a.id)?.run, step))
+            }),
+            hover: self.state.hover.clone().filter(|_| shown),
+            dark: view::style::theme() == view::style::Theme::Dark,
+            tuned: self.runner.tuned(doc.project()),
+            drag: self.runner.control_drag.map(|(c, v)| (c, v.to_bits())),
+        };
+        if let Some((k, o, _)) = &self.state.overlay
+            && *k == key
+        {
+            return o.clone();
+        }
+        let conn = doc.connectivity();
+        let mut o = SimOverlay::default();
+        if let Some(a) = probes.and_then(|id| setup.analyses.iter().find(|a| a.id == id)) {
+            for (i, p) in a.probes.iter().enumerate() {
+                let color = view::style::trace_color(i);
+                match sim::plot::Signal::of_probe(p, conn) {
+                    sim::plot::Signal::Voltage(net) => o.nets.push((net, color)),
+                    sim::plot::Signal::Diff(net, reference) => {
+                        o.nets.push((net, color));
+                        o.nets.push((reference, color));
+                    }
+                    sim::plot::Signal::Current(s, pin) => o.pins.push((s, pin, color)),
+                    sim::plot::Signal::Power(c) => o.parts.push((c, color)),
+                }
+            }
+        }
+        let mut devices = Vec::new();
+        let stale = values.is_some_and(|a| {
+            let overrides = self.runner.overrides(doc.project(), a);
+            self.runner.session.is_stale(doc.project(), conn, a, &overrides, doc.revision)
+        });
+        if let Some(a) = values
+            && let Some(done) = self.runner.session.result(a.id)
+        {
+            o.dim = stale;
+            // A sweep: the step its table is sorted by, else the first.
+            let results = done.results();
+            let r = results.get(key.values.map_or(0, |v| v.2)).unwrap_or(&results[0]).1;
+            for (net, node) in &r.netlist.nodes {
+                if node != "0"
+                    && let Some(v) = r.op_voltage(net)
+                {
+                    o.voltages.push((net.clone(), si::format(three_digits(sim::plot::reading(v, "V")), "V")));
+                }
+            }
+            devices = sim::report::devices(r);
+            for d in devices.iter().filter(|d| d.pins.len() == 2) {
+                let (a, b) = (&d.pins[0], &d.pins[1]);
+                let (Some(ia), Some(sa), Some(sb)) = (a.current, a.symbol, b.symbol) else { continue };
+                if ia.abs() < 1e-12 {
+                    continue;
+                }
+                let (symbol, pin) = if ia > 0.0 { (sa, a.pin) } else { (sb, b.pin) };
+                o.currents.push((symbol, pin, si::format(three_digits(ia.abs()), "A")));
+            }
+        }
+        match key.hover.clone() {
+            Some(ProbeTarget::Net { net, .. }) => o.hover_nets.push(net),
+            Some(ProbeTarget::Diff { net, reference, .. }) => o.hover_nets.extend([net, reference]),
+            Some(ProbeTarget::Pin { symbol, pin }) => o.hover_pins.push((symbol, pin)),
+            Some(ProbeTarget::Part { component }) => o.hover_parts.push(component),
+            None => {}
+        }
+        self.state.overlay = Some((key, o.clone(), devices));
+        o
+    }
+
+    /// The tuner changed a value: runs the tab's analysis with it, or once the run going
+    /// ends. Quiet when ngspice is missing (the panel says so) or the netlist has errors
+    /// (the panel's problems show them).
+    pub fn tune_run(&mut self, doc: &mut Document, engine: &sim::EngineSettings) {
+        let setup = &doc.project().schematic.simulation;
+        let Some(id) = self.state.current(setup).or_else(|| self.values_analysis(setup)).map(|a| a.id) else { return };
+        if self.runner.session.running().is_some() {
+            self.state.tune_pending = true;
+            return;
+        }
+        self.state.tune_pending = false;
+        // Nothing to do when the last run had these values already.
+        doc.update_connectivity(false);
+        let project = doc.project();
+        if let Some(a) = project.schematic.simulation.analyses.iter().find(|a| a.id == id)
+            && self.runner.session.result(id).is_some()
+        {
+            let overrides = self.runner.overrides(project, a);
+            if !self.runner.session.is_stale(project, doc.connectivity(), a, &overrides, doc.revision) {
+                return;
+            }
+        }
+        let _ = self.runner.run(doc, id, engine);
+    }
+
+    /// Whether the tab's last run was quick enough to re-run while a slider moves.
+    pub fn tune_live(&self, project: &Project) -> bool {
+        let setup = &project.schematic.simulation;
+        self.state
+            .current(setup)
+            .or_else(|| self.values_analysis(setup))
+            .and_then(|a| self.runner.session.result(a.id))
+            .is_some_and(|f| f.duration < sim::tune::LIVE)
+    }
+
+    /// Starts an agent's run; [`poll`](Self::poll) answers it when it ends.
+    pub fn start_agent(
+        &mut self,
+        doc: &Document,
+        job: mcp::simulation::SimJob,
+        reply: mcp::host::Responder,
+        engine: &sim::EngineSettings,
+    ) {
+        if let Some((_, earlier)) = self.state.agent.take() {
+            let _ = earlier.send(Err("stopped: another simulate call came".into()));
+        }
+        let analysis = doc.project().schematic.simulation.analyses.iter().find(|a| a.id == job.analysis);
+        let backend = match analysis
+            .ok_or_else(|| "no such analysis".to_string())
+            .and_then(|a| self.runner.engine(engine).backend(a))
+        {
+            Ok(b) => b,
+            Err(e) => {
+                let _ = reply.send(Err(e));
+                return;
+            }
+        };
+        self.runner.drop_queue();
+        match mcp::simulation::start(&mut self.runner.session, doc, &job, backend) {
+            Ok(()) => self.state.agent = Some((job, reply)),
+            Err(e) => _ = reply.send(Err(e)),
+        }
+    }
+
+    /// The status bar's text while running: "Simulating Transient… 3.2 s".
+    pub fn running_text(&self) -> Option<String> {
+        let (_, elapsed) = self.runner.session.running()?;
+        let name = self.runner.session.attempt().map_or("", |a| a.name.as_str());
+        let percent = self.runner.session.progress().map(|p| format!(" {:.0} %", p * 100.0)).unwrap_or_default();
+        Some(format!("Simulating {name}…{percent} {:.1} s", elapsed.as_secs_f64()))
+    }
+
+    /// The panel: the current simulation's settings and results with the circuit
+    /// settings collapsed below, or (`circuit`: the Simulation node is selected) the
+    /// circuit settings only.
+    pub fn ui(
+        &mut self,
+        ui: &mut Ui,
+        doc: &mut Document,
+        circuit: bool,
+        message: &mut Option<String>,
+    ) -> Option<SimAct> {
+        let mut act = None;
+        if let Some(e) = self.runner.engine_error() {
+            not_found(ui, &e, &mut act);
+            ui.add_space(6.0);
+        }
+        let mut setup = doc.project().schematic.simulation.clone();
+        let before = setup.clone();
+        let current = self.state.current(&setup).and_then(|a| setup.analyses.iter().position(|b| b.id == a.id));
+        match current {
+            _ if circuit => {
+                crate::fields::section(ui, "Circuit", Some("The settings every simulation shares"));
+                self.state.circuit_grid(ui, &mut setup, doc, &mut act);
+                if !setup.analyses.is_empty() {
+                    ui.add_space(8.0);
+                    self.run_all_button(ui, &mut act);
+                }
+            }
+            Some(i) => {
+                let a = &setup.analyses[i];
+                let kind = if a.name.eq_ignore_ascii_case(a.kind.label()) { "" } else { a.kind.label() };
+                crate::fields::section_note(ui, &a.name, kind);
+                self.run_row(ui, &setup.analyses[i], &mut act);
+                ui.add_space(4.0);
+                self.state.analysis_ui(ui, &mut setup.analyses[i], doc.project());
+                ui.add_space(8.0);
+                let a = setup.analyses[i].clone();
+                match self.results_ui(ui, doc, &a, &mut act) {
+                    Some(RowEdit::Toggle(probe)) => toggle(&mut setup.analyses[i].probes, probe, doc.connectivity()),
+                    Some(RowEdit::Logic(net, on)) => set_logic(&mut setup.analyses[i].probes, &net, on),
+                    None => {}
+                }
+                ui.add_space(8.0);
+                crate::fields::collapsing(ui, "Circuit", "sim_circuit", |ui| {
+                    self.state.circuit_grid(ui, &mut setup, doc, &mut act)
+                });
+            }
+            None => {
+                hint(ui, "Create or select a simulation in the project tree.");
+                ui.add_space(4.0);
+                if setup.analyses.is_empty() {
+                    hint(ui, "Right-click its Simulation node, or use the + above the tree, to add one.");
+                }
+            }
+        }
+        if setup != before
+            && let Err(e) = doc.set_simulation(setup)
+        {
+            *message = Some(e.to_string());
+        }
+        act
+    }
+
+    /// Run or Stop, and how the last run went.
+    fn run_row(&mut self, ui: &mut Ui, a: &Analysis, act: &mut Option<SimAct>) {
+        ui.horizontal(|ui| {
+            let running = self.runner.session.running();
+            if let Some((_, elapsed)) = running {
+                if icon_button(ui, Icon::Stop, "Stop", theme::error())
+                    .on_hover_text("Stop the simulation (⌘.)")
+                    .clicked()
+                {
+                    *act = Some(SimAct::Stop);
+                }
+                ui.spinner();
+                let name = self.runner.session.attempt().map_or("", |a| a.name.as_str());
+                let name = if self.runner.running_all() { format!("Run all: {name}") } else { name.to_string() };
+                let percent =
+                    self.runner.session.progress().map(|p| format!(" {:.0} %", p * 100.0)).unwrap_or_default();
+                ui.label(format!("{name}…{percent} {:.1} s", elapsed.as_secs_f64()));
+                ui.ctx().request_repaint_after(Duration::from_millis(100));
+                return;
+            }
+            if icon_button(ui, Icon::Play, "Run", theme::success()).on_hover_text("Run this analysis (⌘R)").clicked()
+            {
+                *act = Some(SimAct::Run(a.id));
+            }
+            if ui.button("Run all").on_hover_text("Run every simulation (⇧⌘R)").clicked() {
+                *act = Some(SimAct::RunAll);
+            }
+            if self.runner.session.result(a.id).is_some()
+                && ui.button("Show").on_hover_text("Show its output in a tab").clicked()
+            {
+                *act = Some(SimAct::ShowPlot(a.id));
+            }
+            let Some(attempt) = self.runner.session.attempt().filter(|t| t.analysis == a.id) else { return };
+            let errors = attempt.problems.iter().filter(|p| p.level == Level::Error).count();
+            let warnings = attempt.problems.iter().filter(|p| p.level == Level::Warning).count();
+            let stopped = self.runner.session.result(a.id).and_then(crate::plot_ui::stopped_at);
+            let (text, color) = match &attempt.outcome {
+                Outcome::Cancelled => ("Stopped".to_string(), theme::text_dim()),
+                Outcome::Done if let Some(at) = stopped => (format!("Stopped at {at}"), theme::text_dim()),
+                Outcome::Done if warnings > 0 => (plural(warnings, "warning"), theme::warn()),
+                Outcome::Done => return,
+                _ => (plural(errors.max(1), "error"), theme::error()),
+            };
+            ui.label(RichText::new(text).color(color));
+            if attempt.outcome != Outcome::Cancelled && ui.link("show").clicked() {
+                *act = Some(SimAct::ShowMessages);
+            }
+        });
+    }
+
     /// The last result of `a` (or the points so far of a run going): a table of the
     /// probed and named nets (all with "Show all nets") and the probed currents. Dimmed
     /// when the schematic changed since. The result table. Returns a probe to add or remove (a row's check box: the
@@ -802,7 +937,7 @@ impl SimPanel {
     /// their values in an operating point. Fits the panel's width: the signal column
     /// takes what the others leave, its names truncated.
     fn results_ui(&mut self, ui: &mut Ui, doc: &Document, a: &Analysis, act: &mut Option<SimAct>) -> Option<RowEdit> {
-        let overrides = self.overrides(doc.project(), a);
+        let overrides = self.runner.overrides(doc.project(), a);
         let stale = self.runner.session.is_stale(doc.project(), doc.connectivity(), a, &overrides, doc.revision);
         // A run going shows its points so far (backends that stream).
         let Some(done) = self.runner.session.live(a.id).or_else(|| self.runner.session.result(a.id)) else {
@@ -825,8 +960,8 @@ impl SimPanel {
         if stale {
             ui.label(RichText::new("Changed since the run · run again to update").color(theme::warn()).small());
         }
-        crate::fields::search_field(ui, &mut self.filter, |e| e.hint_text("Filter"));
-        ui.checkbox(&mut self.show_all, "Show all nets");
+        crate::fields::search_field(ui, &mut self.state.filter, |e| e.hint_text("Filter"));
+        ui.checkbox(&mut self.state.show_all, "Show all nets");
         let conn = doc.connectivity();
         let probed: HashSet<&str> = a
             .probes
@@ -841,7 +976,7 @@ impl SimPanel {
                 _ => None,
             })
             .collect();
-        let filter = self.filter.to_lowercase();
+        let filter = self.state.filter.to_lowercase();
         // Differential probes first: they aren't signals of the result by themselves. Those
         // the run measured stay while unticked (like nets and currents), until a run
         // without them.
@@ -859,13 +994,15 @@ impl SimPanel {
             .iter()
             .chain(&done.rows)
             .filter(|r| match &r.net {
-                Some(net) => self.show_all || probed.contains(net.as_str()) || conn.net(net).is_some_and(|n| n.named),
+                Some(net) => {
+                    self.state.show_all || probed.contains(net.as_str()) || conn.net(net).is_some_and(|n| n.named)
+                }
                 None => true,
             })
             .filter(|r| filter.is_empty() || r.label.to_lowercase().contains(&filter))
             .collect();
         if rows.is_empty() {
-            hint(ui, if self.show_all { "No signals match." } else { "No named nets: tick Show all nets." });
+            hint(ui, if self.state.show_all { "No signals match." } else { "No named nets: tick Show all nets." });
             return None;
         }
         let plotted: HashSet<sim::plot::Signal> =
@@ -1070,139 +1207,9 @@ impl SimPanel {
         edit
     }
 
-    /// Ground, supplies, temperature and extra lines (for every analysis), and the netlist
-    /// and log.
-    fn circuit_grid(&mut self, ui: &mut Ui, setup: &mut Simulation, doc: &Document, act: &mut Option<SimAct>) {
-        {
-            let mut nets: Vec<String> = doc.connectivity().netlist().map(|n| n.name.clone()).collect();
-            nets.sort_by(|a, b| natural_cmp(a, b));
-            grid(ui, "sim_circuit_grid", |ui| {
-                label(ui, "Ground");
-                let options: Vec<(Option<String>, String)> = std::iter::once((None, "GND ports".into()))
-                    .chain(nets.iter().map(|n| (Some(n.clone()), n.clone())))
-                    .collect();
-                if let Some(g) = crate::fields::combo(ui, "sim_ground", &setup.ground, &options) {
-                    setup.ground = g;
-                }
-                ui.end_row();
-                label(ui, "Temperature");
-                if let Some(Some(t)) = self.si_field(ui, "temperature", Some(setup.temperature), "°C", "") {
-                    setup.temperature = t;
-                }
-                ui.end_row();
-            });
-            ui.add_space(4.0);
-            label(ui, "Supplies (DC sources for power nets without one drawn)");
-            let conn = doc.connectivity();
-            let automatic = sim::netlist::automatic_supplies(doc.project(), conn);
-            let unsupplied = sim::netlist::unsupplied_nets(doc.project(), conn);
-            // Applied after the grids: a supply removed, an automatic one left out,
-            // supplies added (an automatic one set to another voltage becomes one).
-            let mut remove = None;
-            let mut leave_out = None;
-            let mut add: Vec<Supply> = Vec::new();
-            grid(ui, "sim_supplies", |ui| {
-                for (i, s) in setup.supplies.iter_mut().enumerate() {
-                    let options: Vec<(String, String)> = nets.iter().map(|n| (n.clone(), n.clone())).collect();
-                    if let Some(n) = crate::fields::combo(ui, ("sim_supply", i), &s.net, &options) {
-                        s.net = n;
-                    }
-                    if trailing_button(ui, "✕", "Remove", true, |ui| {
-                        if let Some(Some(v)) = self.si_field(ui, ("supply", i), Some(s.voltage), "V", "") {
-                            s.voltage = v;
-                        }
-                    }) {
-                        remove = Some(i);
-                    }
-                    ui.end_row();
-                }
-                for a in &automatic {
-                    ui.label(&a.net).on_hover_text("Automatic: the voltage its name says");
-                    let hint = "Leave it without a supply (something else powers it)";
-                    if trailing_button(ui, "✕", hint, true, |ui| {
-                        if let Some(Some(v)) = self.si_field(ui, ("auto", a.net.as_str()), Some(a.voltage), "V", "")
-                            && v != a.voltage
-                        {
-                            add.push(Supply { net: a.net.clone(), voltage: v });
-                        }
-                    }) {
-                        leave_out = Some(a.net.clone());
-                    }
-                    ui.end_row();
-                }
-            });
-            if ui.button("Add supply").clicked() {
-                let net = unsupplied.first().map(|s| s.net.clone()).or(nets.first().cloned()).unwrap_or_default();
-                let voltage = sim::netlist::supply_voltage(&net).unwrap_or(0.0);
-                add.push(Supply { net, voltage });
-            }
-            if !unsupplied.is_empty() {
-                ui.add_space(4.0);
-                label(ui, "Power nets without a source");
-                grid(ui, "sim_suggested", |ui| {
-                    for n in &unsupplied {
-                        let r = ui.label(&n.net);
-                        if n.power_out {
-                            r.on_hover_text("A power output pin (a regulator) is on it");
-                        } else if n.voltage.is_some() {
-                            r.on_hover_text("Left without its automatic supply");
-                        }
-                        let v = self.suggest.get(&n.net).copied().or(n.voltage);
-                        let hint = if v.is_some() { "Power it with a supply" } else { "Enter its voltage first" };
-                        if trailing_button(ui, "Add", hint, v.is_some(), |ui| {
-                            if let Some(new) = self.si_field(ui, ("suggest", n.net.as_str()), v, "V", "volts") {
-                                match new {
-                                    Some(x) => _ = self.suggest.insert(n.net.clone(), x),
-                                    None => _ = self.suggest.remove(&n.net),
-                                }
-                            }
-                        }) && let Some(v) = v
-                        {
-                            add.push(Supply { net: n.net.clone(), voltage: v });
-                        }
-                        ui.end_row();
-                    }
-                });
-            }
-            if remove.is_some() || leave_out.is_some() || !add.is_empty() {
-                if let Some(i) = remove {
-                    setup.supplies.remove(i);
-                }
-                setup.unsupplied.extend(leave_out);
-                for s in add {
-                    // A net left out goes back to automatic at the voltage its name says.
-                    let left_out = setup.unsupplied.contains(&s.net);
-                    setup.unsupplied.retain(|n| n != &s.net);
-                    if !(left_out && sim::netlist::supply_voltage(&s.net) == Some(s.voltage)) {
-                        setup.supplies.push(s);
-                    }
-                }
-                self.si.clear();
-            }
-            ui.add_space(4.0);
-            label(ui, "Extra SPICE lines (.param, .options, models)");
-            let id = egui::Id::unique("sim_extra");
-            let (_, text) = crate::fields::committed(ui, id, &setup.extra, true, |e| {
-                e.code_editor().desired_rows(3).desired_width(f32::INFINITY)
-            });
-            if let Some(text) = text {
-                setup.extra = text;
-            }
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                if ui.button("SPICE netlist").clicked() {
-                    *act = Some(SimAct::ShowNetlist);
-                }
-                if ui.button("Log").clicked() {
-                    *act = Some(SimAct::ShowLog);
-                }
-            });
-        }
-    }
-
     /// Run all, or Stop while it goes.
     fn run_all_button(&mut self, ui: &mut Ui, act: &mut Option<SimAct>) {
-        if self.running_all() {
+        if self.runner.running_all() {
             if icon_button(ui, Icon::Stop, "Stop", theme::error()).on_hover_text("Stop Run all (⌘.)").clicked() {
                 *act = Some(SimAct::Stop);
             }
@@ -1214,28 +1221,22 @@ impl SimPanel {
         }
     }
 
-    /// Opens the netlist window on its netlist or log tab.
-    pub fn show_window(&mut self, log: bool) {
-        self.window = true;
-        self.window_log = log;
-    }
-
     /// The netlist and log window.
     pub fn window_ui(&mut self, ctx: &egui::Context, doc: &Document) {
-        if !self.window {
+        if !self.state.window {
             return;
         }
         let setup = &doc.project().schematic.simulation;
-        let analysis = self.current(setup).cloned();
+        let analysis = self.state.current(setup).cloned();
         if let Some(a) = &analysis
-            && self.netlist.as_ref().is_none_or(|(rev, id, _)| *rev != doc.revision || *id != a.id)
+            && self.state.netlist.as_ref().is_none_or(|(rev, id, _)| *rev != doc.revision || *id != a.id)
         {
             let text = sim::netlist::build(doc.project(), doc.connectivity(), a).text;
-            self.netlist = Some((doc.revision, a.id, text));
+            self.state.netlist = Some((doc.revision, a.id, text));
         }
-        let mut open = self.window;
-        let log = &mut self.window_log;
-        let netlist = analysis.as_ref().and(self.netlist.as_ref()).map(|n| n.2.as_str());
+        let mut open = self.state.window;
+        let log = &mut self.state.window_log;
+        let netlist = analysis.as_ref().and(self.state.netlist.as_ref()).map(|n| n.2.as_str());
         let attempt = self.runner.session.attempt();
         theme::window(ctx, "SPICE netlist and log", &mut open, [640.0, 560.0], |ui| {
             ui.horizontal(|ui| {
@@ -1267,7 +1268,7 @@ impl SimPanel {
                 ui.add(egui::Label::new(RichText::new(text).monospace()).extend());
             });
         });
-        self.window = open;
+        self.state.window = open;
     }
 }
 
@@ -1452,22 +1453,25 @@ mod tests {
 
     #[test]
     fn tree_details_say_queued_failed_and_outdated() {
-        let mut panel = SimPanel::default();
+        let mut panel = session::SimRunner::default();
         let mut setup = Simulation::default();
         let a = Analysis::new("Transient", AnalysisKind::Op);
         let b = Analysis::new("AC", AnalysisKind::Op);
         setup.analyses = vec![a.clone(), b.clone()];
-        assert_eq!(panel.tree_detail(&a).text, "", "never run");
+        assert_eq!(tree_detail(&panel, &a).text, "", "never run");
         panel.set_failed(a.id, 2);
         panel.set_stale(b.id);
-        assert_eq!(panel.tree_detail(&a), crate::project_panel::AnalysisDetail { text: "2 errors".into(), warn: true });
-        assert_eq!(panel.tree_detail(&b).text, crate::project_panel::OUTDATED);
+        assert_eq!(
+            tree_detail(&panel, &a),
+            crate::project_panel::AnalysisDetail { text: "2 errors".into(), warn: true }
+        );
+        assert_eq!(tree_detail(&panel, &b).text, crate::project_panel::OUTDATED);
         panel.run_all(&setup);
         assert!(panel.running_all());
-        assert_eq!(panel.tree_detail(&a).text, "queued");
+        assert_eq!(tree_detail(&panel, &a).text, "queued");
         panel.stop();
         assert!(!panel.running_all());
-        assert_eq!(panel.tree_detail(&b).text, crate::project_panel::OUTDATED);
+        assert_eq!(tree_detail(&panel, &b).text, crate::project_panel::OUTDATED);
     }
 
     #[test]

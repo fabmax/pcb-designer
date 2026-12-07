@@ -18,6 +18,8 @@ pub struct Session {
     pub project: LibraryDoc,
     /// The loaded libraries (the built-in one first).
     pub libraries: Libraries,
+    /// The simulation runs.
+    pub sim: SimRunner,
 }
 
 impl Session {
@@ -30,7 +32,11 @@ impl Session {
     /// [`Session::new`] with `builtin` as the built-in library (the app's isn't read-only
     /// as a document: its editors refuse edits and offer to save a copy).
     pub fn with_builtin(doc: Document, builtin: LibraryDoc) -> Self {
-        let mut session = Session { project: LibraryDoc { doc, path: None }, libraries: Libraries::default() };
+        let mut session = Session {
+            project: LibraryDoc { doc, path: None },
+            libraries: Libraries::default(),
+            sim: SimRunner::default(),
+        };
         session.libraries.add(builtin);
         session.sync_libraries();
         session
@@ -54,6 +60,7 @@ impl Session {
     /// Replace the project (another one was opened): the libraries follow its list.
     pub fn replace_project(&mut self, doc: Document) -> Vec<Lib> {
         self.project = LibraryDoc { doc, path: None };
+        self.sim.clear();
         self.libraries.resync();
         self.sync_libraries()
     }

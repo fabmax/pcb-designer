@@ -19,7 +19,7 @@ use view::sim_overlay::ProbeTarget;
 
 use crate::file_dialog::Kind;
 use crate::keymap::{Action, Keymap};
-use crate::sim_ui::SimPanel;
+use crate::sim_ui::SimUi;
 use crate::theme;
 
 /// What the tab asks the app to do.
@@ -170,11 +170,11 @@ const RIGHT: f32 = 64.0;
 const BOTTOM: f32 = 36.0;
 const TOP: f32 = 10.0;
 
-pub fn ui(ui: &mut Ui, panel: &mut SimPanel, doc: &Document, analysis: Id, keymap: &Keymap) -> Option<PlotAct> {
+pub fn ui(ui: &mut Ui, panel: &mut SimUi, doc: &Document, analysis: Id, keymap: &Keymap) -> Option<PlotAct> {
     // The tab has the canvas background, like the schematic; the chart sets itself off
     // from it (see `chart_bg`).
     ui.painter().rect_filled(ui.max_rect(), 0.0, theme::color(view::style::pal().background));
-    if let Some((csv, Some(path))) = panel.csv_dialog.poll()
+    if let Some((csv, Some(path))) = panel.state.csv_dialog.poll()
         && let Err(e) = model::fs::write(&path, csv)
     {
         log::warn!("can't write {}: {e}", path.display());
@@ -199,21 +199,21 @@ pub fn ui(ui: &mut Ui, panel: &mut SimPanel, doc: &Document, analysis: Id, keyma
     tune.or(act)
 }
 
-fn plot_ui(ui: &mut Ui, panel: &mut SimPanel, doc: &Document, analysis: Analysis, keymap: &Keymap) -> Option<PlotAct> {
+fn plot_ui(ui: &mut Ui, panel: &mut SimUi, doc: &Document, analysis: Analysis, keymap: &Keymap) -> Option<PlotAct> {
     let mut act = None;
-    let overrides = panel.overrides(doc.project(), &analysis);
+    let overrides = panel.runner.overrides(doc.project(), &analysis);
     let stale = panel.runner.session.is_stale(doc.project(), doc.connectivity(), &analysis, &overrides, doc.revision);
     let running = panel.runner.session.running().is_some_and(|(id, _)| id == analysis.id);
     let ac = matches!(analysis.kind, AnalysisKind::Ac { .. });
     let tran = matches!(analysis.kind, AnalysisKind::Tran { .. });
-    let mut spectrum = tran && panel.spectrum.contains(&analysis.id);
+    let mut spectrum = tran && panel.state.spectrum.contains(&analysis.id);
 
     // The tool bar.
     let mut fit = false;
     let mut export = false;
-    let mut phase = !panel.no_phase;
+    let mut phase = !panel.state.no_phase;
     let log_default = ac || spectrum;
-    let mut log_x = panel.plot_state(analysis.id).log_x.unwrap_or(log_default);
+    let mut log_x = panel.state.plot_state(analysis.id).log_x.unwrap_or(log_default);
     egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
         ui.horizontal(|ui| {
             if analysis.kind != AnalysisKind::Op {
@@ -250,9 +250,9 @@ fn plot_ui(ui: &mut Ui, panel: &mut SimPanel, doc: &Document, analysis: Analysis
             });
         });
     });
-    panel.no_phase = !phase;
-    let toggled = spectrum != (tran && panel.spectrum.contains(&analysis.id));
-    let state = panel.plot_state(analysis.id);
+    panel.state.no_phase = !phase;
+    let toggled = spectrum != (tran && panel.state.spectrum.contains(&analysis.id));
+    let state = panel.state.plot_state(analysis.id);
     if !toggled && log_x != state.log_x.unwrap_or(log_default) {
         state.log_x = Some(log_x);
         state.x = None;
@@ -263,12 +263,12 @@ fn plot_ui(ui: &mut Ui, panel: &mut SimPanel, doc: &Document, analysis: Analysis
     }
     if toggled {
         if spectrum {
-            panel.spectrum.insert(analysis.id);
+            panel.state.spectrum.insert(analysis.id);
         } else {
-            panel.spectrum.remove(&analysis.id);
+            panel.state.spectrum.remove(&analysis.id);
         }
     }
-    let state = panel.plots.entry(analysis.id).or_default();
+    let state = panel.state.plots.entry(analysis.id).or_default();
 
     // A run going shows its points so far (backends that stream).
     let Some(done) = panel.runner.session.live(analysis.id).or_else(|| panel.runner.session.result(analysis.id)) else {
@@ -299,7 +299,7 @@ fn plot_ui(ui: &mut Ui, panel: &mut SimPanel, doc: &Document, analysis: Analysis
         }
         let cols = state.op_rows.as_ref().expect("set above").1.clone();
         if let Some(t) = op_table(ui, &cols, &mut state.sort, dim) {
-            panel.hover = Some(t);
+            panel.state.hover = Some(t);
         }
         return act;
     }
@@ -344,7 +344,7 @@ fn plot_ui(ui: &mut Ui, panel: &mut SimPanel, doc: &Document, analysis: Analysis
             }
         }
         let s = state.spectrum.as_ref().expect("set above").1.clone();
-        let view = panel.spectra.entry(analysis.id).or_default();
+        let view = panel.state.spectra.entry(analysis.id).or_default();
         // A new window refits the frequency axis.
         let range = (s.x.first().copied().unwrap_or(0.0), s.x.last().copied().unwrap_or(1.0));
         if view.fitted_to != Some(range) {
@@ -365,7 +365,7 @@ fn plot_ui(ui: &mut Ui, panel: &mut SimPanel, doc: &Document, analysis: Analysis
             .set_file_name(format!("{}.csv", analysis.name))
             .add_filter("CSV", &["csv"]);
         let csv = plot::csv(&data, &state.hidden);
-        panel.csv_dialog.open(ui.ctx(), dialog, Kind::Save, csv);
+        panel.state.csv_dialog.open(ui.ctx(), dialog, Kind::Save, csv);
     }
 
     // Plot above, readout table below: sized to its rows (the Measure row, header,
@@ -376,8 +376,11 @@ fn plot_ui(ui: &mut Ui, panel: &mut SimPanel, doc: &Document, analysis: Analysis
     let rows = 1 + data.traces.len() + data.missing.len();
     let hint = if analysis.probes.is_empty() { HINT_H } else { 0.0 };
     let auto = (MEASURE_ROW_H + rows as f32 * ROW_H + hint + TABLE_MARGIN).min(avail * 0.4);
-    let table_h =
-        panel.table_share.map_or(auto, |s| s * avail).clamp(MIN_TABLE, (avail - MIN_PLOT - HANDLE).max(MIN_TABLE));
+    let table_h = panel
+        .state
+        .table_share
+        .map_or(auto, |s| s * avail)
+        .clamp(MIN_TABLE, (avail - MIN_PLOT - HANDLE).max(MIN_TABLE));
     let plot_h = (avail - table_h - HANDLE).max(MIN_PLOT);
     let (outer, response) = ui.allocate_exact_size(vec2(ui.available_width(), plot_h), Sense::click_and_drag());
     let right = if !data.axis_unit(Axis::Right2).is_empty() {
@@ -435,19 +438,19 @@ fn plot_ui(ui: &mut Ui, panel: &mut SimPanel, doc: &Document, analysis: Analysis
     };
     ui.painter().rect_filled(grip, 1.5, color);
     if r.double_clicked() {
-        panel.table_share = None;
+        panel.state.table_share = None;
     } else if r.dragged()
         && let Some(p) = r.interact_pointer_pos()
     {
         let table = (top + avail - p.y - HANDLE / 2.0).clamp(MIN_TABLE, (avail - MIN_PLOT - HANDLE).max(MIN_TABLE));
-        panel.table_share = Some(table / avail.max(1.0));
+        panel.state.table_share = Some(table / avail.max(1.0));
     }
     egui::ScrollArea::vertical().id_salt(("plot_table", analysis.id)).auto_shrink([false, false]).show(ui, |ui| {
         egui::Frame::new().inner_margin(egui::Margin { left: 12, right: 12, top: 0, bottom: 8 }).show(ui, |ui| {
             let (hover, row) =
                 readout(ui, state, &data, &measuring, &signals, &logic, named, analysis.probes.is_empty());
             if let Some(s) = hover {
-                panel.hover = Some(target(&s));
+                panel.state.hover = Some(target(&s));
             }
             match row {
                 Some(RowAct::Remove(i)) => act = Some(PlotAct::RemoveProbe(analysis.id, i)),

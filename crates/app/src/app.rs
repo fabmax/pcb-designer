@@ -48,7 +48,7 @@ use crate::sch_ui;
 use crate::script::Script;
 use crate::settings::Settings;
 use crate::settings_ui::{AgentCmd, AgentStatus, Page as SettingsPage, SettingsWindow};
-use crate::sim_ui::{SimAct, SimPanel};
+use crate::sim_ui::{SimAct, SimPanel, SimUi};
 use crate::theme;
 #[cfg(target_os = "macos")]
 use crate::title_bar;
@@ -1384,7 +1384,7 @@ impl PcbApp {
         }
         self.close_missing_sheets();
         self.properties = Properties::default();
-        self.sim.clear();
+        SimUi::of(&mut self.session.sim, &mut self.sim).clear();
         self.sch.set_tool(SchTool::Select);
         let settings = self.pcb.settings.clone();
         self.pcb = PcbPlacer::default();
@@ -3583,7 +3583,7 @@ impl PcbApp {
         match action {
             Action::RunSimulation => return self.run_simulation(None),
             Action::RunAllSimulations => return self.run_all_simulations(),
-            Action::StopSimulation => return self.sim.stop(),
+            Action::StopSimulation => return self.session.sim.stop(),
             Action::ShowSimNetlist => return self.sim.show_window(false),
             Action::ShowSimPlot => return self.show_sim_output(),
             Action::ToggleCrosshair => {
@@ -3987,7 +3987,7 @@ impl PcbApp {
             agent_port: self.agent.port,
             headless_command: self.headless_command(),
             move_to_sheet: !self.movable_to_sheet().is_empty(),
-            sim_running: self.sim.session.running().is_some(),
+            sim_running: self.session.sim.session.running().is_some(),
             crosshair: self.settings.crosshair,
         })
     }
@@ -4126,7 +4126,7 @@ impl PcbApp {
             self.kicad.set_folders(&self.settings.kicad_folders);
         }
         if c.ngspice {
-            self.sim.forget_ngspice();
+            self.session.sim.forget_ngspice();
         }
         if c.lcsc {
             self.kicad.set_lcsc(!self.settings.no_lcsc);
@@ -4295,7 +4295,9 @@ impl PcbApp {
             vec![
                 schematic,
                 Some(TreeNode::new(NodeId::Board, "PCB", Info::icon(Icon::Board))),
-                Some(project_panel::simulation_node(&p.schematic.simulation, |a| self.sim.tree_detail(a))),
+                Some(project_panel::simulation_node(&p.schematic.simulation, |a| {
+                    crate::sim_ui::tree_detail(&self.session.sim, a)
+                })),
                 Some(project_lib),
                 Some(self.outputs.node(self.outputs_outdated)),
             ]
@@ -5049,7 +5051,7 @@ impl PcbApp {
                 messages::status(
                     &self.session.project.doc,
                     &mut library::editors(&mut self.session.libraries, &mut self.lib_tabs),
-                    self.sim.session.attempt(),
+                    self.session.sim.session.attempt(),
                 )
             })
             .map(|status| (status, ui.available_width() >= messages::TABS_WIDTH + 120.0));
@@ -5195,7 +5197,7 @@ impl PcbApp {
             },
             Panel::Messages => {
                 let tab = self.message_tab;
-                let attempt = self.sim.session.attempt();
+                let attempt = self.session.sim.session.attempt();
                 let mut libs = library::editors(&mut self.session.libraries, &mut self.lib_tabs);
                 if let Some(show) = messages::ui(ui, tab, &mut self.session.project.doc, &mut libs, attempt) {
                     self.show_message(show);
@@ -5222,12 +5224,17 @@ impl PcbApp {
             },
             Panel::Simulation => {
                 // Look for ngspice once the panel shows (its hint shows when missing).
-                _ = self.sim.engine(&self.settings.engine());
+                _ = self.session.sim.engine(&self.settings.engine());
                 let circuit = self.project_tree.state.selected == Some(NodeId::Simulations);
-                match self.sim.ui(ui, &mut self.session.project.doc, circuit, &mut message) {
+                match SimUi::of(&mut self.session.sim, &mut self.sim).ui(
+                    ui,
+                    &mut self.session.project.doc,
+                    circuit,
+                    &mut message,
+                ) {
                     Some(SimAct::Run(id)) => self.run_simulation(Some(id)),
                     Some(SimAct::RunAll) => self.run_all_simulations(),
-                    Some(SimAct::Stop) => self.sim.stop(),
+                    Some(SimAct::Stop) => self.session.sim.stop(),
                     Some(SimAct::ShowNetlist) => self.sim.show_window(false),
                     Some(SimAct::ShowLog) => self.sim.show_window(true),
                     Some(SimAct::OpenSettings) => {
@@ -5282,8 +5289,13 @@ impl PcbApp {
     /// Writes tuned values into the schematic (one parameter's, else all), one undo step.
     fn apply_tune(&mut self, param: Option<TuneParam>) {
         let project = self.doc().project();
-        let tuned: Vec<(TuneParam, f64)> =
-            self.sim.tuned(project).into_iter().filter(|(p, _)| param.as_ref().is_none_or(|q| q == p)).collect();
+        let tuned: Vec<(TuneParam, f64)> = self
+            .session
+            .sim
+            .tuned(project)
+            .into_iter()
+            .filter(|(p, _)| param.as_ref().is_none_or(|q| q == p))
+            .collect();
         let overrides = sim::tune::Overrides::new(project, &tuned);
         let objects: Vec<Object> = overrides.components().cloned().map(Object::Component).collect();
         if objects.is_empty() {
@@ -5292,7 +5304,7 @@ impl PcbApp {
         match self.doc_mut().execute(Command::Update { objects }) {
             Ok(_) => {
                 for (p, _) in &tuned {
-                    self.sim.tuner.forget(p);
+                    self.session.sim.tuner.forget(p);
                 }
             }
             Err(e) => self.set_status(e.to_string()),
@@ -5344,7 +5356,7 @@ impl PcbApp {
         if setup.analyses.is_empty() {
             return self.set_status("No simulation yet: add one in the project tree");
         }
-        self.sim.run_all(setup);
+        self.session.sim.run_all(setup);
     }
 
     fn run_simulation(&mut self, analysis: Option<Id>) {
@@ -5368,7 +5380,7 @@ impl PcbApp {
         };
         self.sim.current = Some(id);
         let engine = self.settings.engine();
-        match self.sim.run(&mut self.session.project.doc, id, &engine) {
+        match self.session.sim.run(&mut self.session.project.doc, id, &engine) {
             // Its output comes to the front (in the preview tab when it has no tab).
             Ok(()) => self.open_analysis(id, true, false),
             Err(e) => self.set_status(e),
@@ -5501,7 +5513,7 @@ impl PcbApp {
             let status = messages::status(
                 &self.session.project.doc,
                 &mut library::editors(&mut self.session.libraries, &mut self.lib_tabs),
-                self.sim.session.attempt(),
+                self.session.sim.session.attempt(),
             );
             self.message_tab = messages::tab_to_open(self.message_tab, &status);
         }
@@ -5509,7 +5521,7 @@ impl PcbApp {
         let keys = messages::keys(
             &self.session.project.doc,
             &mut library::editors(&mut self.session.libraries, &mut self.lib_tabs),
-            self.sim.session.attempt(),
+            self.session.sim.session.attempt(),
         );
         self.unseen.update(keys, open);
         // The bar button's badge (shown while the panel is closed) is red with errors.
@@ -5517,7 +5529,7 @@ impl PcbApp {
             let status = messages::status(
                 &self.session.project.doc,
                 &mut library::editors(&mut self.session.libraries, &mut self.lib_tabs),
-                self.sim.session.attempt(),
+                self.session.sim.session.attempt(),
             );
             self.unseen.errors = status.iter().any(|s| s.errors > 0);
         }
@@ -5552,7 +5564,7 @@ impl PcbApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 unit_picker(ui);
                 toolbar::text_separator(ui);
-                if let Some(text) = self.sim.running_text() {
+                if let Some(text) = SimUi::of(&mut self.session.sim, &mut self.sim).running_text() {
                     let r = ui
                         .add(egui::Label::new(RichText::new(text).color(theme::accent())).sense(egui::Sense::click()))
                         .on_hover_text("Show the Simulation panel (⌘. stops it)");
@@ -5908,7 +5920,7 @@ struct TreeBehavior<'a> {
     keymap: &'a Keymap,
     gerber: &'a mut GerberPane,
     gerber_outdated: bool,
-    sim: &'a mut SimPanel,
+    sim: SimUi<'a>,
     /// The Simulation panel or tab is open.
     sim_shown: bool,
 }
@@ -5991,7 +6003,7 @@ fn probe_ui(
     ui: &egui::Ui,
     doc: &mut Document,
     pane: &Pane,
-    sim: &mut SimPanel,
+    sim: &mut SimUi,
     status: &mut Option<(String, Instant)>,
     view: ViewId,
     response: &egui::Response,
@@ -6009,10 +6021,10 @@ fn probe_ui(
     let (pressed, down, released) =
         ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.primary_released()));
     if pressed && response.hovered() && !on_edit {
-        sim.probe_drag = under.clone().zip(response.hover_pos());
+        sim.state.probe_drag = under.clone().zip(response.hover_pos());
     }
     // A drag from a net to another: the first net's voltage to the second.
-    let target = match (&sim.probe_drag, &under) {
+    let target = match (&sim.state.probe_drag, &under) {
         (Some((ProbeTarget::Net { net, at }, _)), Some(ProbeTarget::Net { net: other, at: other_at }))
             if net != other =>
         {
@@ -6021,7 +6033,7 @@ fn probe_ui(
         (Some((start, _)), _) => Some(start.clone()),
         (None, _) => under,
     };
-    if let Some((ProbeTarget::Net { .. }, from)) = &sim.probe_drag
+    if let Some((ProbeTarget::Net { .. }, from)) = &sim.state.probe_drag
         && down
         && let Some(to) = ui.input(|i| i.pointer.latest_pos())
     {
@@ -6029,21 +6041,21 @@ fn probe_ui(
         ui.painter().line_segment([*from, to], egui::Stroke::new(1.5, color));
         ui.painter().circle_filled(*from, 3.0, color);
     }
-    if released && let Some(t) = sim.probe_drag.take().and(target.clone()) {
-        if let Err(e) = sim.toggle_probe(doc, t.probe()) {
+    if released && let Some(t) = sim.state.probe_drag.take().and(target.clone()) {
+        if let Err(e) = sim.state.toggle_probe(doc, t.probe()) {
             *status = Some((e, Instant::now()));
         }
         return;
     }
     let Some(target) = target else { return };
-    let probed = sim.is_probed(doc, &target);
-    let dragging_net = matches!(sim.probe_drag, Some((ProbeTarget::Net { .. }, from))
+    let probed = sim.state.is_probed(doc, &target);
+    let dragging_net = matches!(sim.state.probe_drag, Some((ProbeTarget::Net { .. }, from))
         if ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| p.distance(from) > 4.0));
     let hint = if dragging_net && matches!(target, ProbeTarget::Net { .. }) {
         " · drop on another net for the voltage between them"
     } else if probed {
         " · click removes the probe"
-    } else if matches!(target, ProbeTarget::Net { .. }) && sim.probe_drag.is_none() {
+    } else if matches!(target, ProbeTarget::Net { .. }) && sim.state.probe_drag.is_none() {
         " · drag to another net for the voltage between them"
     } else {
         ""
@@ -6057,7 +6069,7 @@ fn probe_ui(
     )
     .gap(14.0)
     .show(|ui| ui.label(tip));
-    sim.hover = Some(target);
+    sim.state.hover = Some(target);
 }
 
 impl<'a> TreeBehavior<'a> {
@@ -6231,14 +6243,14 @@ impl<'a> TreeBehavior<'a> {
             let tol = (4.0 / pane.canvas.camera.zoom * 1e6) as Coord;
             if let Some(ObjectId::Symbol(s)) = doc.view(view).hit(doc.project(), Point::mm(x, y), tol)
                 && let Some(c) = doc.project().schematic.symbols.get(s).map(|s| s.component)
-                && let Some(d) = self.sim.device(c).filter(|d| d.pins.len() > 2)
+                && let Some(d) = self.sim.state.device(c).filter(|d| d.pins.len() > 2)
             {
                 device_tip(ui, d, doc.sim_overlay().dim);
             }
         }
         if sheet.is_some() && self.sch.tool() == SchTool::Probe {
             if tools_here {
-                probe_ui(ui, doc, pane, self.sim, self.status, view, &response, on_edit);
+                probe_ui(ui, doc, pane, &mut self.sim, self.status, view, &response, on_edit);
             }
         } else if sheet.is_some() && self.sch.is_placing() {
             if tools_here {
@@ -6327,7 +6339,7 @@ impl<'a> TreeBehavior<'a> {
                 }
             }
             if sheet.is_some() && !on_edit && !on_grip && pane.it.is_idle() {
-                let (consumed, err) = sim_controls_ui(ui, &response, pane, doc, self.sim, view, self.deferred);
+                let (consumed, err) = sim_controls_ui(ui, &response, pane, doc, &mut self.sim, view, self.deferred);
                 on_grip = consumed;
                 if let Some(e) = err {
                     *self.status = Some((e, Instant::now()));
@@ -6553,7 +6565,7 @@ impl Behavior<Tab> for TreeBehavior<'_> {
                 let setup = &self.project.lib.doc.project().schematic.simulation;
                 let name = setup.analyses.iter().find(|x| x.id == *a).map_or("", |x| x.name.as_str());
                 let text = RichText::new(name);
-                if self.sim.preview == Some(*a) { text.italics().into() } else { text.into() }
+                if self.sim.state.preview == Some(*a) { text.italics().into() } else { text.into() }
             }
         }
     }
@@ -6595,7 +6607,8 @@ impl Behavior<Tab> for TreeBehavior<'_> {
                 // (`theme`) and egui's widgets.
                 let _theme = view::style::scope(view::style::Editor::Simulation);
                 ui.style_mut().visuals = theme::visuals();
-                let act = ui.push_id(a, |ui| crate::plot_ui::ui(ui, self.sim, &self.project.lib.doc, a, self.keymap));
+                let act =
+                    ui.push_id(a, |ui| crate::plot_ui::ui(ui, &mut self.sim, &self.project.lib.doc, a, self.keymap));
                 if let Some(act) = act.inner {
                     self.deferred.push(Deferred::Plot(act));
                 }
@@ -6625,10 +6638,10 @@ impl Behavior<Tab> for TreeBehavior<'_> {
                 }
                 Some(Tab::Simulation(a)) => {
                     *self.focus = Focus::Simulation(a);
-                    self.sim.current = Some(a);
+                    self.sim.state.current = Some(a);
                     // A double click keeps a preview tab.
-                    if response.double_clicked() && self.sim.preview == Some(a) {
-                        self.sim.preview = None;
+                    if response.double_clicked() && self.sim.state.preview == Some(a) {
+                        self.sim.state.preview = None;
                     }
                 }
                 None => {}
@@ -6741,7 +6754,7 @@ impl Behavior<Tab> for TreeBehavior<'_> {
             response = response.on_hover_text(tip);
         }
         if let Some(Tab::Simulation(a)) = Self::tab_of(tiles, tile_id)
-            && self.sim.preview == Some(a)
+            && self.sim.state.preview == Some(a)
         {
             response = response.on_hover_text("Preview — double-click to keep open");
         }
@@ -6810,7 +6823,7 @@ impl eframe::App for PcbApp {
         }
         let sheet = self.sheet_view();
         // A `run` step waits for the simulation.
-        let simulating = self.sim.session.running().is_some();
+        let simulating = self.session.sim.session.running().is_some();
         if let Some(script) = &mut self.script
             && !(simulating && script.waits_for_run())
         {
@@ -6939,7 +6952,7 @@ impl eframe::App for PcbApp {
                 keymap: &self.keymap,
                 gerber: &mut self.gerber,
                 gerber_outdated: self.outputs_outdated,
-                sim: &mut self.sim,
+                sim: SimUi::of(&mut self.session.sim, &mut self.sim),
                 sim_shown,
             };
             if self.tree.root.is_none() {
@@ -7010,7 +7023,7 @@ impl eframe::App for PcbApp {
                 Deferred::Plot(PlotAct::SetTune(rows)) => self.set_tune_rows(rows),
                 Deferred::Plot(PlotAct::TuneRun) => {
                     let engine = self.settings.engine();
-                    self.sim.tune_run(&mut self.session.project.doc, &engine);
+                    SimUi::of(&mut self.session.sim, &mut self.sim).tune_run(&mut self.session.project.doc, &engine);
                 }
                 Deferred::Plot(PlotAct::ApplyTune(param)) => self.apply_tune(param),
                 Deferred::Tune(component) => self.tune_component(component),
@@ -7022,7 +7035,7 @@ impl eframe::App for PcbApp {
                 Deferred::PickImage { board } => self.pick_image(board),
             }
         }
-        let overlay = self.sim.overlay(&self.session.project.doc, sim_shown);
+        let overlay = SimUi::of(&mut self.session.sim, &mut self.sim).overlay(&self.session.project.doc, sim_shown);
         self.session.project.doc.set_sim_overlay(overlay);
         self.maintain_item_tabs();
         if let ViewId::Sheet(s) = self.active {
@@ -7097,12 +7110,12 @@ impl eframe::App for PcbApp {
             }
             self.run_simulation(id);
         }
-        let polled = self.sim.poll(&self.session.project.doc);
+        let polled = SimUi::of(&mut self.session.sim, &mut self.sim).poll(&self.session.project.doc);
         if let Some(Err(m)) = polled {
             self.set_status(m);
         }
         let engine = self.settings.engine();
-        if let Some(done) = self.sim.next_in_queue(&mut self.session.project.doc, &engine) {
+        if let Some(done) = self.session.sim.next_in_queue(&mut self.session.project.doc, &engine) {
             self.set_status(done);
         }
         // The tree's outdated marks (at most once a second; not while dragging).
@@ -7110,17 +7123,17 @@ impl eframe::App for PcbApp {
             || self.dock.is_open(Panel::Simulation)
             || (self.dock.is_open(Panel::Project) && self.project_tree.state.is_expanded(NodeId::Simulations));
         if marks && !self.busy() && self.doc().is_connectivity_current() {
-            self.sim.check_stale(&self.session.project.doc);
+            self.session.sim.check_stale(&self.session.project.doc);
         }
         // A tuned value changed while the last run went: run it with the newest.
-        if self.sim.tune_pending && self.sim.session.running().is_none() {
+        if self.sim.tune_pending && self.session.sim.session.running().is_none() {
             let engine = self.settings.engine();
-            self.sim.tune_run(&mut self.session.project.doc, &engine);
+            SimUi::of(&mut self.session.sim, &mut self.sim).tune_run(&mut self.session.project.doc, &engine);
         }
-        if self.sim.session.running().is_some() {
+        if self.session.sim.session.running().is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
-        self.sim.window_ui(&ctx, &self.session.project.doc);
+        SimUi::of(&mut self.session.sim, &mut self.sim).window_ui(&ctx, &self.session.project.doc);
         self.update_dock(&ctx);
         self.name_prompt_ui(&ctx);
         self.sheet_picker_ui(&ctx);
@@ -7335,7 +7348,7 @@ fn sim_controls_ui(
     response: &egui::Response,
     pane: &mut Pane,
     doc: &mut Document,
-    sim: &mut SimPanel,
+    sim: &mut SimUi,
     view: ViewId,
     deferred: &mut Vec<Deferred>,
 ) -> (bool, Option<String>) {
@@ -7344,13 +7357,13 @@ fn sim_controls_ui(
         let [x, y] = pane.canvas.screen_to_world(p);
         Point::mm(x, y)
     });
-    let mut set = |sim: &mut SimPanel, doc: &mut Document, component, kind, v| {
+    let mut set = |sim: &mut SimUi, doc: &mut Document, component, kind, v| {
         let err = sim.set_control(doc, component, kind, v).err();
         deferred.push(Deferred::Plot(PlotAct::TuneRun));
         err
     };
     // A slider being dragged: follow the pointer, write the position on release.
-    if let Some((component, v)) = sim.control_drag {
+    if let Some((component, v)) = sim.runner.control_drag {
         if !down {
             return (true, set(sim, doc, component, SimControl::Position, v));
         }
@@ -7359,7 +7372,7 @@ fn sim_controls_ui(
         if let (Some(area), Some(p)) = (area, pointer) {
             let nv = round_position(area.value_at(p));
             if nv != v {
-                sim.control_drag = Some((component, nv));
+                sim.runner.control_drag = Some((component, nv));
                 if sim.tune_live(doc.project()) {
                     deferred.push(Deferred::Plot(PlotAct::TuneRun));
                 }
@@ -7383,7 +7396,7 @@ fn sim_controls_ui(
         }
         SimControl::Position => {
             if pressed {
-                sim.control_drag = Some((area.component, round_position(area.value_at(p))));
+                sim.runner.control_drag = Some((area.component, round_position(area.value_at(p))));
                 if sim.tune_live(doc.project()) {
                     deferred.push(Deferred::Plot(PlotAct::TuneRun));
                 }

@@ -12,7 +12,7 @@ use model::*;
 use view::Document;
 
 use crate::plot_ui::PlotAct;
-use crate::sim_ui::SimPanel;
+use crate::sim_ui::SimUi;
 use crate::theme;
 
 /// Height of a row.
@@ -27,14 +27,15 @@ pub fn height(project: &Project) -> f32 {
 
 /// Draws the tuner. Edits of the rows and runs come back as [`PlotAct`]s; slider values
 /// change the panel's tuner directly.
-pub fn ui(ui: &mut Ui, panel: &mut SimPanel, doc: &Document) -> Option<PlotAct> {
+pub fn ui(ui: &mut Ui, panel: &mut SimUi, doc: &Document) -> Option<PlotAct> {
     let project = doc.project();
     let rows = project.schematic.simulation.tune.clone();
     let mut act = None;
     let mut new_rows = rows.clone();
     let live = panel.tune_live(project);
     // The parameter the tab's analysis sweeps: its row is off.
-    let swept = panel.current(&project.schematic.simulation).and_then(|a| a.step.as_ref()).map(|s| s.param.clone());
+    let swept =
+        panel.state.current(&project.schematic.simulation).and_then(|a| a.step.as_ref()).map(|s| s.param.clone());
     egui::Frame::new().fill(theme::panel()).inner_margin(egui::Margin { left: 12, right: 12, top: 4, bottom: 8 }).show(
         ui,
         |ui| {
@@ -53,7 +54,7 @@ pub fn ui(ui: &mut Ui, panel: &mut SimPanel, doc: &Document) -> Option<PlotAct> 
                     );
                 }
                 // What is tuned, applied or reset at once.
-                let tuned = panel.tuned(project);
+                let tuned = panel.runner.tuned(project);
                 if !tuned.is_empty() {
                     ui.separator();
                     let text: Vec<String> = tuned
@@ -71,7 +72,7 @@ pub fn ui(ui: &mut Ui, panel: &mut SimPanel, doc: &Document) -> Option<PlotAct> 
                         act = Some(PlotAct::ApplyTune(None));
                     }
                     if ui.button("Reset").on_hover_text("Back to the schematic's values").clicked() {
-                        panel.tuner.reset();
+                        panel.runner.tuner.reset();
                         act = Some(PlotAct::TuneRun);
                     }
                 }
@@ -116,11 +117,11 @@ enum RowAct {
 }
 
 /// One row: name, slider, value, min and max, snapping, Apply, ✕.
-fn row_ui(ui: &mut Ui, panel: &mut SimPanel, project: &Project, row: &TuneRow, live: bool, swept: bool) -> RowAct {
+fn row_ui(ui: &mut Ui, panel: &mut SimUi, project: &Project, row: &TuneRow, live: bool, swept: bool) -> RowAct {
     let mut out = RowAct::None;
     let param = &row.param;
     let unit = sim::tune::unit(project, param);
-    let value = panel.tuner.value(project, param);
+    let value = panel.runner.tuner.value(project, param);
     let changed = value.is_some() && value != sim::tune::current(project, param);
     let label = sim::tune::label(project, param);
     let name = RichText::new(if swept { format!("{label} · swept") } else { label });
@@ -139,7 +140,7 @@ fn row_ui(ui: &mut Ui, panel: &mut SimPanel, project: &Project, row: &TuneRow, l
     if r.changed() {
         let v = sim::tune::at(row, t);
         if Some(v) != value {
-            panel.tuner.set(param, v);
+            panel.runner.tuner.set(param, v);
             if live || !r.dragged() {
                 out = RowAct::Run;
             }
@@ -149,15 +150,15 @@ fn row_ui(ui: &mut Ui, panel: &mut SimPanel, project: &Project, row: &TuneRow, l
         out = RowAct::Run;
     }
     let salt = |what: &str| ("tune", what.to_string(), param.clone());
-    if let Some(Some(v)) = panel.si.field_sized(ui, salt("value"), value, unit, "", 92.0) {
-        panel.tuner.set(param, v);
+    if let Some(Some(v)) = panel.state.si.field_sized(ui, salt("value"), value, unit, "", 92.0) {
+        panel.runner.tuner.set(param, v);
         out = RowAct::Run;
     }
     let mut edit = row.clone();
-    if let Some(Some(v)) = panel.si.field_sized(ui, salt("min"), Some(row.min), unit, "", 72.0) {
+    if let Some(Some(v)) = panel.state.si.field_sized(ui, salt("min"), Some(row.min), unit, "", 72.0) {
         edit.min = v;
     }
-    if let Some(Some(v)) = panel.si.field_sized(ui, salt("max"), Some(row.max), unit, "", 72.0) {
+    if let Some(Some(v)) = panel.state.si.field_sized(ui, salt("max"), Some(row.max), unit, "", 72.0) {
         edit.max = v;
     }
     let snaps: Vec<(Snap, String)> = Snap::ALL.iter().map(|s| (*s, s.label().to_string())).collect();

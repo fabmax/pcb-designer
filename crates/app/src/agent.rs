@@ -283,11 +283,13 @@ impl Host for AppHost<'_> {
     }
 
     fn sim_result(&self, analysis: model::Id) -> Option<&sim::Finished> {
-        self.sim.session.result(analysis)
+        self.session.sim.session.result(analysis)
     }
 
     fn simulate(&mut self, job: mcp::simulation::SimJob, reply: Responder) {
-        self.sim.start_agent(self.session.doc(), job, reply, &self.engine);
+        let session = &mut *self.session;
+        let mut sim = crate::sim_ui::SimUi { runner: &mut session.sim, state: self.sim };
+        sim.start_agent(&session.project.doc, job, reply, &self.engine);
         self.ctx.request_repaint();
     }
 

@@ -42,8 +42,6 @@ pub struct HeadlessHost {
     pub engine: sim::EngineSettings,
     /// The simulator (`None`: ngspice's library or executable; tests set a fake).
     pub sim_backend: Option<sim::SharedBackend>,
-    /// The simulation runs (the app's Simulation panel has the same).
-    pub sim: session::SimRunner,
     catalog: Option<Catalog>,
     selection: std::collections::HashMap<ViewId, Vec<ObjectId>>,
     offscreen: Option<Offscreen>,
@@ -61,7 +59,6 @@ impl HeadlessHost {
             lcsc_api: None,
             engine: sim::EngineSettings::default(),
             sim_backend: None,
-            sim: session::SimRunner::default(),
             catalog: None,
             selection: Default::default(),
             offscreen: None,
@@ -75,7 +72,7 @@ impl HeadlessHost {
         }
         let a = self.session.project.doc.project().schematic.simulation.analyses.iter().find(|a| a.id == analysis);
         let a = a.ok_or("no such analysis")?;
-        self.sim.backend(a, &self.engine)
+        self.session.sim.backend(a, &self.engine)
     }
 
     fn catalog(&mut self) -> &mut Catalog {
@@ -218,21 +215,21 @@ impl Host for HeadlessHost {
     }
 
     fn sim_result(&self, analysis: Id) -> Option<&sim::Finished> {
-        self.sim.session.result(analysis)
+        self.session.sim.session.result(analysis)
     }
 
     /// Runs to the end: nothing else happens meanwhile in a headless host.
     fn simulate(&mut self, job: SimJob, reply: Responder) {
         let started = self
             .backend(job.analysis)
-            .and_then(|b| simulation::start(&mut self.sim.session, &self.session.project.doc, &job, b));
+            .and_then(|b| simulation::start(&mut self.session.sim.session, &self.session.project.doc, &job, b));
         if let Err(e) = started {
             let _ = reply.send(Err(e));
             return;
         }
         loop {
-            self.sim.poll(&self.session.project.doc);
-            if let Some(r) = simulation::check(&job, &mut self.sim.session, &self.session.project.doc) {
+            self.session.sim.poll(&self.session.project.doc);
+            if let Some(r) = simulation::check(&job, &mut self.session.sim.session, &self.session.project.doc) {
                 let _ = reply.send(r.map(Reply::Json));
                 return;
             }

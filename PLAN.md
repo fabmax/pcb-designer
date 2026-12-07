@@ -1927,13 +1927,19 @@ selections, tabs, panel state) or reach for egui.
   &self.lib_tabs)`) or use the session's libraries directly when only the documents
   matter. Methods that hand out something living as long as the borrow take the pair by
   value (`LibraryRef::tabs`, `LibraryEditor::into_editor`).
-- `SimRunner`: the simulation runs. ngspice as found (once per settings), the
-  `sim::Session` (the run going on, results), Run all's queue and how the batch went,
-  failed attempts, which results are out of date (`check_stale`, at most once a second)
-  and the tuned values runs use (`Tuner`, a dragged control; `overrides`). The app's
-  `SimPanel` holds one (`runner`, and derefs to it) next to its widget state; the
-  headless host holds one too. An agent's run (`mcp::simulation`) stays above: it
-  starts on the runner's `session` and is checked after the runner's `poll`.
+- `Session::sim` is the `SimRunner`: the simulation runs. ngspice as found (once per
+  settings), the `sim::Session` (the run going on, results), Run all's queue and how the
+  batch went, failed attempts, which results are out of date (`check_stale`, at most
+  once a second) and the tuned values runs use (`Tuner`, a dragged control;
+  `overrides`). Replacing the project clears it. The app's `SimPanel` is the panel's
+  widget state only (the analysis shown, plots' views, filters, the overlay cache);
+  `sim_ui::SimUi {runner, state}` pairs it with the session's runner for the length of
+  a borrow (`SimUi::of(&mut self.session.sim, &mut self.sim)`), and the methods that
+  show or drive runs are its (`ui`, `poll`, `overlay`, `tune_run` …; `plot_ui` and
+  `tune_ui` take it). What needs no runner stays on `SimPanel` (`current`,
+  `toggle_probe`, the forms). An agent's run (`mcp::simulation`) starts on the
+  runner's `session` and is checked after the runner's `poll`; the headless host does
+  the same in a loop.
 
 ## MCP (`mcp`)
 
@@ -2910,7 +2916,8 @@ defers.
   `view`: the editor, the derived data (connectivity, copper, DRC), the open
   libraries (`view::project_libs`), the selection per view, the simulation runs
   (`sim_ui::SimPanel`'s queue, stale check and tuner) and the import services (KiCad
-  catalog and downloads, LCSC). Today `PcbApp` (68 fields) and `mcp::HeadlessHost` each
+  catalog and downloads, LCSC). The project, the libraries and the simulation runs are
+  in the session now; for the rest `PcbApp` and `mcp::HeadlessHost` each still
   hold a copy, the controllers sit in egui panels holding MCP `Responder`s, and
   `Document` owns the scenes (a headless agent and every open library build them all).
   The session implements `mcp::Host` once; views subscribe to its `ChangeSet`s (one per
