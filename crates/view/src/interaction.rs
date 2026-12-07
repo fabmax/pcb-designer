@@ -226,6 +226,20 @@ pub struct Interaction<I> {
     presses: Vec<Option<I>>,
 }
 
+impl Interaction<ObjectId> {
+    /// The interaction of a schematic sheet's or the board's view, on that editor's
+    /// usual grid (1.27 mm, fine 0.635 mm; the board 0.5 mm, fine 0.1 mm).
+    pub fn for_view(kind: crate::view::ViewKind) -> Self {
+        let (grid, fine) = match kind {
+            crate::view::ViewKind::Schematic => (1_270_000, 635_000),
+            crate::view::ViewKind::Board => (500_000, 100_000),
+        };
+        let mut it = Interaction::new(grid);
+        it.fine = fine;
+        it
+    }
+}
+
 impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
     pub fn new(grid: Coord) -> Self {
         Interaction {

@@ -304,12 +304,8 @@ impl Host for AppHost<'_> {
         mcp::library::Workspace { session: self.session, offscreen: self.offscreen }
     }
 
-    fn selection(&self, view: ViewId) -> Vec<ObjectId> {
-        self.panes.selection(view)
-    }
-
-    fn set_selection(&mut self, view: ViewId, ids: Vec<ObjectId>) {
-        self.panes.get(view).it.set_selection(&mut self.session.doc_mut().target(view), ids);
+    fn interaction(&mut self, view: ViewId) -> (&mut view::Document, &mut view::Interaction<ObjectId>) {
+        (self.session.doc_mut(), &mut self.panes.get(view).it)
     }
 
     fn render_view(&mut self, view: ViewId, fit: bool, width: u32, height: u32) -> Result<Vec<u8>, String> {

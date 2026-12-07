@@ -35,7 +35,8 @@ pub struct HeadlessHost {
     pub engine: sim::EngineSettings,
     /// The simulator (`None`: ngspice's library or executable; tests set a fake).
     pub sim_backend: Option<sim::SharedBackend>,
-    selection: std::collections::HashMap<ViewId, Vec<ObjectId>>,
+    /// The selection (and grid) of each view: what a window's panes have in the app.
+    interactions: session::Interactions,
     offscreen: Option<Offscreen>,
 }
 
@@ -48,7 +49,7 @@ impl HeadlessHost {
             lcsc_api: None,
             engine: sim::EngineSettings::default(),
             sim_backend: None,
-            selection: Default::default(),
+            interactions: Default::default(),
             offscreen: None,
         }
     }
@@ -150,14 +151,8 @@ impl Host for HeadlessHost {
         crate::library::Workspace { session: &mut self.session, offscreen: &mut self.offscreen }
     }
 
-    fn selection(&self, view: ViewId) -> Vec<ObjectId> {
-        self.selection.get(&view).cloned().unwrap_or_default()
-    }
-
-    fn set_selection(&mut self, view: ViewId, ids: Vec<ObjectId>) {
-        let (project, v) = self.session.project.doc.project_and_view(view);
-        v.set_highlight(project, &ids, None);
-        self.selection.insert(view, ids);
+    fn interaction(&mut self, view: ViewId) -> (&mut Document, &mut view::Interaction<ObjectId>) {
+        (&mut self.session.project.doc, self.interactions.get(view))
     }
 
     fn render_view(&mut self, view: ViewId, _fit: bool, width: u32, height: u32) -> Result<Vec<u8>, String> {

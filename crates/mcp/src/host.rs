@@ -329,8 +329,17 @@ pub trait Host {
     fn libraries(&self) -> Vec<&Library> {
         self.session().libraries.contents()
     }
-    fn selection(&self, view: ViewId) -> Vec<ObjectId>;
-    fn set_selection(&mut self, view: ViewId, ids: Vec<ObjectId>);
+    /// The document with the interaction of one of its views (the selection, the grid):
+    /// the focused window's, in a shell with several.
+    fn interaction(&mut self, view: ViewId) -> (&mut Document, &mut view::Interaction<ObjectId>);
+    fn selection(&mut self, view: ViewId) -> Vec<ObjectId> {
+        self.interaction(view).1.selection.clone()
+    }
+    /// Select `ids` in `view` (those that exist), as a click would: highlighted there.
+    fn set_selection(&mut self, view: ViewId, ids: Vec<ObjectId>) {
+        let (doc, it) = self.interaction(view);
+        it.set_selection(&mut doc.target(view), ids);
+    }
     /// PNG of a view: everything (`fit`) or what the user currently sees.
     fn render_view(&mut self, view: ViewId, fit: bool, width: u32, height: u32) -> Result<Vec<u8>, String>;
     /// Render any scene offscreen, on `editor`'s background, seen by `camera` (`None`:

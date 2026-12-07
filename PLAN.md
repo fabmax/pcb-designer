@@ -1960,6 +1960,12 @@ selections, tabs, panel state) or reach for egui.
   waiting for a download (`kicad_downloaded`) and their LCSC imports being fetched
   (`lcsc_fetched`), and the app inserts and answers when they are done.
 - `session::background` is the job helper (a thread; in the browser run at once).
+- A view's selection is its `view::Interaction` (also the grid and a drag going on;
+  `Interaction::for_view` has an editor's usual grid). It is a window's: the app keeps
+  one in each `Pane` beside the canvas, the headless host in `session::Interactions`.
+  `mcp::Host::interaction(view)` hands out the document with it, and `selection` /
+  `set_selection` are the same code for both hosts (ids that don't exist are left out,
+  the view highlights the rest).
 - `mcp::Host` is what a shell adds to the session: `session()` and `workspace()` (the
   session with the host's offscreen renderer) are required, and the document, the
   libraries, their sync and the library tools are answered from them for every host.
@@ -2970,9 +2976,12 @@ defers.
     `Document` (core plus one set, drawn on demand), so a second window has nowhere to
     put its own set. What `Document` does beyond core and set moves with it: the
     in-place text edit's commit, `ProjectTarget`, the Gerber and PDF exports.
-  - The selection per view (`Pane::it` in the app, a map in the headless host) and
-    `SchPlacer` / `PcbPlacer`: per window, but `mcp::Host` asks for "the" selection; with
-    several windows that is the focused one's.
+  - What a window edits with is already GUI-free and in one place each, but owned by
+    `PcbApp`: the panes (`Panes`: per view a canvas and its `Interaction`), the placing
+    tools (`SchPlacer`, `PcbPlacer`: one each today, so two windows would share a
+    half-drawn wire), the active view and focus. They move together into the
+    per-window struct of the split below; `mcp::Host::interaction` then answers with
+    the focused window's.
   - `PcbApp` then splits into shared state (settings, keymap, catalogs, the agent
     server, the native menu) and per-project-window state, as the entry above says;
     MCP's "which project" is "which session".

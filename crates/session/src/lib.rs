@@ -4,12 +4,14 @@
 
 pub mod background;
 pub mod imports;
+pub mod interactions;
 pub mod kicad_libs;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lcsc;
 pub mod libraries;
 pub mod sim_runner;
 
+pub use interactions::Interactions;
 pub use kicad_libs::KicadLibraries;
 pub use libraries::{Lib, Libraries};
 pub use sim_runner::SimRunner;

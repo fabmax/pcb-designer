@@ -216,13 +216,8 @@ pub(crate) struct GripDrag {
 
 impl Pane {
     fn new(view: ViewId) -> Self {
-        let (grid, fine) = match view.kind() {
-            ViewKind::Schematic => (1.27, 0.635),
-            ViewKind::Board => (0.5, 0.1),
-        };
-        let canvas = Canvas::new(view::view::editor_of(view.kind()), grid as f32);
-        let mut it = Interaction::new(mm(grid));
-        it.fine = mm(fine);
+        let it = Interaction::for_view(view.kind());
+        let canvas = Canvas::new(view::view::editor_of(view.kind()), (it.grid as f64 / 1e6) as f32);
         Pane { view, canvas, it, text_drag: false, grip_hover: None, grip_drag: None, pick: None, last_press: None }
     }
 }
