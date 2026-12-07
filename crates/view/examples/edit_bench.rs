@@ -64,7 +64,7 @@ fn main() {
     println!(
         "  schematic {} prims, board {} prims",
         doc.schematic().scene.instance_count(),
-        doc.views.board.scene.instance_count()
+        doc.view(view::ViewId::Board).scene.instance_count()
     );
 
     let mut it = Interaction::new(mm(1.27));

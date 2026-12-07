@@ -64,3 +64,31 @@ fn a_set_far_behind_starts_over() {
     assert_eq!(counts(&behind, root), counts(&fresh, root));
     assert_eq!(counts(&behind, ViewId::Board), counts(&fresh, ViewId::Board));
 }
+
+/// A document draws its views when they are first looked at: until then edits cost no
+/// drawing, and what is drawn late is what a fresh document shows.
+#[test]
+fn a_document_draws_its_views_on_demand() {
+    let mut doc = view::Document::new(demo::demo_project());
+    assert!(!doc.views.is_drawn());
+    let wire = Command::AddWire { sheet: None, points: vec![Point::mm(10.0, 10.0), Point::mm(20.0, 10.0)] };
+    doc.execute(wire).unwrap();
+    doc.update_connectivity(false);
+    doc.run_drc();
+    assert!(!doc.views.is_drawn(), "editing and checking need no views");
+
+    let root = doc.root();
+    let late = (doc.view(root).scene.instance_count(), doc.view(ViewId::Board).scene.instance_count());
+    assert!(doc.views.is_drawn());
+    let mut fresh = view::Document::new(doc.project().clone());
+    fresh.update_connectivity(false);
+    fresh.run_drc();
+    let now = (fresh.view(root).scene.instance_count(), fresh.view(ViewId::Board).scene.instance_count());
+    assert_eq!(late, now);
+
+    // A library's document is never looked at through sheet or board views.
+    let mut lib = view::LibraryDoc::new(model::builtin::builtin_library());
+    lib.new_symbol("S").unwrap();
+    lib.doc.update_connectivity(false);
+    assert!(!lib.doc.views.is_drawn());
+}

@@ -328,3 +328,17 @@ fn browser_origins_and_foreign_hosts_are_rejected() {
     let rebinding = raw_initialize(port, "evil.example.com", None);
     assert!(rebinding.contains(" 403"), "foreign Host rejected: {rebinding}");
 }
+
+/// A host without a window draws the views only when an agent asks for a picture.
+#[test]
+fn the_headless_host_draws_views_only_for_screenshots() {
+    use mcp::Host;
+    let mut host = mcp::headless::HeadlessHost::new(view::Document::new(view::demo::demo_project()));
+    let pos = model::Point::mm(1.0, 0.0);
+    host.document_mut().execute(editor_core::Command::AddJunction { sheet: None, pos }).unwrap();
+    host.document_mut().update_connectivity(false);
+    assert!(!host.session.project.doc.views.is_drawn());
+    if host.render_view(view::ViewId::Board, true, 64, 64).is_ok() {
+        assert!(host.session.project.doc.views.is_drawn());
+    }
+}

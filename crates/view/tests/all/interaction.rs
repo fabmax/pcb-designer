@@ -531,13 +531,12 @@ fn library_edits_redraw_their_users() {
     let users = doc.view(ViewId::Sheet(r1.sheet)).users_of(doc.project(), &[ObjectId::LibFootprint(fp_id)]);
     assert!(users.contains(&ObjectId::Symbol(r1.id)));
     assert!(
-        doc.views
-            .board
+        doc.view(ViewId::Board)
             .users_of(doc.project(), &[ObjectId::LibFootprint(fp_id)])
             .contains(&ObjectId::Footprint(fp_inst))
     );
     let sym_id = doc.project().library.parts.get(c_part).unwrap().units[0].symbol;
-    assert!(doc.views.board.users_of(doc.project(), &[ObjectId::LibSymbol(sym_id)]).is_empty());
+    assert!(doc.view(ViewId::Board).users_of(doc.project(), &[ObjectId::LibSymbol(sym_id)]).is_empty());
 }
 
 /// While dragging, slow library redraws wait for the drag to end.

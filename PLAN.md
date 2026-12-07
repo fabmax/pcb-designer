@@ -272,7 +272,11 @@ things to do **later**.
   `view_set.rs`). Gotchas: a set is applied against the project as it is *now* (several
   may have piled up: `apply_objects` redraws by id from the current state, so that is
   fine, but don't read "the object after this change" from the project while applying);
-  `view::Document` is a core with one set (`core`, `views`; it derefs to the core for
+  a `ViewSet` draws its views when they are first looked at (`ViewSet::undrawn`,
+  `is_drawn`; `sync` does nothing before): a document nobody looks at (a library's, the
+  headless host's until an agent asks for a picture) draws none, and views drawn late
+  are drawn from the project as it is then. `view::Document` is a core with one set
+  (`core`, `views`; `Document::view` draws on demand; it derefs to the core for
   reading) and syncs after every method that changes the core, so code holding a
   `Document` sees the old behaviour; changing `doc.core` directly is allowed, the views
   catch up at the next sync (`update_connectivity` every frame).
@@ -2943,11 +2947,9 @@ defers.
   pays off:
   - The session holds the project as a `DocCore` and each window its `ViewSet` (the
     split is there: "Commands, undo and sync"). Today `Session::project` is still a
-    `Document` (core plus one set), so the headless host builds scenes it may never
-    render and a second window has nowhere to put its own. What `Document` does beyond
-    core and set moves with it: the in-place text edit's commit, `ProjectTarget`, the
-    Gerber and PDF exports. Library documents (`LibraryDoc`) need only a core:
-    `ItemView` is their view.
+    `Document` (core plus one set, drawn on demand), so a second window has nowhere to
+    put its own set. What `Document` does beyond core and set moves with it: the
+    in-place text edit's commit, `ProjectTarget`, the Gerber and PDF exports.
   - The import services: the KiCad catalog with its background scan and downloads
     (`kicad_import::KicadImport`, which is also the import window) and LCSC
     (`lcsc_import`) hold MCP `Responder`s in window structs; the headless host has

@@ -33,11 +33,9 @@ pub struct Document {
 /// values). They follow a [`DocCore`] by its change log ([`ViewSet::sync`]); several sets
 /// can follow the same core (a set per window).
 pub struct ViewSet {
-    /// One view per schematic sheet (in the project's sheet order).
-    sheets: Vec<View>,
-    pub board: View,
-    /// Stands in for a sheet that doesn't exist (any more): draws nothing.
-    no_sheet: View,
+    /// The views, drawn when first looked at: a document nobody looks at (a library's, a
+    /// host's without a window) draws none.
+    scenes: std::cell::OnceCell<Scenes>,
     /// Library objects whose placed symbols and footprints still show the old version (see
     /// [`Document::update_connectivity`]).
     stale_library: Vec<ObjectId>,
@@ -49,8 +47,17 @@ pub struct ViewSet {
     text_edit: Option<(EditSite, TextEdit, render::Color)>,
     /// What the sheets show of a simulation.
     sim: SimOverlay,
-    /// How far the views have followed the core: its change log, and the generations of
-    /// the connectivity, the copper and the design rule check they show.
+}
+
+/// The drawn views of a [`ViewSet`], and how far they have followed the core.
+struct Scenes {
+    /// One view per schematic sheet (in the project's sheet order).
+    sheets: Vec<View>,
+    board: View,
+    /// Stands in for a sheet that doesn't exist (any more): draws nothing.
+    no_sheet: View,
+    /// The core's change log, and the generations of the connectivity, the copper and
+    /// the design rule check, as shown.
     seen: Seen,
 }
 
@@ -80,88 +87,31 @@ pub struct GerberExport {
     pub warnings: Vec<Violation>,
 }
 
-impl ViewSet {
-    /// Views of `core`, drawn from the project as it is.
-    pub fn new(core: &DocCore) -> Self {
+impl Scenes {
+    /// The views of `core` as it is, with its connectivity, copper and DRC markers.
+    fn draw(core: &DocCore, sim: &SimOverlay) -> Scenes {
         let project = core.project();
-        let mut views = ViewSet {
+        let mut scenes = Scenes {
             sheets: project.schematic.sheets.ids().map(|s| View::new(ViewId::Sheet(s), project)).collect(),
             board: View::new(ViewId::Board, project),
             no_sheet: View::new(ViewId::Sheet(Id::from_u128(0)), project),
-            stale_library: Vec::new(),
-            library_time: Duration::ZERO,
-            busy: false,
-            text_edit: None,
-            sim: SimOverlay::default(),
             seen: Seen { log: core.log_end(), ..Default::default() },
         };
-        views.sync(core);
-        views
+        scenes.show_derived(core, sim);
+        scenes
     }
 
-    /// Bring the views up to date with the core: the change sets since they last looked
-    /// (all of it anew when the log no longer goes back that far), then the connectivity,
-    /// the copper and the design rule check's markers where those were recomputed.
-    /// Returns true if anything was redrawn.
-    pub fn sync(&mut self, core: &DocCore) -> bool {
-        let before = self.seen;
+    /// Show the connectivity, the copper and the DRC markers whose generation moved.
+    fn show_derived(&mut self, core: &DocCore, sim: &SimOverlay) {
         let project = core.project();
-        let mut redrawn = false;
-        match core.changes_since(self.seen.log) {
-            Some(sets) => {
-                for changes in sets {
-                    // Sheets that came or went (also by undo) get or lose their view.
-                    for c in changes.changes.iter().filter(|c| c.id.kind() == ObjectKind::Sheet) {
-                        let id = ViewId::Sheet(c.id.raw());
-                        let exists = project.schematic.sheets.contains(c.id.raw());
-                        let has_view = self.sheets.iter().any(|v| v.id == id);
-                        if exists && !has_view {
-                            let mut view = View::new(id, project);
-                            view.set_connectivity(core.connectivity());
-                            view.set_sim(project, core.connectivity(), &self.sim);
-                            self.sheets.push(view);
-                        } else if !exists {
-                            self.sheets.retain(|v| v.id != id);
-                        }
-                    }
-                    for view in self.sheets.iter_mut().chain([&mut self.board]) {
-                        view.apply_objects(project, changes);
-                    }
-                    for id in crate::view::drawn_library_changes(changes) {
-                        if !self.stale_library.contains(&id) {
-                            self.stale_library.push(id);
-                        }
-                    }
-                }
-            }
-            None => {
-                self.sheets = project.schematic.sheets.ids().map(|s| View::new(ViewId::Sheet(s), project)).collect();
-                self.board = View::new(ViewId::Board, project);
-                self.stale_library.clear();
-                self.seen = Seen::default();
-                redrawn = true;
-            }
-        }
-        self.seen.log = core.log_end();
-        // The placed parts of an edited library object: later, while a drag is busy and
-        // redrawing them takes long.
-        if !self.stale_library.is_empty() && !(self.busy && self.library_time > core.slow) {
-            let stale = std::mem::take(&mut self.stale_library);
-            let t = Instant::now();
-            for view in self.sheets.iter_mut().chain([&mut self.board]) {
-                view.redraw_users(project, &stale);
-            }
-            self.library_time = t.elapsed();
-            redrawn = true;
-        }
         if self.seen.connectivity != core.connectivity_gen() {
             self.seen.connectivity = core.connectivity_gen();
             for view in &mut self.sheets {
                 view.set_connectivity(core.connectivity());
             }
-            if !self.sim.is_empty() {
+            if !sim.is_empty() {
                 for view in &mut self.sheets {
-                    view.set_sim(project, core.connectivity(), &self.sim);
+                    view.set_sim(project, core.connectivity(), sim);
                 }
             }
         }
@@ -173,15 +123,122 @@ impl ViewSet {
             self.seen.drc = core.drc_gen();
             self.board.set_drc(core.drc().map_or(&[], |r| &r.violations));
         }
-        redrawn || self.seen != before
     }
 
-    /// A sheet's view or the board. A sheet that doesn't exist gets an empty view.
-    pub fn view(&self, id: ViewId) -> &View {
+    fn view(&self, id: ViewId) -> &View {
         match id {
             ViewId::Board => &self.board,
             ViewId::Sheet(_) => self.sheets.iter().find(|v| v.id == id).unwrap_or(&self.no_sheet),
         }
+    }
+
+    fn view_mut(&mut self, id: ViewId) -> &mut View {
+        match id {
+            ViewId::Board => &mut self.board,
+            ViewId::Sheet(_) => self.sheets.iter_mut().find(|v| v.id == id).unwrap_or(&mut self.no_sheet),
+        }
+    }
+}
+
+impl ViewSet {
+    /// Views of `core`, drawn from the project as it is.
+    pub fn new(core: &DocCore) -> Self {
+        let views = ViewSet::undrawn();
+        views.scenes(core);
+        views
+    }
+
+    /// Views that are drawn when first looked at.
+    pub fn undrawn() -> Self {
+        ViewSet {
+            scenes: std::cell::OnceCell::new(),
+            stale_library: Vec::new(),
+            library_time: Duration::ZERO,
+            busy: false,
+            text_edit: None,
+            sim: SimOverlay::default(),
+        }
+    }
+
+    /// Whether the views were looked at yet (and so are drawn and follow the core).
+    pub fn is_drawn(&self) -> bool {
+        self.scenes.get().is_some()
+    }
+
+    /// The drawn views (drawn now, from `core` as it is, if they weren't).
+    fn scenes(&self, core: &DocCore) -> &Scenes {
+        self.scenes.get_or_init(|| Scenes::draw(core, &self.sim))
+    }
+
+    fn scenes_mut(&mut self, core: &DocCore) -> &mut Scenes {
+        self.scenes(core);
+        self.scenes.get_mut().expect("drawn above")
+    }
+
+    /// Bring the views up to date with `core`: the change sets since they last looked
+    /// (all of it anew when the log no longer goes back that far), then the connectivity,
+    /// the copper and the design rule check's markers where those were recomputed. Views
+    /// nobody looked at yet have nothing to bring up to date. Returns true if anything
+    /// was redrawn.
+    pub fn sync(&mut self, core: &DocCore) -> bool {
+        let Some(scenes) = self.scenes.get_mut() else { return false };
+        let before = scenes.seen;
+        let project = core.project();
+        let mut redrawn = false;
+        match core.changes_since(scenes.seen.log) {
+            Some(sets) => {
+                for changes in sets {
+                    // Sheets that came or went (also by undo) get or lose their view.
+                    for c in changes.changes.iter().filter(|c| c.id.kind() == ObjectKind::Sheet) {
+                        let id = ViewId::Sheet(c.id.raw());
+                        let exists = project.schematic.sheets.contains(c.id.raw());
+                        let has_view = scenes.sheets.iter().any(|v| v.id == id);
+                        if exists && !has_view {
+                            let mut view = View::new(id, project);
+                            view.set_connectivity(core.connectivity());
+                            view.set_sim(project, core.connectivity(), &self.sim);
+                            scenes.sheets.push(view);
+                        } else if !exists {
+                            scenes.sheets.retain(|v| v.id != id);
+                        }
+                    }
+                    for view in scenes.sheets.iter_mut().chain([&mut scenes.board]) {
+                        view.apply_objects(project, changes);
+                    }
+                    for id in crate::view::drawn_library_changes(changes) {
+                        if !self.stale_library.contains(&id) {
+                            self.stale_library.push(id);
+                        }
+                    }
+                }
+                scenes.seen.log = core.log_end();
+            }
+            None => {
+                *scenes = Scenes::draw(core, &self.sim);
+                self.stale_library.clear();
+                redrawn = true;
+            }
+        }
+        // The placed parts of an edited library object: later, while a drag is busy and
+        // redrawing them takes long.
+        if !self.stale_library.is_empty() && !(self.busy && self.library_time > core.slow) {
+            let stale = std::mem::take(&mut self.stale_library);
+            let t = Instant::now();
+            for view in scenes.sheets.iter_mut().chain([&mut scenes.board]) {
+                view.redraw_users(project, &stale);
+            }
+            self.library_time = t.elapsed();
+            redrawn = true;
+        }
+        scenes.show_derived(core, &self.sim);
+        redrawn || scenes.seen != before
+    }
+
+    /// A sheet's view or the board, of a set that is drawn ([`ViewSet::new`]; a document
+    /// draws its own on demand: [`Document::view`]). A sheet that doesn't exist gets an
+    /// empty view.
+    pub fn view(&self, id: ViewId) -> &View {
+        self.scenes.get().expect("a drawn view set").view(id)
     }
 }
 
@@ -190,10 +247,9 @@ impl Document {
         Document::of(DocCore::new(project))
     }
 
-    /// `core` with views of it, drawn from the project as it is.
+    /// `core` with views of it, drawn when first looked at.
     pub fn of(core: DocCore) -> Self {
-        let views = ViewSet::new(&core);
-        Document { core, views }
+        Document { core, views: ViewSet::undrawn() }
     }
 
     /// Open a project folder, or the folder of the `project.pcbproj` `path` names.
@@ -549,18 +605,20 @@ impl Document {
     /// Redraw the views of one editor (the sheets, or the board) with their overlays
     /// (after [`crate::style::set_editor_theme`]).
     pub fn restyle_editor(&mut self, editor: crate::style::Editor) {
-        let project = self.core.project();
-        for view in self.views.sheets.iter_mut().chain([&mut self.views.board]).filter(|v| v.editor() == editor) {
+        // Views not drawn yet are drawn in the palette of their time.
+        let Some(scenes) = self.views.scenes.get_mut() else { return };
+        let (core, project) = (&self.core, self.core.project());
+        for view in scenes.sheets.iter_mut().chain([&mut scenes.board]).filter(|v| v.editor() == editor) {
             view.rebuild(project);
         }
         match editor {
             crate::style::Editor::Schematic => {
-                for view in &mut self.views.sheets {
-                    view.set_connectivity(self.core.connectivity());
+                for view in &mut scenes.sheets {
+                    view.set_connectivity(core.connectivity());
+                    view.set_sim(project, core.connectivity(), &self.views.sim);
                 }
-                self.draw_sim();
             }
-            crate::style::Editor::Pcb => self.views.board.set_copper(project, self.core.copper()),
+            crate::style::Editor::Pcb => scenes.board.set_copper(project, core.copper()),
             crate::style::Editor::Simulation => {}
         }
     }
@@ -572,35 +630,33 @@ impl Document {
             return;
         }
         self.views.sim = o;
-        self.draw_sim();
+        if let Some(scenes) = self.views.scenes.get_mut() {
+            for view in &mut scenes.sheets {
+                view.set_sim(self.core.project(), self.core.connectivity(), &self.views.sim);
+            }
+        }
     }
 
     pub fn sim_overlay(&self) -> &SimOverlay {
         &self.views.sim
     }
 
-    fn draw_sim(&mut self) {
-        let project = self.core.project();
-        for view in &mut self.views.sheets {
-            view.set_sim(project, self.core.connectivity(), &self.views.sim);
-        }
-    }
-
     /// Net names on the board near `visible` (the viewport) at `zoom` (pixels per mm);
     /// see [`View::update_net_labels`]. Returns true if they were redrawn.
     pub fn update_net_labels(&mut self, visible: Rect, zoom: f64) -> bool {
-        self.views.board.update_net_labels(self.core.project(), self.core.copper(), visible, zoom)
+        let board = &mut self.views.scenes_mut(&self.core).board;
+        board.update_net_labels(self.core.project(), self.core.copper(), visible, zoom)
     }
 
     /// Highlight the copper of these nets on the board (empty clears).
     pub fn highlight_nets(&mut self, nets: &[String]) {
-        self.views.board.set_nets(self.core.copper(), nets);
+        self.views.scenes_mut(&self.core).board.set_nets(self.core.copper(), nets);
     }
 
     /// Show the board's layers other than the active copper layer `layer` and its side as
     /// `focus` says. Returns true if changed.
     pub fn set_layer_focus(&mut self, layer: LayerId, focus: crate::view::LayerFocus) -> bool {
-        let board = &mut self.views.board;
+        let board = &mut self.views.scenes_mut(&self.core).board;
         if !board.set_layer_focus(layer, focus) {
             return false;
         }
@@ -623,36 +679,28 @@ impl Document {
 
     /// The views of all sheets.
     pub fn sheet_views(&self) -> impl Iterator<Item = &View> {
-        self.views.sheets.iter()
+        self.views.scenes(&self.core).sheets.iter()
     }
 
-    /// A sheet's view or the board. A sheet that doesn't exist gets an empty view.
+    /// A sheet's view or the board (the views are drawn now if nobody looked at them
+    /// yet). A sheet that doesn't exist gets an empty view.
     pub fn view(&self, id: ViewId) -> &View {
-        match id {
-            ViewId::Board => &self.views.board,
-            ViewId::Sheet(_) => self.views.sheets.iter().find(|v| v.id == id).unwrap_or(&self.views.no_sheet),
-        }
+        self.views.scenes(&self.core).view(id)
     }
 
     pub fn view_mut(&mut self, id: ViewId) -> &mut View {
-        match id {
-            ViewId::Board => &mut self.views.board,
-            ViewId::Sheet(_) => self.views.sheets.iter_mut().find(|v| v.id == id).unwrap_or(&mut self.views.no_sheet),
-        }
+        self.views.scenes_mut(&self.core).view_mut(id)
     }
 
     /// The project and one view, borrowed together.
     pub fn project_and_view(&mut self, id: ViewId) -> (&Project, &mut View) {
-        let view = match id {
-            ViewId::Board => &mut self.views.board,
-            ViewId::Sheet(_) => self.views.sheets.iter_mut().find(|v| v.id == id).unwrap_or(&mut self.views.no_sheet),
-        };
-        (self.core.project(), view)
+        (self.core.project(), self.views.scenes_mut(&self.core).view_mut(id))
     }
 
     /// Every view (all sheets, then the board) with the project.
     pub fn project_and_views(&mut self) -> (&Project, impl Iterator<Item = &mut View>) {
-        (self.core.project(), self.views.sheets.iter_mut().chain([&mut self.views.board]))
+        let scenes = self.views.scenes_mut(&self.core);
+        (self.core.project(), scenes.sheets.iter_mut().chain([&mut scenes.board]))
     }
 }
 
