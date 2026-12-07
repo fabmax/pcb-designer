@@ -106,9 +106,9 @@ pub struct PcbSettings {
     /// Active copper layer for routing.
     #[serde(skip)]
     pub layer: LayerId,
-    /// Hide inactive copper and opposite-side layers instead of dimming them.
+    /// How the layers other than the active one show (saved with the project's workspace).
     #[serde(skip)]
-    pub hide_inactive_copper: bool,
+    pub layer_focus: crate::view::LayerFocus,
     /// Track width; `None`: the design rules' width.
     pub width: Option<Coord>,
     pub corners: Corners,
@@ -164,7 +164,7 @@ impl Default for PcbSettings {
     fn default() -> Self {
         PcbSettings {
             layer: LayerId::TOP_COPPER,
-            hide_inactive_copper: false,
+            layer_focus: Default::default(),
             width: None,
             corners: Corners::Deg45,
             bend: Bend::Auto,

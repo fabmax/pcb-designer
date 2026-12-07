@@ -581,11 +581,10 @@ impl Document {
         self.board.set_nets(&self.copper, nets);
     }
 
-    /// Dim inactive copper and opposite-side layers on the board (or hide them when
-    /// `hide_inactive` is true) and draw the active layer and its side on top. Returns
-    /// true if changed.
-    pub fn set_active_copper(&mut self, layer: Option<LayerId>, hide_inactive: bool) -> bool {
-        if !self.board.set_active_copper(layer, hide_inactive) {
+    /// Show the board's layers other than the active copper layer `layer` and its side as
+    /// `focus` says. Returns true if changed.
+    pub fn set_layer_focus(&mut self, layer: LayerId, focus: crate::view::LayerFocus) -> bool {
+        if !self.board.set_layer_focus(layer, focus) {
             return false;
         }
         if !self.board.highlighted_nets().is_empty() {

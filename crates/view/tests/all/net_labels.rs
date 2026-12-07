@@ -7,6 +7,7 @@ use model::{LayerId, ObjectId, PadKind, Point, Rect, mm};
 use render::Instance;
 use view::demo::demo_project;
 use view::net_labels::{LABEL_ZOOM, PAD_LABEL_ZOOM};
+use view::view::LayerFocus;
 use view::{Document, ViewId};
 
 fn count(doc: &Document, name: &str) -> usize {
@@ -144,7 +145,7 @@ fn pad_text_fades_and_hides_with_the_copper_of_its_pad() {
 
     // The bottom active: the top pads' text fades, through-hole pads' stays.
     let mid = (LABEL_ZOOM + PAD_LABEL_ZOOM) / 2.0;
-    doc.set_active_copper(Some(LayerId::BOTTOM_COPPER), false);
+    doc.set_layer_focus(LayerId::BOTTOM_COPPER, LayerFocus::Faded);
     for name in ["Top pad names", "Top pad net names"] {
         assert_eq!(opacity(&doc, name), view::view::INACTIVE_COPPER_OPACITY, "{name}");
     }
@@ -152,14 +153,14 @@ fn pad_text_fades_and_hides_with_the_copper_of_its_pad() {
     assert!(layer_shown(&doc, "Top pad names", mid));
 
     // Only the active side: hidden at both zooms.
-    doc.set_active_copper(Some(LayerId::BOTTOM_COPPER), true);
+    doc.set_layer_focus(LayerId::BOTTOM_COPPER, LayerFocus::Only);
     assert!(!layer_shown(&doc, "Top pad names", mid));
     assert!(!layer_shown(&doc, "Top pad net names", zoom));
     assert!(layer_shown(&doc, "Pad names", mid));
     assert!(layer_shown(&doc, "Pad net names", zoom));
 
     // The menu's one "Pad names" entry shows and hides all of them.
-    doc.set_active_copper(Some(LayerId::TOP_COPPER), false);
+    doc.set_layer_focus(LayerId::TOP_COPPER, LayerFocus::Faded);
     assert!(layer_shown(&doc, "Top pad names", mid));
     let board = doc.view_mut(ViewId::Board);
     let numbers = (0..board.scene.layer_count() as u16).find(|&i| board.scene.layer(i).name == "Pad names").unwrap();

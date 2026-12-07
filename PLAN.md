@@ -1221,14 +1221,15 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   leave out the fill layer and cover bodies with a translucent rectangle instead. An R*-tree does hit testing (thin
   beats body, small body beats large) and box selection. `ItemView` does the same for a
   single symbol or footprint.
-- Active copper layer focus (`Document::set_active_copper` / `View::set_active_copper`):
-  in the PCB editor, inactive copper layers (with their track net names) and the
-  opposite side's technical layers (both sides when an inner layer is active) fade to
-  `INACTIVE_COPPER_OPACITY`; with **Only** (`PcbSettings::hide_inactive_copper`, saved
-  in `Workspace::hide_inactive_copper`) they get `opacity = 0`. `LayerDesc::visible`
-  stays the user's (Layers menu). The draw order is a stable sort of the scene's layers
-  by rank (faded technical, faded copper and pad text, active copper with vias and holes,
-  the active side's technical layers, the rest), so a new layer still draws, last.
+- Layer focus (`LayerFocus`: All, Faded (default), Only; `Document::set_layer_focus`,
+  `PcbSettings::layer_focus`, saved per project in `Workspace::layer_focus`): with Faded,
+  inactive copper layers (with their track net names) and the opposite side's technical
+  layers (both sides when an inner layer is active) fade to `INACTIVE_COPPER_OPACITY`;
+  with Only they get `opacity = 0`; All is the plain layer order at full strength.
+  `LayerDesc::visible` stays the user's (Layers menu). The draw order is a stable sort of
+  the scene's layers by rank (faded technical, faded copper and pad text, active copper
+  with vias and holes, the active side's technical layers, the rest), so a new layer
+  still draws, last.
   `View::rebuild` re-applies it.
 - Pad text goes to a layer per copper side (`PadText`: through-hole, top SMD, bottom
   SMD), for both the pad numbers and the zoomed-in pad net names, so it fades and hides

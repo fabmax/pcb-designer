@@ -11,10 +11,16 @@ assembly, not made on the board) start hidden.
 
 The active copper layer picker at the top left (or **L** to cycle) draws the active
 copper layer and its side's technical layers (silkscreen, fabrication, courtyard, solder
-mask and paste) on top and dims the other copper layers and the opposite side so they
-stay visible without getting in the way. Pad names and net names fade with their
-pads. Tick **Only** next to it to hide the inactive copper and opposite-side layers
-completely; switching the active layer then swaps which side is shown.
+mask and paste) on top. The three buttons next to it choose how the other layers show;
+the project remembers the choice:
+
+- **All layers**: every layer at full strength.
+- **Fade the other layers** (the default): the other copper layers and the other side
+  are faded, so they stay visible without getting in the way.
+- **Only the active layer**: the other copper layers and the other side are hidden and
+  can't be clicked or selected. Switching the active layer swaps which side is shown.
+
+Pad names and net names fade and hide with their pads.
 
 ## Tools
 

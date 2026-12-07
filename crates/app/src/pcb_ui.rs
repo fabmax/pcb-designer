@@ -7,6 +7,7 @@ use model::*;
 use view::Document;
 use view::interaction::new_group;
 use view::pcb_tools::{Corners, PcbPlacer, PcbTool};
+use view::view::LayerFocus;
 
 use crate::fields::{self, grid, hint, label, row};
 use crate::icons::Icon;
@@ -85,8 +86,7 @@ pub fn toolbar(
     toolbar::header(ui, canvas, right, id.with("header"), |ui| {
         layer_combo_width(ui, "pcb_layer", &mut pcb.settings.layer, doc, Some(68.0))
             .on_hover_text(format!("Active copper layer ({})", keymap.menu_text(ui.ctx(), Action::PcbNextLayer)));
-        ui.checkbox(&mut pcb.settings.hide_inactive_copper, "Only")
-            .on_hover_text("Show only the active side (off: dim other copper and opposite-side layers)");
+        layer_focus(ui, &mut pcb.settings.layer_focus);
         ui.separator();
         let copper = doc.copper();
         let text = match copper.unrouted() {
@@ -106,6 +106,22 @@ pub fn toolbar(
         }
     });
     chosen.filter(|&t| t != PcbTool::Place)
+}
+
+/// The buttons for how the layers other than the active one show.
+fn layer_focus(ui: &mut egui::Ui, focus: &mut LayerFocus) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        for (f, icon, tip) in [
+            (LayerFocus::All, Icon::LayersAll, "All layers at full strength"),
+            (LayerFocus::Faded, Icon::LayersFaded, "Fade the other layers and the other side"),
+            (LayerFocus::Only, Icon::LayersOnly, "Show only the active layer and its side"),
+        ] {
+            if fields::icon_choice(ui, icon, *focus == f).on_hover_text(tip).clicked() {
+                *focus = f;
+            }
+        }
+    });
 }
 
 fn layer_combo(ui: &mut egui::Ui, salt: &str, layer: &mut LayerId, doc: &Document) -> egui::Response {

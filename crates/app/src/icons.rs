@@ -118,6 +118,10 @@ icons! {
     CornerFree => "corner-free",
     CornerArc45 => "corner-arc-45",
     CornerArc90 => "corner-arc-90",
+    /// How the board shows the layers other than the active one.
+    LayersAll => "layers-all",
+    LayersFaded => "layers-faded",
+    LayersOnly => "layers-only",
 }
 
 /// Paint `icon` into `rect` (the largest square in it, snapped to pixels) in `color`.

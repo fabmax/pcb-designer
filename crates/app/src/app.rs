@@ -1083,7 +1083,7 @@ impl PcbApp {
             views,
             items: items.into_iter().map(|(_, s)| s).collect(),
             layer: Some(self.pcb.settings.layer),
-            hide_inactive_copper: self.pcb.settings.hide_inactive_copper,
+            layer_focus: self.pcb.settings.layer_focus,
             sim_current: self.sim.current,
             tree: Some(self.tree_refs()),
             dock: Some(self.dock.clone()),
@@ -1251,7 +1251,7 @@ impl PcbApp {
         if let Some(layer) = ws.layer.filter(|l| self.doc().project().board.layers.iter().any(|x| x.id == *l)) {
             self.pcb.settings.layer = layer;
         }
-        self.pcb.settings.hide_inactive_copper = ws.hide_inactive_copper;
+        self.pcb.settings.layer_focus = ws.layer_focus;
         self.sim.current =
             ws.sim_current.filter(|id| self.doc().project().schematic.simulation.analyses.iter().any(|a| a.id == *id));
         if let Some(refs) = &ws.tree {
@@ -3977,7 +3977,7 @@ impl PcbApp {
         self.sch.settings = recall(self.tools.get("schematic"));
         self.pcb.settings = PcbSettings {
             layer: self.pcb.settings.layer,
-            hide_inactive_copper: self.pcb.settings.hide_inactive_copper,
+            layer_focus: self.pcb.settings.layer_focus,
             ..recall(self.tools.get("board"))
         };
         let tools = &self.tools;
@@ -5837,7 +5837,7 @@ impl TreeBehavior<'_> {
         let kind = view.kind();
         let doc = &mut self.project.lib.doc;
         if view == ViewId::Board {
-            doc.set_active_copper(Some(self.pcb.settings.layer), self.pcb.settings.hide_inactive_copper);
+            doc.set_layer_focus(self.pcb.settings.layer, self.pcb.settings.layer_focus);
         }
         // The canvas fills the tab; the tool bars float over it.
         let rect = ui.max_rect();
@@ -5888,7 +5888,7 @@ impl TreeBehavior<'_> {
                 *self.active = view;
                 *self.focus = Focus::Project;
             }
-            if doc.set_active_copper(Some(self.pcb.settings.layer), self.pcb.settings.hide_inactive_copper) {
+            if doc.set_layer_focus(self.pcb.settings.layer, self.pcb.settings.layer_focus) {
                 ui.ctx().request_repaint();
             }
         }

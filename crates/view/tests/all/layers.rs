@@ -5,6 +5,7 @@ use editor_core::query::footprint_of_instance;
 use model::{LayerId, ObjectId, mm};
 use view::demo::demo_project;
 use view::style::board_layer_color;
+use view::view::LayerFocus;
 use view::{Document, ViewId};
 
 #[test]
@@ -87,7 +88,7 @@ fn active_copper_dims_or_hides_inactive_and_draws_on_top() {
     };
 
     // Active = Top, dimmed mode: Top + top technical full, Bottom + bottom technical dimmed.
-    assert!(doc.set_active_copper(Some(LayerId::TOP_COPPER), false));
+    assert!(doc.set_layer_focus(LayerId::TOP_COPPER, LayerFocus::Faded));
     let top = find(&doc, "Top");
     let bot = find(&doc, "Bottom");
     let top_silk = find(&doc, "Top Silkscreen");
@@ -110,7 +111,7 @@ fn active_copper_dims_or_hides_inactive_and_draws_on_top() {
 
     // Active = Bottom, dimmed mode: Bottom + bottom technical full and drawn on top;
     // Top + top technical dimmed underneath.
-    assert!(doc.set_active_copper(Some(LayerId::BOTTOM_COPPER), false));
+    assert!(doc.set_layer_focus(LayerId::BOTTOM_COPPER, LayerFocus::Faded));
     let draws = doc.view(ViewId::Board).scene.draw_layers(10.0);
     let pos = |id: u16| draws.iter().position(|d| d.layer == id);
     let op = |id: u16| draws.iter().find(|d| d.layer == id).map(|d| d.opacity);
@@ -126,7 +127,7 @@ fn active_copper_dims_or_hides_inactive_and_draws_on_top() {
     assert!(pos(vias).unwrap() < pos(bot_silk).unwrap());
 
     // Active = Top, hide inactive: Bottom copper + bottom technical omitted, manual hidden_layers untouched.
-    assert!(doc.set_active_copper(Some(LayerId::TOP_COPPER), true));
+    assert!(doc.set_layer_focus(LayerId::TOP_COPPER, LayerFocus::Only));
     let draws = doc.view(ViewId::Board).scene.draw_layers(10.0);
     assert!(draws.iter().any(|d| d.layer == top && d.opacity == 1.0));
     assert!(draws.iter().any(|d| d.layer == top_silk && d.opacity == 1.0));
@@ -135,7 +136,7 @@ fn active_copper_dims_or_hides_inactive_and_draws_on_top() {
     assert!(!doc.view(ViewId::Board).hidden_layers().iter().any(|n| n == "Bottom Silkscreen"));
 
     // Active = Bottom, hide inactive: Top copper + top technical omitted, Bottom + bottom technical full.
-    assert!(doc.set_active_copper(Some(LayerId::BOTTOM_COPPER), true));
+    assert!(doc.set_layer_focus(LayerId::BOTTOM_COPPER, LayerFocus::Only));
     let draws = doc.view(ViewId::Board).scene.draw_layers(10.0);
     assert!(draws.iter().any(|d| d.layer == bot && d.opacity == 1.0));
     assert!(draws.iter().any(|d| d.layer == bot_silk && d.opacity == 1.0));
@@ -152,11 +153,18 @@ fn active_copper_dims_or_hides_inactive_and_draws_on_top() {
     assert!(!draws.iter().any(|d| d.layer == top4 || d.layer == in1 || d.layer == top_silk4));
 
     // Inner layer active with hide_inactive hides both top and bottom side layers too.
-    doc.set_active_copper(Some(LayerId::inner(1)), true);
+    doc.set_layer_focus(LayerId::inner(1), LayerFocus::Only);
     let bot_silk4 = find(&doc, "Bottom Silkscreen");
     let draws = doc.view(ViewId::Board).scene.draw_layers(10.0);
     assert!(draws.iter().any(|d| d.layer == in1 && d.opacity == 1.0));
     assert!(!draws.iter().any(|d| d.layer == top_silk4 || d.layer == bot_silk4));
+
+    // All: every layer at full strength, in the order they were made.
+    assert!(doc.set_layer_focus(LayerId::inner(1), LayerFocus::All));
+    let draws = doc.view(ViewId::Board).scene.draw_layers(10.0);
+    assert!(draws.iter().all(|d| d.opacity == 1.0));
+    assert!(draws.windows(2).all(|w| w[0].layer < w[1].layer));
+    assert!(draws.iter().any(|d| d.layer == top_silk4) && draws.iter().any(|d| d.layer == bot_silk4));
 }
 
 #[test]
@@ -173,23 +181,23 @@ fn active_copper_filters_and_prioritizes_hit_testing() {
     let mid = Point::mm(55.0, 50.0);
 
     // Dimmed mode: active layer's track wins at an overlap, inactive track still reachable.
-    doc.set_active_copper(Some(LayerId::TOP_COPPER), false);
+    doc.set_layer_focus(LayerId::TOP_COPPER, LayerFocus::Faded);
     assert_eq!(doc.view(ViewId::Board).hit(doc.project(), mid, mm(0.5)), Some(top_id));
     assert!(doc.view(ViewId::Board).hits(doc.project(), mid, mm(0.5)).contains(&bot_id));
 
-    doc.set_active_copper(Some(LayerId::BOTTOM_COPPER), false);
+    doc.set_layer_focus(LayerId::BOTTOM_COPPER, LayerFocus::Faded);
     assert_eq!(doc.view(ViewId::Board).hit(doc.project(), mid, mm(0.5)), Some(bot_id));
     assert!(doc.view(ViewId::Board).hits(doc.project(), mid, mm(0.5)).contains(&top_id));
 
     // Hide inactive mode: inactive track is skipped in hits and select_rect.
     let box_r = Rect::from_points(Point::mm(49.0, 49.0), Point::mm(61.0, 51.0));
-    doc.set_active_copper(Some(LayerId::TOP_COPPER), true);
+    doc.set_layer_focus(LayerId::TOP_COPPER, LayerFocus::Only);
     assert!(!doc.view(ViewId::Board).hits(doc.project(), mid, mm(0.5)).contains(&bot_id));
     let sel = doc.view(ViewId::Board).select_rect(doc.project(), box_r, true);
     assert!(sel.contains(&top_id));
     assert!(!sel.contains(&bot_id));
 
-    doc.set_active_copper(Some(LayerId::BOTTOM_COPPER), true);
+    doc.set_layer_focus(LayerId::BOTTOM_COPPER, LayerFocus::Only);
     assert!(!doc.view(ViewId::Board).hits(doc.project(), mid, mm(0.5)).contains(&top_id));
     let sel = doc.view(ViewId::Board).select_rect(doc.project(), box_r, true);
     assert!(sel.contains(&bot_id));

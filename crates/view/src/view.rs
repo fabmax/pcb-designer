@@ -169,6 +169,19 @@ impl PadText {
     }
 }
 
+/// How the board shows the layers other than the active copper layer and its side.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayerFocus {
+    /// Every layer at full strength.
+    All,
+    /// The other copper layers and the opposite side faded, under the active ones.
+    #[default]
+    Faded,
+    /// Only the active copper layer and its side.
+    Only,
+}
+
 /// Opacity of inactive copper and opposite-side technical layers when dimmed.
 pub const INACTIVE_COPPER_OPACITY: f32 = 0.26;
 
@@ -438,10 +451,14 @@ impl View {
         }
     }
 
-    /// Dim inactive copper and opposite-side technical layers (or hide them when
-    /// `hide_inactive` is true) and draw the active layer and its side on top. Board only;
-    /// returns true if changed.
-    pub fn set_active_copper(&mut self, layer: Option<LayerId>, hide_inactive: bool) -> bool {
+    /// Show the layers other than the active copper layer `layer` and its side as
+    /// `focus` says, the active ones on top. Board only; returns true if changed.
+    pub fn set_layer_focus(&mut self, layer: LayerId, focus: LayerFocus) -> bool {
+        let (layer, hide_inactive) = match focus {
+            LayerFocus::All => (None, false),
+            LayerFocus::Faded => (Some(layer), false),
+            LayerFocus::Only => (Some(layer), true),
+        };
         if self.active_copper == layer && self.hide_inactive_copper == hide_inactive {
             return false;
         }

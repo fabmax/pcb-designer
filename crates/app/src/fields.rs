@@ -988,6 +988,22 @@ pub fn combo_mixed<T: PartialEq + Clone>(
     out
 }
 
+/// An icon button of a row of choices, filled in the accent colour when `active`.
+pub fn icon_choice(ui: &mut egui::Ui, icon: crate::icons::Icon, active: bool) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(26.0, 22.0), egui::Sense::click());
+    let v = ui.visuals();
+    let (fill, color) = if active {
+        (theme::accent(), egui::Color32::WHITE)
+    } else if r.hovered() {
+        (v.widgets.hovered.weak_bg_fill, v.strong_text_color())
+    } else {
+        (v.widgets.inactive.weak_bg_fill, v.text_color())
+    };
+    ui.painter().rect_filled(rect, 4.0, fill);
+    crate::icons::paint(ui.painter(), rect.shrink(4.0), icon, color);
+    r
+}
+
 /// Rows of a drawing tool's corner style (icon buttons) and posture (which leg first:
 /// automatic or fixed), for the styles `styles`.
 pub fn corner_rows(
@@ -996,7 +1012,7 @@ pub fn corner_rows(
     bend: &mut view::bend::Bend,
     styles: &[view::bend::Corners],
 ) {
-    use crate::icons::{self, Icon};
+    use crate::icons::Icon;
     use view::bend::{Bend, Corners};
     label(ui, "Corners");
     ui.horizontal(|ui| {
@@ -1009,19 +1025,7 @@ pub fn corner_rows(
                 Corners::Arc45 => Icon::CornerArc45,
                 Corners::Arc90 => Icon::CornerArc90,
             };
-            let active = *corners == style;
-            let (rect, r) = ui.allocate_exact_size(egui::vec2(26.0, 22.0), egui::Sense::click());
-            let v = ui.visuals();
-            let (fill, color) = if active {
-                (theme::accent(), egui::Color32::WHITE)
-            } else if r.hovered() {
-                (v.widgets.hovered.weak_bg_fill, v.strong_text_color())
-            } else {
-                (v.widgets.inactive.weak_bg_fill, v.text_color())
-            };
-            ui.painter().rect_filled(rect, 4.0, fill);
-            icons::paint(ui.painter(), rect.shrink(4.0), icon, color);
-            if r.on_hover_text(style.label()).clicked() {
+            if icon_choice(ui, icon, *corners == style).on_hover_text(style.label()).clicked() {
                 *corners = style;
             }
         }
