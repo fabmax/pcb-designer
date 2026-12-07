@@ -55,7 +55,7 @@ fn search_and_import_into_the_project() {
     let imported = reply(|r| host.kicad_import(job, r)).unwrap();
     assert_eq!(imported["in_project"], true, "{imported}");
     assert_eq!(imported["parts"][0]["variants"][0]["footprint"], "R_0603_1608Metric", "{imported}");
-    let project = host.doc.project();
+    let project = host.session.project.doc.project();
     assert_eq!(project.library.parts.len(), 1, "the part is ready to place");
     assert_eq!(host.libraries().len(), 2, "built-in and KiCad import libraries");
 }

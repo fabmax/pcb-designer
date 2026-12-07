@@ -73,7 +73,7 @@ fn simulate_takes_values_for_one_run() {
     let nodes = nl["nodes"].as_object().unwrap().values().map(|n| n.as_str().unwrap().to_string()).collect();
     host.sim_backend = Some(Arc::new(Fake { nodes }));
     let r1 = |host: &HeadlessHost| {
-        host.doc.project().schematic.components.iter().find(|c| c.refdes == "R1").unwrap().value.clone()
+        host.session.project.doc.project().schematic.components.iter().find(|c| c.refdes == "R1").unwrap().value.clone()
     };
     let before = r1(&host);
     let values = vec![("R1".to_string(), "2k2".to_string()), ("V1.ac".to_string(), "0.25".to_string())];
@@ -103,7 +103,7 @@ fn simulate_answers_a_sweep_per_step() {
     let nl = ask(&mut host, Request::SpiceNetlist { analysis: None }).unwrap();
     let nodes = nl["nodes"].as_object().unwrap().values().map(|n| n.as_str().unwrap().to_string()).collect();
     host.sim_backend = Some(Arc::new(Fake { nodes }));
-    let project = host.doc.project();
+    let project = host.session.project.doc.project();
     let r1 = project.schematic.components.iter().find(|c| c.refdes == "R1").unwrap().id;
     let mut setup = project.schematic.simulation.clone();
     let tran = setup.analyses.iter_mut().find(|a| a.name == "Transient").unwrap();
@@ -111,7 +111,7 @@ fn simulate_answers_a_sweep_per_step() {
         param: model::TuneParam::Value { component: r1 },
         values: model::StepValues::List { values: vec![100.0, 1000.0] },
     });
-    host.doc.execute(editor_core::Command::SetSimulation { simulation: setup }).unwrap();
+    host.session.project.doc.execute(editor_core::Command::SetSimulation { simulation: setup }).unwrap();
 
     let v = simulate(&mut host, "Transient", Some(&["+5V"]), &[]).unwrap();
     assert_eq!(v["step"]["parameter"], "R1", "{v}");
@@ -268,19 +268,25 @@ fn simulate_with_ngspice() {
     assert_eq!(v["values"].as_array().unwrap().len(), 1, "{v}");
 
     // A current the transient doesn't probe: measured for this run, the probes unchanged.
-    let probes = host.doc.project().schematic.simulation.analyses[1].probes.clone();
+    let probes = host.session.project.doc.project().schematic.simulation.analyses[1].probes.clone();
     let v = simulate(&mut host, "Transient", Some(&["I(R1.1)", "+5V"]), &[1e-3]).unwrap();
     let s = &v["signals"][0];
     assert_eq!(s["signal"], "I(R1.1)", "{v}");
     assert_eq!(s["unit"], "A");
     assert!(s["max"].as_f64().unwrap().abs() > 1e-4, "{s}");
-    assert_eq!(host.doc.project().schematic.simulation.analyses[1].probes, probes);
+    assert_eq!(host.session.project.doc.project().schematic.simulation.analyses[1].probes, probes);
     // The result isn't stale for it.
-    let doc = &mut host.doc;
+    let doc = &mut host.session.project.doc;
     doc.update_connectivity(false);
     let a = doc.project().schematic.simulation.analyses[1].clone();
     let none = sim::tune::Overrides::default();
-    assert!(!host.sim.session.is_stale(host.doc.project(), host.doc.connectivity(), &a, &none, host.doc.revision));
+    assert!(!host.sim.session.is_stale(
+        host.session.project.doc.project(),
+        host.session.project.doc.connectivity(),
+        &a,
+        &none,
+        host.session.project.doc.revision
+    ));
     // AC: magnitude and phase.
     let v = simulate(&mut host, "AC", None, &[1e3]).unwrap();
     let labels: Vec<&str> = v["signals"].as_array().unwrap().iter().map(|s| s["signal"].as_str().unwrap()).collect();

@@ -34,14 +34,14 @@ fn route_shoves_a_track_aside_in_one_undo_step() {
     assert_eq!(r["reached"], true, "{r}");
     assert_eq!(r["pushed"].as_array().unwrap().len(), 1, "{r}");
     assert_eq!(r["pushed"][0]["tracks"][0], serde_json::json!(wall.id));
-    assert!(host.doc.project().board.tracks.len() > 2);
-    host.doc.undo();
-    assert_eq!(host.doc.project().board.tracks.iter().cloned().collect::<Vec<_>>(), vec![wall]);
+    assert!(host.session.project.doc.project().board.tracks.len() > 2);
+    host.session.project.doc.undo();
+    assert_eq!(host.session.project.doc.project().board.tracks.iter().cloned().collect::<Vec<_>>(), vec![wall]);
 
     // Into a locked track: stops short and says why.
-    let mut t = host.doc.project().board.tracks.iter().next().unwrap().clone();
+    let mut t = host.session.project.doc.project().board.tracks.iter().next().unwrap().clone();
     t.locked = true;
-    host.doc.execute(editor_core::Command::Update { objects: vec![Object::Track(t)] }).unwrap();
+    host.session.project.doc.execute(editor_core::Command::Update { objects: vec![Object::Track(t)] }).unwrap();
     let r = ask(
         &mut host,
         Request::Route {

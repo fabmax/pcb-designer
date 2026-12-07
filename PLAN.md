@@ -1901,6 +1901,25 @@ and it is tested without a window. Several windows of a project will share one s
 several projects are several sessions: nothing in here may be per window (cameras,
 selections, tabs, panel state) or reach for egui.
 
+- `Session`: `project` (the project's `LibraryDoc`: its document, edited as the Project
+  Library; `doc()` / `doc_mut()`) and `libraries` (`Libraries` of `Lib {key, doc}`: the
+  built-in library first, the project's library files and unsaved ones, `missing`,
+  `sync` after `view::project_libs`). A library's key stays while it is loaded; shells
+  keep their own state by it. `mcp::HeadlessHost` holds a `session` and the app does
+  (`PcbApp::session`); `mcp::library::respond` works on a `Workspace {session,
+  offscreen}`, the same code for both (the `Libraries` trait with an implementation per
+  host is gone).
+- The app's side of a library is `library::LibTabs` (its item tabs, by key;
+  `project_tabs` for the Project Library, key `PROJECT_LIB`). `LibraryEditor<'a>` and
+  `LibraryRef<'a>` pair a session library with its tabs for the length of a borrow
+  (`library::editors` / `refs`, `PcbApp::lib` / `lib_ref` / `all_libs` …); they deref to
+  the tabs. Gotchas: `editors` first brings the tab lists in line with the loaded
+  libraries (`reconcile_tabs` after anything loads or unloads one: `refs` skips a
+  library without a list); a pair borrows all of `self` through the helper methods, so
+  next to another field in use, pair the fields (`library::refs(&self.session.libraries,
+  &self.lib_tabs)`) or use the session's libraries directly when only the documents
+  matter. Methods that hand out something living as long as the borrow take the pair by
+  value (`LibraryRef::tabs`, `LibraryEditor::into_editor`).
 - `SimRunner`: the simulation runs. ngspice as found (once per settings), the
   `sim::Session` (the run going on, results), Run all's queue and how the batch went,
   failed attempts, which results are out of date (`check_stale`, at most once a second)
@@ -2879,8 +2898,8 @@ defers.
   and docs too); quit and unsaved-changes prompts across windows; `--screenshot` /
   `--script`. Loses the crash isolation of separate processes. Several days, mostly the
   `PcbApp` split.
-- A GUI-free session layer, before the two entries above (several windows, several
-  projects): what one open project is, without egui, between `editor-core` and
+- The rest of the GUI-free session layer ("Session (`session`)" has what is there),
+  before the two entries above (several windows, several projects): what one open project is, without egui, between `editor-core` and
   `view`: the editor, the derived data (connectivity, copper, DRC), the open
   libraries (`view::project_libs`), the selection per view, the simulation runs
   (`sim_ui::SimPanel`'s queue, stale check and tuner) and the import services (KiCad

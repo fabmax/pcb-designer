@@ -23,7 +23,7 @@ fn execute(host: &mut HeadlessHost, commands: Vec<Value>) -> Result<Value, Strin
 fn objects_move_to_a_sheet_by_path() {
     let mut host = HeadlessHost::new(Document::new(view::demo::demo_project()));
     execute(&mut host, vec![json!({ "command": "add_sheet", "parent": "/", "name": "Power", "pos": [0, 0] })]).unwrap();
-    let p = host.doc.project();
+    let p = host.session.project.doc.project();
     let power = p.schematic.sheets.iter().find(|s| s.name == "Power").unwrap().id;
     let sym = p.schematic.symbols.iter().next().unwrap().id;
     execute(
@@ -31,7 +31,7 @@ fn objects_move_to_a_sheet_by_path() {
         vec![json!({ "command": "move_to_sheet", "ids": [{ "type": "symbol", "id": sym }], "sheet": "/Power" })],
     )
     .unwrap();
-    let p = host.doc.project();
+    let p = host.session.project.doc.project();
     assert_eq!(p.schematic.sheet_of(ObjectId::Symbol(sym)), Some(power), "same id, new sheet");
 
     let r = execute(
@@ -44,7 +44,7 @@ fn objects_move_to_a_sheet_by_path() {
 #[test]
 fn duplicate_copies_with_new_references() {
     let mut host = HeadlessHost::new(Document::new(view::demo::demo_project()));
-    let p = host.doc.project();
+    let p = host.session.project.doc.project();
     let components = p.schematic.components.len();
     let sym = p.schematic.symbols.iter().next().unwrap();
     let (id, pos) = (sym.id, sym.pos);
@@ -53,7 +53,7 @@ fn duplicate_copies_with_new_references() {
         vec![json!({ "command": "duplicate", "ids": [{ "type": "symbol", "id": id }], "delta": [10_160_000, 0] })],
     )
     .unwrap();
-    let p = host.doc.project();
+    let p = host.session.project.doc.project();
     assert_eq!(p.schematic.components.len(), components + 1);
     let copy = r["changes"]["inserted"].as_array().unwrap().iter().find(|i| i["type"] == "symbol").unwrap();
     let copy: ObjectId = serde_json::from_value(copy.clone()).unwrap();
@@ -75,7 +75,7 @@ fn cutouts_and_clearances() {
         ],
     );
     let keepout = match r {
-        Ok(_) => host.doc.project().board.keepouts.iter().last().unwrap().id,
+        Ok(_) => host.session.project.doc.project().board.keepouts.iter().last().unwrap().id,
         Err(e) => panic!("{e}"),
     };
     execute(
@@ -83,9 +83,9 @@ fn cutouts_and_clearances() {
         vec![json!({ "command": "add_cutout", "id": { "type": "keepout", "id": keepout }, "outline": sq(2_000_000, 4_000_000) })],
     )
     .unwrap();
-    assert_eq!(host.doc.project().board.keepouts.get(keepout).unwrap().holes.len(), 1);
+    assert_eq!(host.session.project.doc.project().board.keepouts.get(keepout).unwrap().holes.len(), 1);
 
-    let a = host.doc.project().board.tracks.iter().next().unwrap().id;
+    let a = host.session.project.doc.project().board.tracks.iter().next().unwrap().id;
     let gap = ask(
         &mut host,
         Request::MeasureClearance {
@@ -105,14 +105,14 @@ fn a_failed_batch_leaves_the_history() {
     let mut host = HeadlessHost::new(Document::new(view::demo::demo_project()));
     let junction = |x: i64| json!({ "command": "add_junction", "pos": [x, 0] });
     execute(&mut host, vec![junction(1_000_000)]).unwrap();
-    host.doc.undo().unwrap();
-    let before = host.doc.project().clone();
+    host.session.project.doc.undo().unwrap();
+    let before = host.session.project.doc.project().clone();
     // The second command names a sheet that doesn't exist.
     let bad = json!({ "command": "add_junction", "sheet": "/Nowhere", "pos": [0, 0] });
     let err = execute(&mut host, vec![junction(2_000_000), bad]).unwrap_err();
     assert!(err.contains("command 2 of 2 failed") && err.contains("Nothing was changed"), "{err}");
-    assert_eq!(host.doc.project(), &before);
-    assert_eq!(host.doc.editor().history().redo_label(), Some("Add junction"));
-    host.doc.redo().unwrap();
-    assert_eq!(host.doc.project().schematic.junctions.iter().last().unwrap().pos.x, 1_000_000);
+    assert_eq!(host.session.project.doc.project(), &before);
+    assert_eq!(host.session.project.doc.editor().history().redo_label(), Some("Add junction"));
+    host.session.project.doc.redo().unwrap();
+    assert_eq!(host.session.project.doc.project().schematic.junctions.iter().last().unwrap().pos.x, 1_000_000);
 }

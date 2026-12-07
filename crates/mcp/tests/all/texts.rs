@@ -23,17 +23,17 @@ fn execute(host: &mut HeadlessHost, command: Value) -> Result<Value, String> {
 #[test]
 fn texts_are_added_on_sheets_and_board_layers() {
     let mut host = HeadlessHost::new(Document::new(view::demo::demo_project()));
-    let sch = host.doc.project().schematic.texts.len();
+    let sch = host.session.project.doc.project().schematic.texts.len();
     execute(&mut host, json!({"command": "add_text", "pos": [10_000_000, 20_000_000], "text": "Power\nsupply"}))
         .unwrap();
-    let p = host.doc.project();
+    let p = host.session.project.doc.project();
     assert_eq!(p.schematic.texts.len(), sch + 1);
     let t = p.schematic.texts.iter().last().unwrap();
     assert_eq!((t.text.text.as_str(), t.text.size), ("Power\nsupply", 1_270_000));
 
     execute(&mut host, json!({"command": "add_text", "layer": 100, "pos": [0, 0], "text": "v1.0", "rotation": 90}))
         .unwrap();
-    let b = host.doc.project().board.texts.iter().last().unwrap();
+    let b = host.session.project.doc.project().board.texts.iter().last().unwrap();
     assert_eq!((b.text.size, b.text.bold, b.text.rotation.degrees()), (1_000_000, true, 90.0));
 
     let empty = execute(&mut host, json!({"command": "add_text", "pos": [0, 0], "text": " "}));
@@ -43,7 +43,7 @@ fn texts_are_added_on_sheets_and_board_layers() {
 #[test]
 fn symbol_fields_are_listed() {
     let mut host = HeadlessHost::new(Document::new(view::demo::demo_project()));
-    let symbols = host.doc.project().schematic.symbols.len();
+    let symbols = host.session.project.doc.project().schematic.symbols.len();
     let listed =
         ask(&mut host, Request::ListObjects { kind: Some(ObjectKind::SymbolField), offset: 0, limit: 1000 }).unwrap();
     let objects = listed["objects"].as_array().unwrap();
@@ -62,7 +62,7 @@ fn images_are_added_on_board_layers_and_sheets() {
     )
     .unwrap();
     execute(&mut host, json!({"command": "add_image", "pos": [0, 0], "svg": svg, "width": 20_000_000})).unwrap();
-    let p = host.doc.project();
+    let p = host.session.project.doc.project();
     assert_eq!(p.images.len(), 1, "the same SVG is shared");
     let b = p.board.images.iter().next().unwrap();
     assert_eq!((b.at.size.w, b.at.size.h), (10_000_000, 5_000_000));

@@ -25,7 +25,7 @@ fn headless_session_edits_checks_and_saves() {
     let server = std::thread::spawn(move || {
         let mut host = HeadlessHost::new(Document::new(view::demo::demo_project()));
         mcp::stdio::serve(&mut host, move || tokio::io::split(server_side)).unwrap();
-        host.doc.project().clone()
+        host.session.project.doc.project().clone()
     });
 
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();

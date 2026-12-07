@@ -40,14 +40,14 @@ fn main() {
     let h = args.get(2).and_then(|v| v.parse().ok()).unwrap_or(900);
     let project = example.unwrap_or(view::demo::Example::Led).project();
     let mut host = HeadlessHost::new(Document::new(project));
-    let report = host.doc.run_drc();
+    let report = host.session.project.doc.run_drc();
     for v in &report.violations {
         println!("{:?}: {}", v.kind, v.message);
     }
     if gerber {
         let tmp = std::env::temp_dir().join(format!("render_board_{}", std::process::id()));
-        host.doc.save_as(&tmp).expect("save");
-        host.doc.export_gerber().expect("export");
+        host.session.project.doc.save_as(&tmp).expect("save");
+        host.session.project.doc.export_gerber().expect("export");
         let mut gv = view::GerberView::load(&view::gerber::gerber_dir(&tmp)).expect("load");
         let layers: Vec<String> = args.iter().skip(3).cloned().collect();
         if !layers.is_empty() {
@@ -61,13 +61,13 @@ fn main() {
         println!("wrote {out}");
         return;
     }
-    let scene = &mut host.doc.board.scene;
+    let scene = &mut host.session.project.doc.board.scene;
     for i in 0..scene.layer_count() as u16 {
         if shown.contains(&scene.layer(i).name) {
             scene.layer_mut(i).visible = true;
         }
     }
-    let project = host.doc.project();
+    let project = host.session.project.doc.project();
     let view = match sheet {
         Some(s) => ViewId::Sheet(project.schematic.find_sheet(&s).expect("no such sheet")),
         None if schematic => ViewId::root(project),

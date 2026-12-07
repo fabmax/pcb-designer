@@ -38,7 +38,7 @@ async fn agent_session() {
         while let Ok(call) = calls.recv() {
             handle(call, &mut host);
         }
-        host.doc.project().clone()
+        host.session.project.doc.project().clone()
     });
 
     let transport = StreamableHttpClientTransport::from_uri(server.url());

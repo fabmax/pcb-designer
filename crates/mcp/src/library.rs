@@ -72,25 +72,57 @@ impl LibraryRequest {
     }
 }
 
-/// The host's loaded libraries: the built-in one, the project's library files (kept in
-/// line with the project by [`project_libs::sync`]) and unsaved ones.
-pub trait Libraries {
-    fn count(&self) -> usize;
-    fn get(&self, index: usize) -> &LibraryDoc;
-    fn get_mut(&mut self, index: usize) -> &mut LibraryDoc;
-    fn project(&self) -> &Document;
-    fn project_mut(&mut self) -> &mut Document;
-    /// Listed library files that could not be loaded.
-    fn missing(&self) -> Vec<MissingLibrary>;
-    /// Keep a library loaded. Returns its index.
-    fn push(&mut self, lib: LibraryDoc) -> usize;
-    /// Unload a library (the app closes its tabs).
-    fn remove(&mut self, index: usize);
-    /// Offscreen renderer (created on first use).
-    fn offscreen(&mut self) -> &mut Option<Offscreen>;
+/// What library requests work on: the session's project and loaded libraries, and the
+/// host's offscreen renderer (created on first use).
+pub struct Workspace<'a> {
+    pub session: &'a mut session::Session,
+    pub offscreen: &'a mut Option<Offscreen>,
 }
 
-pub fn respond(request: LibraryRequest, libs: &mut dyn Libraries) -> Result<Reply, String> {
+impl Workspace<'_> {
+    fn count(&self) -> usize {
+        self.session.libraries.len()
+    }
+
+    fn get(&self, index: usize) -> &LibraryDoc {
+        &self.session.libraries[index].doc
+    }
+
+    fn get_mut(&mut self, index: usize) -> &mut LibraryDoc {
+        &mut self.session.libraries[index].doc
+    }
+
+    fn project(&self) -> &Document {
+        self.session.doc()
+    }
+
+    fn project_mut(&mut self) -> &mut Document {
+        self.session.doc_mut()
+    }
+
+    /// Listed library files that could not be loaded.
+    fn missing(&self) -> Vec<MissingLibrary> {
+        self.session.libraries.missing.clone()
+    }
+
+    /// Keep a library loaded. Returns its index.
+    fn push(&mut self, lib: LibraryDoc) -> usize {
+        self.session.libraries.add(lib);
+        self.session.libraries.len() - 1
+    }
+
+    /// Unload a library (a shell with tabs of it closes them when it sees it gone).
+    fn remove(&mut self, index: usize) {
+        let key = self.session.libraries[index].key;
+        self.session.libraries.remove(key);
+    }
+
+    fn offscreen(&mut self) -> &mut Option<Offscreen> {
+        self.offscreen
+    }
+}
+
+pub fn respond(request: LibraryRequest, libs: &mut Workspace) -> Result<Reply, String> {
     let json = match request {
         LibraryRequest::List => {
             let listed = libs.project().project().libraries.clone();
@@ -237,7 +269,7 @@ fn with_extension(p: PathBuf) -> PathBuf {
 }
 
 /// Check `lib` and add it to the project's library files.
-fn add(libs: &mut dyn Libraries, lib: &LibraryDoc) -> Result<(), String> {
+fn add(libs: &mut Workspace, lib: &LibraryDoc) -> Result<(), String> {
     let loaded: Vec<&LibraryDoc> = (0..libs.count()).map(|i| libs.get(i)).collect();
     let path = project_libs::check_new(&libs.project().project().libraries, &loaded, lib)?;
     libs.project_mut().execute(Command::AddLibrary { path }).map(drop).map_err(|e| e.to_string())
@@ -257,7 +289,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 /// Index of the open library named `name` (or with that file path).
-fn find(libs: &dyn Libraries, name: &str) -> Result<usize, String> {
+fn find(libs: &Workspace, name: &str) -> Result<usize, String> {
     let n = libs.count();
     let names: Vec<String> = (0..n).map(|i| libs.get(i).name().to_string()).collect();
     if let Some(i) = names.iter().position(|l| l == name) {

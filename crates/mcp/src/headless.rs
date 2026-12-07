@@ -16,21 +16,17 @@ use render::gpu::Background;
 use render::offscreen::Offscreen;
 use render::{Camera, Scene};
 use serde_json::Value;
-use view::project_libs::{self, MissingLibrary};
 use view::{Document, LibraryDoc, ViewId, ViewKind};
 
 use crate::host::{
     Host, KicadImport, Reply, Responder, kicad_download_reply, kicad_import_reply, kicad_request, render_png,
 };
-use crate::library::{Libraries, LibraryRequest};
+use crate::library::LibraryRequest;
 use crate::simulation::{self, SimJob};
 
 pub struct HeadlessHost {
-    pub doc: Document,
-    /// Loaded libraries: the built-in library, the project's library files, unsaved ones.
-    pub libraries: Vec<LibraryDoc>,
-    /// The project's library files that could not be loaded.
-    pub missing: Vec<MissingLibrary>,
+    /// The project and its loaded libraries (the app has the same). The host derefs to it.
+    pub session: session::Session,
     /// Download folder of KiCad's libraries (`None`: downloads are refused).
     pub kicad_root: Option<PathBuf>,
     /// More KiCad library folders, always searched.
@@ -56,10 +52,8 @@ pub struct HeadlessHost {
 
 impl HeadlessHost {
     pub fn new(doc: Document) -> Self {
-        let mut host = HeadlessHost {
-            doc,
-            libraries: vec![LibraryDoc::builtin()],
-            missing: Vec::new(),
+        HeadlessHost {
+            session: session::Session::new(doc),
             kicad_root: None,
             kicad_paths: Vec::new(),
             installed_kicad: true,
@@ -72,9 +66,7 @@ impl HeadlessHost {
             catalog: None,
             selection: Default::default(),
             offscreen: None,
-        };
-        host.sync_libraries();
-        host
+        }
     }
 
     /// The simulator of `analysis`: the one set, else ngspice's (found once).
@@ -82,7 +74,7 @@ impl HeadlessHost {
         if let Some(b) = &self.sim_backend {
             return Ok(b.clone());
         }
-        let a = self.doc.project().schematic.simulation.analyses.iter().find(|a| a.id == analysis);
+        let a = self.session.project.doc.project().schematic.simulation.analyses.iter().find(|a| a.id == analysis);
         let a = a.ok_or("no such analysis")?;
         self.sim.backend(a, &self.engine)
     }
@@ -99,16 +91,15 @@ impl HeadlessHost {
 
     /// The open library named `name`, or a new one.
     fn library_named(&mut self, name: &str) -> &mut LibraryDoc {
-        let i = match self.libraries.iter().position(|l| l.name() == name) {
-            Some(i) => i,
+        let key = match self.session.libraries.by_name(name) {
+            Some(l) => l.key,
             None => {
                 let mut lib = LibraryDoc::new(Library::new(name));
                 lib.doc.mark_saved();
-                self.libraries.push(lib);
-                self.libraries.len() - 1
+                self.session.libraries.add(lib)
             }
         };
-        &mut self.libraries[i]
+        &mut self.session.libraries.by_key_mut(key).expect("just found or added").doc
     }
 
     fn import(&mut self, job: &KicadImport) -> Result<Value, String> {
@@ -147,7 +138,7 @@ impl HeadlessHost {
         let ids: Vec<model::Id> = parts.iter().map(|p| p.id).collect();
         if !ids.is_empty() {
             let command = Command::import_parts(target.library(), &ids).map_err(|e| e.to_string())?;
-            self.doc.execute(command).map_err(|e| e.to_string())?;
+            self.session.doc_mut().execute(command).map_err(|e| e.to_string())?;
         }
         Ok((name, added, replaced))
     }
@@ -194,15 +185,15 @@ pub fn editor_background(editor: view::style::Editor) -> Background {
 
 impl Host for HeadlessHost {
     fn document(&self) -> &Document {
-        &self.doc
+        &self.session.project.doc
     }
 
     fn document_mut(&mut self) -> &mut Document {
-        &mut self.doc
+        &mut self.session.project.doc
     }
 
     fn libraries(&self) -> Vec<&Library> {
-        self.libraries.iter().map(LibraryDoc::library).collect()
+        self.session.libraries.contents()
     }
 
     fn selection(&self, view: ViewId) -> Vec<ObjectId> {
@@ -210,14 +201,14 @@ impl Host for HeadlessHost {
     }
 
     fn set_selection(&mut self, view: ViewId, ids: Vec<ObjectId>) {
-        let (project, v) = self.doc.project_and_view(view);
+        let (project, v) = self.session.project.doc.project_and_view(view);
         v.set_highlight(project, &ids, None);
         self.selection.insert(view, ids);
     }
 
     fn render_view(&mut self, view: ViewId, _fit: bool, width: u32, height: u32) -> Result<Vec<u8>, String> {
         let bg = background(view.kind());
-        render_png(&mut self.offscreen, &self.doc.view(view).scene, None, &bg, width, height)
+        render_png(&mut self.offscreen, &self.session.project.doc.view(view).scene, None, &bg, width, height)
     }
 
     fn render_scene(
@@ -237,15 +228,16 @@ impl Host for HeadlessHost {
 
     /// Runs to the end: nothing else happens meanwhile in a headless host.
     fn simulate(&mut self, job: SimJob, reply: Responder) {
-        let started =
-            self.backend(job.analysis).and_then(|b| simulation::start(&mut self.sim.session, &self.doc, &job, b));
+        let started = self
+            .backend(job.analysis)
+            .and_then(|b| simulation::start(&mut self.sim.session, &self.session.project.doc, &job, b));
         if let Err(e) = started {
             let _ = reply.send(Err(e));
             return;
         }
         loop {
-            self.sim.poll(&self.doc);
-            if let Some(r) = simulation::check(&job, &mut self.sim.session, &self.doc) {
+            self.sim.poll(&self.session.project.doc);
+            if let Some(r) = simulation::check(&job, &mut self.sim.session, &self.session.project.doc) {
                 let _ = reply.send(r.map(Reply::Json));
                 return;
             }
@@ -263,11 +255,12 @@ impl Host for HeadlessHost {
     }
 
     fn sync_libraries(&mut self) {
-        project_libs::sync(&self.doc.project().libraries, &mut self.libraries, &mut self.missing, |d| d);
+        self.session.sync_libraries();
     }
 
     fn library_request(&mut self, request: LibraryRequest, reply: Responder) {
-        let _ = reply.send(crate::library::respond(request, self));
+        let mut workspace = crate::library::Workspace { session: &mut self.session, offscreen: &mut self.offscreen };
+        let _ = reply.send(crate::library::respond(request, &mut workspace));
     }
 
     fn kicad_import(&mut self, request: KicadImport, reply: Responder) {
@@ -301,44 +294,5 @@ impl Host for HeadlessHost {
             self.catalog = None;
         }
         let _ = reply.send(result);
-    }
-}
-
-impl Libraries for HeadlessHost {
-    fn count(&self) -> usize {
-        self.libraries.len()
-    }
-
-    fn get(&self, index: usize) -> &LibraryDoc {
-        &self.libraries[index]
-    }
-
-    fn get_mut(&mut self, index: usize) -> &mut LibraryDoc {
-        &mut self.libraries[index]
-    }
-
-    fn project(&self) -> &Document {
-        &self.doc
-    }
-
-    fn project_mut(&mut self) -> &mut Document {
-        &mut self.doc
-    }
-
-    fn missing(&self) -> Vec<MissingLibrary> {
-        self.missing.clone()
-    }
-
-    fn push(&mut self, lib: LibraryDoc) -> usize {
-        self.libraries.push(lib);
-        self.libraries.len() - 1
-    }
-
-    fn remove(&mut self, index: usize) {
-        self.libraries.remove(index);
-    }
-
-    fn offscreen(&mut self) -> &mut Option<Offscreen> {
-        &mut self.offscreen
     }
 }

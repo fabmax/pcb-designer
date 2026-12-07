@@ -35,7 +35,7 @@ fn cached_parts_import_into_the_project() {
     assert_eq!(imported["parts"][0]["name"], "DUAL-1", "{imported}");
     assert_eq!(imported["parts"][0]["variants"][0]["footprint"], "TEST-FP", "{imported}");
     assert_eq!(imported["in_project"], true);
-    let part = host.doc.project().library.parts.iter().next().expect("the part is ready to place");
+    let part = host.session.project.doc.project().library.parts.iter().next().expect("the part is ready to place");
     assert_eq!(part.properties["LCSC"], "C1");
     assert_eq!(part.attribution.as_ref().unwrap().notice, samples::NOTICE);
 

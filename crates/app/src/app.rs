@@ -23,7 +23,7 @@ use view::sch_tools::{SchPlacer, SchSettings, SchTool};
 use crate::name_prompt::NamePrompt;
 use crate::sheet_picker::SheetPicker;
 use view::drawing::Draw;
-use view::project_libs::{self, MissingLibrary};
+use view::project_libs;
 use view::tools::Tool;
 use view::{Document, Interaction, KeyAction, LibraryDoc, ViewId, ViewKind};
 
@@ -35,8 +35,7 @@ use crate::icons::{self, Icon};
 use crate::item_tabs;
 use crate::keymap::{Action, Context, Keymap, Shortcut};
 use crate::kicad_import::{ImportAction, KicadImport, Origin};
-use crate::libraries::Libraries;
-use crate::library::{ItemEditor, ItemTab, LibraryEditor, Open, PROJECT_LIB};
+use crate::library::{self, ItemEditor, ItemTab, LibTabs, LibraryEditor, LibraryRef, Open, PROJECT_LIB};
 use crate::menu::{self, Cmd, Menu, MenuState};
 use crate::messages;
 use crate::nets_ui::{NetsAct, NetsPanel};
@@ -466,7 +465,11 @@ pub struct PcbApp {
     tree: Tree<Tab>,
     /// The project: its document, edited as the Project Library in its tab (key
     /// [`PROJECT_LIB`]) and as schematic and board in the panes.
-    project: LibraryEditor,
+    /// The project and its loaded libraries, without GUI state (`session::Session`).
+    session: session::Session,
+    /// The item tabs of the Project Library and of each loaded library (by its key).
+    project_tabs: LibTabs,
+    lib_tabs: Vec<LibTabs>,
     panes: Panes,
     /// The project pane worked on: it takes keyboard shortcuts while `focus` is
     /// [`Focus::Project`], and stays the target of project actions while it isn't.
@@ -485,7 +488,6 @@ pub struct PcbApp {
     part_drag: Option<PartDrag>,
     hovered: Option<ViewId>,
     properties: Properties,
-    libraries: Libraries,
     /// The tab group a closed view was in, to reopen it there.
     view_groups: Vec<(ViewId, TileId)>,
     status: Option<(String, Instant)>,
@@ -670,7 +672,9 @@ impl PcbApp {
         let tree = if opts.side_by_side { side_by_side_tree(root) } else { default_tree(root) };
         let mut app = Self {
             tree,
-            project: LibraryEditor::new(PROJECT_LIB, LibraryDoc { doc, path: None }),
+            session: session::Session::with_builtin(doc, LibraryDoc::new(builtin::builtin_library())),
+            project_tabs: LibTabs::new(PROJECT_LIB),
+            lib_tabs: Vec::new(),
             panes: Panes::new(),
             active: root,
             last_sheet: root.sheet(),
@@ -689,7 +693,6 @@ impl PcbApp {
             part_drag: None,
             hovered: None,
             properties: Properties::default(),
-            libraries: Libraries::default(),
             outputs: Outputs::default(),
             outputs_scanned: None,
             window_focused: true,
@@ -752,8 +755,8 @@ impl PcbApp {
             Some(Err(e)) => eprintln!("script: {e}"),
             None => {}
         }
-        // The built-in library is always available (built in, saved only with "Save as").
-        app.load_library(LibraryDoc::new(builtin::builtin_library()));
+        // The built-in library is always available (the session loaded it; saved only
+        // with "Save as").
         app.sync_libraries();
         for path in &opts.library {
             app.add_library_file(&project_libs::absolute(path), false);
@@ -831,9 +834,9 @@ impl PcbApp {
         }
         // Development aid for screenshots: "all" or a reference designator.
         match opts.select.as_deref() {
-            Some("all") => app.panes.get(root).it.key(&mut app.project.lib.doc.target(root), KeyAction::SelectAll),
+            Some("all") => app.panes.get(root).it.key(&mut app.session.project.doc.target(root), KeyAction::SelectAll),
             Some(refdes) => {
-                let p = app.project.lib.doc.project();
+                let p = app.session.project.doc.project();
                 let symbols: Vec<&SymbolInstance> = p
                     .schematic
                     .component_by_refdes(refdes)
@@ -843,7 +846,7 @@ impl PcbApp {
                 let ids = symbols.iter().filter(|s| ViewId::Sheet(s.sheet) == view).map(|s| ObjectId::Symbol(s.id));
                 let ids = ids.collect();
                 app.show_view(view);
-                app.panes.get(view).it.set_selection(&mut app.project.lib.doc.target(view), ids);
+                app.panes.get(view).it.set_selection(&mut app.session.project.doc.target(view), ids);
             }
             None => {}
         }
@@ -878,7 +881,7 @@ impl PcbApp {
     fn name_prompt_ui(&mut self, ctx: &egui::Context) {
         if self.name_prompt.is_none() && self.sheet_picker.is_none() {
             let grid = self.panes.get(self.sheet_view()).it.grid;
-            self.name_prompt = self.sch.take_prompt(&mut self.project.lib.doc, grid).map(NamePrompt::new);
+            self.name_prompt = self.sch.take_prompt(&mut self.session.project.doc, grid).map(NamePrompt::new);
         }
         let Some(dialog) = &mut self.name_prompt else { return };
         let Some(answer) = dialog.ui(ctx) else { return };
@@ -929,12 +932,12 @@ impl PcbApp {
             Ok(n) => n,
             Err(e) => return self.set_status(e),
         };
-        let doc = &mut self.project.lib.doc;
+        let doc = &mut self.session.project.doc;
         let pane = self.panes.get(from);
         pane.it.set_selection(&mut doc.target(from), Vec::new());
         let to = ViewId::Sheet(target);
         self.show_view(to);
-        let doc = &mut self.project.lib.doc;
+        let doc = &mut self.session.project.doc;
         let carried: Vec<ObjectId> = ids.into_iter().filter(|id| !matches!(id, ObjectId::SymbolField(_))).collect();
         let anchor = carried.iter().find_map(|&id| view::interaction::reference_point(doc.project(), id));
         let anchor = anchor.unwrap_or_default();
@@ -946,7 +949,7 @@ impl PcbApp {
     /// Run [`Command::MoveToSheet`] as part of undo `group`. Returns how many nets lost
     /// their name by it (the move doesn't fix connections, it tells about them).
     fn move_to_sheet_cmd(&mut self, ids: Vec<ObjectId>, sheet: Id, group: u64) -> Result<usize, String> {
-        let doc = &mut self.project.lib.doc;
+        let doc = &mut self.session.project.doc;
         let nets = |doc: &mut Document| -> std::collections::HashSet<String> {
             doc.current_connectivity().nets.iter().map(|n| n.name.clone()).filter(|n| !n.is_empty()).collect()
         };
@@ -966,52 +969,91 @@ impl PcbApp {
     /// A library editor by key, including the Project Library's.
     /// The project document (also edited as the Project Library in its tab).
     fn doc(&self) -> &Document {
-        &self.project.lib.doc
+        &self.session.project.doc
     }
 
     fn doc_mut(&mut self) -> &mut Document {
-        &mut self.project.lib.doc
+        &mut self.session.project.doc
     }
 
     /// The document with a text being edited in place: the project's or a library's.
     fn editing_doc(&mut self) -> Option<&mut Document> {
-        if self.project.lib.doc.text_edit().is_some() {
-            return Some(&mut self.project.lib.doc);
+        if self.session.project.doc.text_edit().is_some() {
+            return Some(&mut self.session.project.doc);
         }
-        self.libraries.iter_mut().map(|l| &mut l.lib.doc).find(|d| d.text_edit().is_some())
+        self.libs_mut().into_iter().map(|l| &mut l.lib.doc).find(|d| d.text_edit().is_some())
     }
 
-    fn lib_ref(&self, key: u64) -> Option<&LibraryEditor> {
-        if key == PROJECT_LIB {
-            return Some(&self.project);
-        }
-        self.libraries.by_key(key)
+    /// The project's own library with its tabs.
+    fn project_ref(&self) -> LibraryRef<'_> {
+        LibraryRef { lib: &self.session.project, ui: &self.project_tabs }
     }
 
-    fn lib(&mut self, key: u64) -> Option<&mut LibraryEditor> {
+    fn project_editor(&mut self) -> LibraryEditor<'_> {
+        LibraryEditor { lib: &mut self.session.project, ui: &mut self.project_tabs }
+    }
+
+    /// The loaded libraries (not the project's own) with their tabs.
+    fn libs(&self) -> impl Iterator<Item = LibraryRef<'_>> {
+        library::refs(&self.session.libraries, &self.lib_tabs)
+    }
+
+    fn libs_mut(&mut self) -> Vec<LibraryEditor<'_>> {
+        library::editors(&mut self.session.libraries, &mut self.lib_tabs)
+    }
+
+    /// A loaded library by key (not the project's own).
+    fn loaded_ref(&self, key: u64) -> Option<LibraryRef<'_>> {
+        self.libs().find(|l| l.key == key)
+    }
+
+    fn loaded(&mut self, key: u64) -> Option<LibraryEditor<'_>> {
+        self.libs_mut().into_iter().find(|l| l.key == key)
+    }
+
+    fn lib_ref(&self, key: u64) -> Option<LibraryRef<'_>> {
         if key == PROJECT_LIB {
-            return Some(&mut self.project);
+            return Some(self.project_ref());
         }
-        self.libraries.by_key_mut(key)
+        self.loaded_ref(key)
+    }
+
+    fn lib(&mut self, key: u64) -> Option<LibraryEditor<'_>> {
+        if key == PROJECT_LIB {
+            return Some(self.project_editor());
+        }
+        self.loaded(key)
     }
 
     /// The Project Library and the loaded libraries.
-    fn all_libs(&self) -> impl Iterator<Item = &LibraryEditor> {
-        std::iter::once(&self.project).chain(self.libraries.iter())
+    fn all_libs(&self) -> impl Iterator<Item = LibraryRef<'_>> {
+        std::iter::once(self.project_ref()).chain(self.libs())
     }
 
-    fn all_libs_mut(&mut self) -> impl Iterator<Item = &mut LibraryEditor> {
-        std::iter::once(&mut self.project).chain(self.libraries.iter_mut())
+    fn all_libs_mut(&mut self) -> std::vec::IntoIter<LibraryEditor<'_>> {
+        let project = LibraryEditor { lib: &mut self.session.project, ui: &mut self.project_tabs };
+        let mut all = vec![project];
+        all.extend(library::editors(&mut self.session.libraries, &mut self.lib_tabs));
+        all.into_iter()
+    }
+
+    /// Every item tab: the Project Library's, then the loaded libraries'.
+    fn all_tabs(&self) -> impl Iterator<Item = &ItemTab> {
+        self.project_tabs.tabs.iter().chain(self.lib_tabs.iter().flat_map(|l| &l.tabs))
+    }
+
+    fn all_tabs_mut(&mut self) -> impl Iterator<Item = &mut ItemTab> {
+        self.project_tabs.tabs.iter_mut().chain(self.lib_tabs.iter_mut().flat_map(|l| &mut l.tabs))
     }
 
     /// The library an item tab belongs to.
-    fn lib_of_tab(&self, tab: u64) -> Option<&LibraryEditor> {
-        self.all_libs().find(|l| l.tab(tab).is_some())
+    fn lib_of_tab(&self, tab: u64) -> Option<LibraryRef<'_>> {
+        self.all_libs().find(|l| l.ui.tab(tab).is_some())
     }
 
     /// An item tab with its library, for editing.
     fn editor(&mut self, tab: u64) -> Option<ItemEditor<'_>> {
-        self.all_libs_mut().find(|l| l.tab(tab).is_some())?.editor(tab)
+        self.all_libs_mut().find(|l| l.ui.tab(tab).is_some())?.into_editor(tab)
     }
 
     /// The library of the focused item tab.
@@ -1025,7 +1067,7 @@ impl PcbApp {
     }
 
     /// The library of the focused item tab (the Project Library's too).
-    fn focused_lib_ref(&self) -> Option<&LibraryEditor> {
+    fn focused_lib_ref(&self) -> Option<LibraryRef<'_>> {
         self.lib_of_tab(self.focus.item()?)
     }
 
@@ -1039,7 +1081,7 @@ impl PcbApp {
     // Workspace (tabs, cameras, hidden layers; saved in the project folder)
 
     /// How the workspace names a library (`None`: unsaved, not kept).
-    fn lib_ref_of(&self, l: &LibraryEditor) -> Option<LibRef> {
+    fn lib_ref_of(&self, l: LibraryRef) -> Option<LibRef> {
         Some(match &l.lib.path {
             _ if l.is_project() => LibRef::Project,
             Some(p) => LibRef::File(project_libs::absolute(p)),
@@ -1052,10 +1094,8 @@ impl PcbApp {
     fn lib_key_of(&self, r: &LibRef) -> Option<u64> {
         Some(match r {
             LibRef::Project => PROJECT_LIB,
-            LibRef::Builtin => self.libraries.iter().find(|l| l.lib.is_builtin())?.key,
-            LibRef::File(path) => {
-                self.libraries.iter().find(|l| l.lib.path.as_deref().is_some_and(|p| same_file(p, path)))?.key
-            }
+            LibRef::Builtin => self.libs().find(|l| l.lib.is_builtin())?.key,
+            LibRef::File(path) => self.libs().find(|l| l.lib.path.as_deref().is_some_and(|p| same_file(p, path)))?.key,
         })
     }
 
@@ -1089,7 +1129,7 @@ impl PcbApp {
             .all_libs()
             .filter_map(|l| Some((l, self.lib_ref_of(l)?)))
             .flat_map(|(l, lib)| {
-                l.tabs.iter().map(move |t| {
+                l.tabs().iter().map(move |t| {
                     let camera = &t.canvas.camera;
                     let state = ItemState {
                         lib: lib.clone(),
@@ -1218,7 +1258,7 @@ impl PcbApp {
             TabRef::Library { lib, item, preview } => {
                 let key = self.lib_key_of(lib)?;
                 let open = open_of_ref(*item);
-                let l = self.lib(key)?;
+                let mut l = self.lib(key)?;
                 if !l.exists(open) {
                     return None;
                 }
@@ -1262,7 +1302,8 @@ impl PcbApp {
         for s in &ws.items {
             let Some(key) = self.lib_key_of(&s.lib) else { continue };
             let used = self.tick();
-            let Some(t) = self.lib(key).and_then(|l| l.tabs.iter_mut().find(|t| t.open == open_of_ref(s.item))) else {
+            let Some(t) = self.lib(key).and_then(|l| l.ui.tabs.iter_mut().find(|t| t.open == open_of_ref(s.item)))
+            else {
                 continue;
             };
             t.used = used;
@@ -1321,7 +1362,8 @@ impl PcbApp {
             slot.clear();
         }
         let old_root = self.doc().root();
-        self.project = LibraryEditor::new(PROJECT_LIB, LibraryDoc { doc, path: None });
+        self.project_tabs = LibTabs::new(PROJECT_LIB);
+        self.session.replace_project(doc);
         self.sync_libraries();
         // The new root sheet takes the old one's tab; tabs of other sheets close.
         let root = self.doc().root();
@@ -1332,7 +1374,7 @@ impl PcbApp {
             self.active = root;
         }
         self.last_sheet = root.sheet();
-        self.panes.retain_sheets(self.project.lib.doc.project());
+        self.panes.retain_sheets(self.session.project.doc.project());
         for pane in self.panes.iter_mut() {
             let (snap, fine) = (pane.it.snap, pane.it.fine);
             pane.it = Interaction::new(pane.it.grid);
@@ -1359,7 +1401,7 @@ impl PcbApp {
     /// Close the tabs of simulations that no longer exist (deleted, undone, another
     /// project), and forget them as current or preview.
     fn close_deleted_analyses(&mut self) {
-        let setup = &self.project.lib.doc.project().schematic.simulation;
+        let setup = &self.session.project.doc.project().schematic.simulation;
         let exists = |id: Id| setup.analyses.iter().any(|a| a.id == id);
         let gone: Vec<TileId> = (self.tree.tiles.iter())
             .filter_map(|(&tile, t)| match t {
@@ -1390,7 +1432,7 @@ impl PcbApp {
 
     /// Close the tabs of sheets that no longer exist (deleted, undone, another project).
     fn close_missing_sheets(&mut self) {
-        let project = self.project.lib.doc.project();
+        let project = self.session.project.doc.project();
         let gone: Vec<TileId> = self
             .tree
             .tiles
@@ -1591,14 +1633,14 @@ impl PcbApp {
 
     /// A library's context menu → Export as KiCad library.
     fn export_kicad_library(&mut self, key: u64) {
-        let Some(l) = self.libraries.by_key(key) else { return };
+        let Some(l) = self.loaded_ref(key) else { return };
         let name = format!("{}-kicad", kicad::export::item_name(l.lib.name()));
         let dialog = self.library_dialog("Export KiCad library folder").set_file_name(name);
         self.show_file_dialog(dialog, Kind::Save, Chosen::ExportKicadLibrary(key));
     }
 
     fn export_kicad_library_to(&mut self, key: u64, dir: &std::path::Path) {
-        let Some(l) = self.libraries.by_key(key) else { return };
+        let Some(l) = self.loaded_ref(key) else { return };
         let name = l.lib.name().to_string();
         let result = kicad::export::export_library(l.lib.library(), dir, &name);
         self.export_report(dir, &format!("{}.kicad_sym", kicad::export::item_name(&name)), result);
@@ -1719,7 +1761,7 @@ impl PcbApp {
     /// Write the recovery copy when it's due (and wake up for it).
     fn keep_recovery_copy(&mut self, ctx: &egui::Context) {
         let Some(slot) = &mut self.recovery else { return };
-        let doc = &self.project.lib.doc;
+        let doc = &self.session.project.doc;
         let copy = || (doc.project().clone(), doc.path.clone());
         if let Some(wait) = slot.tick(Instant::now(), doc.is_modified(), doc.revision, copy) {
             ctx.request_repaint_after(wait);
@@ -1833,7 +1875,7 @@ impl PcbApp {
             return;
         }
         self.doc_mut().restyle_editor(editor);
-        for l in self.libraries.iter_mut() {
+        for l in self.libs_mut().into_iter() {
             l.lib.doc.restyle_editor(editor);
         }
         // Item tabs and previews redraw by themselves when their theme changes.
@@ -2062,7 +2104,7 @@ impl PcbApp {
     /// The preview tab's tile, handed over to `tab` (the tab it held goes: a library
     /// item's or a simulation's), if there is a preview tab.
     fn take_preview_tile(&mut self, tab: Tab) -> Option<TileId> {
-        let item = self.all_libs().flat_map(|l| &l.tabs).find(|t| t.preview && Tab::Item(t.id) != tab).map(|t| t.id);
+        let item = self.all_tabs().find(|t| t.preview && Tab::Item(t.id) != tab).map(|t| t.id);
         let old = match (item, self.sim.preview) {
             (Some(item), _) => Tab::Item(item),
             (None, Some(a)) => Tab::Simulation(a),
@@ -2113,7 +2155,15 @@ impl PcbApp {
 
     /// Keep a library loaded, without a tab. Returns its key.
     fn load_library(&mut self, lib: LibraryDoc) -> u64 {
-        self.libraries.add(lib)
+        let key = self.session.libraries.add(lib);
+        self.reconcile_tabs();
+        key
+    }
+
+    /// Bring the tab lists in line with the session's loaded libraries: a library loaded
+    /// since gets its (empty) list, an unloaded one loses it.
+    fn reconcile_tabs(&mut self) {
+        library::editors(&mut self.session.libraries, &mut self.lib_tabs);
     }
 
     /// Load a library; `show`: show it in the Project panel.
@@ -2144,8 +2194,8 @@ impl PcbApp {
     /// keyboard. Returns the tab.
     fn open_item(&mut self, key: u64, open: Open, preview: bool, focus: bool) -> Option<u64> {
         self.commit_text_edit();
-        let last_used = self.all_libs().flat_map(|l| &l.tabs).max_by_key(|t| t.used).map(|t| t.id);
-        let l = self.lib(key)?;
+        let last_used = self.all_tabs().max_by_key(|t| t.used).map(|t| t.id);
+        let mut l = self.lib(key)?;
         if !l.exists(open) {
             return None;
         }
@@ -2169,7 +2219,7 @@ impl PcbApp {
         // A tab it covers hands it the focus (browsing in the Project panel goes on).
         let covered = self.focus.item().is_some_and(|f| !self.is_tab_visible(Tab::Item(f)));
         let used = self.tick();
-        if let Some(t) = self.lib(key).and_then(|l| l.tab_mut(id)) {
+        if let Some(t) = self.lib(key).and_then(|l| l.into_tab_mut(id)) {
             t.used = used;
         }
         if focus || covered {
@@ -2215,7 +2265,7 @@ impl PcbApp {
     /// becomes a normal one.
     fn keep_if_edited(&mut self, id: u64, before: Option<u64>) {
         if self.tab_revision(id) != before
-            && let Some(t) = self.all_libs_mut().find_map(|l| l.tab_mut(id))
+            && let Some(t) = self.all_libs_mut().find_map(|l| l.into_tab_mut(id))
         {
             t.preview = false;
         }
@@ -2239,7 +2289,7 @@ impl PcbApp {
             self.tree.active_tiles().into_iter().filter_map(|t| self.tree.tiles.get_pane(&t).copied()).collect();
         let tabs: Vec<item_tabs::TabInfo> = self
             .all_libs()
-            .flat_map(|l| &l.tabs)
+            .flat_map(|l| l.tabs())
             .map(|t| item_tabs::TabInfo {
                 id: t.id,
                 used: t.used,
@@ -2271,7 +2321,7 @@ impl PcbApp {
     /// Drop an item tab's state (its tile is gone or replaced).
     fn remove_item_tab(&mut self, id: u64) {
         for l in self.all_libs_mut() {
-            l.remove_tab(id);
+            l.ui.remove_tab(id);
         }
         if self.focus.item() == Some(id) {
             self.focus = Focus::Project;
@@ -2292,9 +2342,9 @@ impl PcbApp {
         self.drop_orphan_tabs();
         let Some(id) = self.focus.item() else { return };
         let clock = self.tab_clock;
-        if self.all_libs().flat_map(|l| &l.tabs).any(|t| t.id == id && t.used != clock) {
+        if self.all_tabs().any(|t| t.id == id && t.used != clock) {
             let used = self.tick();
-            if let Some(t) = self.all_libs_mut().find_map(|l| l.tab_mut(id)) {
+            if let Some(t) = self.all_libs_mut().find_map(|l| l.into_tab_mut(id)) {
                 t.used = used;
             }
         }
@@ -2304,14 +2354,14 @@ impl PcbApp {
     /// left them out) and tiles without a state are dropped.
     fn drop_orphan_tabs(&mut self) {
         let gone: Vec<u64> =
-            self.all_libs().flat_map(|l| l.tabs.iter().filter(move |t| !l.exists(t.open)).map(|t| t.id)).collect();
+            self.all_libs().flat_map(|l| l.tabs().iter().filter(move |t| !l.exists(t.open)).map(|t| t.id)).collect();
         for id in gone {
             self.close_item_tab(id);
         }
         let tree = &self.tree;
         let orphans: Vec<u64> = self
             .all_libs()
-            .flat_map(|l| &l.tabs)
+            .flat_map(|l| l.tabs())
             .map(|t| t.id)
             .filter(|&id| tree.tiles.find_pane(&Tab::Item(id)).is_none())
             .collect();
@@ -2333,19 +2383,23 @@ impl PcbApp {
     /// Unload a library and close its tabs (unsaved changes are lost).
     fn unload_library(&mut self, key: u64) {
         self.close_lib_tabs(key);
-        self.libraries.remove(key);
+        self.session.libraries.remove(key);
+        self.reconcile_tabs();
     }
 
     /// Bring the loaded libraries in line with the project's library files (opening a
     /// project, adding or removing a library, undo and redo of those).
     fn sync_libraries(&mut self) {
-        for l in self.libraries.sync(&self.project.lib.doc.project().libraries) {
-            for t in &l.tabs {
-                if let Some(tile) = self.tree.tiles.find_pane(&Tab::Item(t.id)) {
+        for l in self.session.sync_libraries() {
+            // The tabs of an unloaded library close.
+            let tabs = self.lib_tabs.iter().filter(|t| t.key == l.key).flat_map(|t| &t.tabs);
+            for id in tabs.map(|t| t.id).collect::<Vec<_>>() {
+                if let Some(tile) = self.tree.tiles.find_pane(&Tab::Item(id)) {
                     self.tree.remove_recursively(tile);
                 }
             }
         }
+        self.reconcile_tabs();
         self.drop_orphan_tabs();
     }
 
@@ -2356,8 +2410,8 @@ impl PcbApp {
 
     /// Add a library (saved to a file) to the project; `show`: show it in the Project panel.
     fn add_to_project(&mut self, lib: LibraryDoc, show: bool) -> Option<u64> {
-        let loaded: Vec<&LibraryDoc> = self.libraries.iter().map(|l| &l.lib).collect();
-        match project_libs::add_to_project(&mut self.project.lib.doc, &loaded, &lib) {
+        let loaded: Vec<&LibraryDoc> = self.session.libraries.iter().map(|l| &l.doc).collect();
+        match project_libs::add_to_project(&mut self.session.project.doc, &loaded, &lib) {
             Ok(()) => {
                 let name = lib.name().to_string();
                 let key = self.add_library(lib, show);
@@ -2373,9 +2427,9 @@ impl PcbApp {
 
     /// Add a library file to the project (or show it, if it is already there).
     fn add_library_file(&mut self, path: &std::path::Path, show: bool) {
-        if let Some(l) = self.libraries.iter().find(|l| l.lib.path.as_deref().is_some_and(|p| same_file(p, path))) {
-            let key = l.key;
-            if !self.is_listed(&self.libraries.by_key(key).unwrap().lib) {
+        let loaded = self.libs().find(|l| l.lib.path.as_deref().is_some_and(|p| same_file(p, path))).map(|l| l.key);
+        if let Some(key) = loaded {
+            if !self.loaded_ref(key).is_some_and(|l| self.is_listed(l.lib)) {
                 // Dropped from the project while it had unsaved changes: add it again.
                 let command = Command::AddLibrary { path: project_libs::absolute(path) };
                 if let Err(e) = self.doc_mut().execute(command) {
@@ -2480,7 +2534,7 @@ impl PcbApp {
         if key == PROJECT_LIB {
             return self.save(choose, then);
         }
-        let Some(l) = self.libraries.by_key(key) else { return SaveOutcome::Failed };
+        let Some(l) = self.loaded_ref(key) else { return SaveOutcome::Failed };
         if l.is_builtin() {
             let dialog = self.library_dialog("Save a copy of the built-in library").set_file_name("Parts.pcblib");
             return if self.show_file_dialog(dialog, Kind::Save, Chosen::SaveBuiltinCopy(key, then)) {
@@ -2526,7 +2580,7 @@ impl PcbApp {
         {
             self.set_status(e.to_string());
         }
-        self.libraries.resync();
+        self.session.libraries.resync();
         true
     }
 
@@ -2572,11 +2626,12 @@ impl PcbApp {
         }
         self.confirm_discard_library(key, move |a| {
             a.close_lib_tabs(key);
-            let Some(l) = a.libraries.by_key(key) else { return };
-            let (builtin, listed, discarded) = (l.is_builtin(), a.is_listed(&l.lib), l.lib.is_modified());
+            let Some(l) = a.loaded_ref(key) else { return };
+            let (builtin, listed, discarded) = (l.is_builtin(), a.is_listed(l.lib), l.lib.is_modified());
             if !builtin && (discarded || !listed) {
-                a.libraries.remove(key);
-                a.libraries.resync();
+                a.session.libraries.remove(key);
+                a.session.libraries.resync();
+                a.reconcile_tabs();
             }
         });
     }
@@ -2584,7 +2639,7 @@ impl PcbApp {
     /// Remove a library from the project (asking about unsaved changes first).
     fn remove_library(&mut self, key: u64) {
         self.confirm_discard_library(key, move |a| {
-            let Some(l) = a.libraries.by_key(key) else { return };
+            let Some(l) = a.loaded_ref(key) else { return };
             let path = l.lib.path.as_deref().map(project_libs::absolute);
             let name = l.lib.name().to_string();
             if let Some(path) = path.filter(|p| a.doc().project().libraries.contains(p))
@@ -2618,7 +2673,7 @@ impl PcbApp {
             Err(e) => return self.set_status(format!("Could not open library: {e}")),
         };
         let others: Vec<PathBuf> = self.doc().project().libraries.iter().filter(|p| **p != from).cloned().collect();
-        let loaded: Vec<&LibraryDoc> = self.libraries.iter().map(|l| &l.lib).collect();
+        let loaded: Vec<&LibraryDoc> = self.session.libraries.iter().map(|l| &l.doc).collect();
         if let Err(e) = project_libs::check_new(&others, &loaded, &lib) {
             return self.set_status(e);
         }
@@ -2648,7 +2703,8 @@ impl PcbApp {
                 footprint.map(|f| Open::Item(Item::Footprint(f.id)))
             }
         };
-        let Some((key, open)) = self.libraries.iter().rev().find_map(|l| find(l.lib.library()).map(|o| (l.key, o)))
+        let Some((key, open)) =
+            self.session.libraries.iter().rev().find_map(|l| find(l.doc.library()).map(|o| (l.key, o)))
         else {
             return;
         };
@@ -2670,10 +2726,10 @@ impl PcbApp {
                 imported.errors.join("; ")
             });
         }
-        let key = match target.filter(|k| self.libraries.iter().any(|l| l.key == *k)) {
+        let key = match target.filter(|k| self.libs().any(|l| l.key == *k)) {
             Some(k) => k,
             None => {
-                let taken = |n: &str| self.libraries.iter().any(|l| l.lib.name() == n);
+                let taken = |n: &str| self.libs().any(|l| l.lib.name() == n);
                 let name = std::iter::once(new_name.to_string())
                     .chain((2..).map(|i| format!("{new_name} {i}")))
                     .find(|n| !taken(n))
@@ -2723,7 +2779,7 @@ impl PcbApp {
             Done::Window(target, imported) => self.finish_import(target, "LCSC", convert(imported)),
             Done::Agent(request, imported, reply) => {
                 let new_name = request.library.as_deref().unwrap_or("LCSC import");
-                let target = self.libraries.iter().find(|l| l.lib.name() == new_name).map(|l| l.key);
+                let target = self.libs().find(|l| l.lib.name() == new_name).map(|l| l.key);
                 let parts = convert(imported.clone());
                 let result = self.import_into(target, new_name, &parts).map(|(key, added, replaced)| {
                     let library = self.lib(key).map(|l| l.lib.name().to_string()).unwrap_or_default();
@@ -2762,9 +2818,8 @@ impl PcbApp {
     /// Answer an agent's KiCad import.
     fn agent_kicad_import(&mut self, job: mcp::host::KicadImport) -> Result<serde_json::Value, String> {
         let req = mcp::host::kicad_request(&job, |symbol| self.kicad.suggested(symbol))?;
-        let target =
-            job.library.as_deref().and_then(|n| self.libraries.iter().find(|l| l.lib.name() == n)).map(|l| l.key);
-        let target = target.or_else(|| self.libraries.iter().find(|l| l.lib.name() == "KiCad import").map(|l| l.key));
+        let target = job.library.as_deref().and_then(|n| self.libs().find(|l| l.lib.name() == n)).map(|l| l.key);
+        let target = target.or_else(|| self.libs().find(|l| l.lib.name() == "KiCad import").map(|l| l.key));
         let new_name = job.library.as_deref().unwrap_or("KiCad import");
         let (key, imported, added, replaced) = self.kicad_import_into(target, new_name, &req)?;
         let library = self.lib(key).map(|l| l.lib.name().to_string()).unwrap_or_default();
@@ -2782,7 +2837,7 @@ impl PcbApp {
         }
         let mut updated = 0;
         for (lib, parts) in by_lib {
-            let command = Command::update_parts(self.libraries[lib].lib.library(), &parts);
+            let command = Command::update_parts(self.session.libraries[lib].doc.library(), &parts);
             match command.and_then(|c| self.doc_mut().execute(c)) {
                 Ok(_) => updated += parts.len(),
                 Err(e) => return self.set_status(format!("Update failed: {e}")),
@@ -2825,7 +2880,7 @@ impl PcbApp {
     /// doesn't have it yet.
     fn place_part(&mut self, lib_key: Option<u64>, part: Id) {
         if !self.doc().project().library.parts.contains(part) {
-            let Some(l) = lib_key.and_then(|k| self.libraries.by_key(k)) else { return };
+            let Some(l) = lib_key.and_then(|k| self.loaded_ref(k)) else { return };
             let issues = l.lib.library().validate();
             if !issues.is_empty() {
                 return self.set_status(format!("Library has problems: {}", issues[0]));
@@ -2849,8 +2904,8 @@ impl PcbApp {
     /// Start dragging a part from library `owner` (Project tree, Parts panel).
     fn start_part_drag(&mut self, owner: Owner, part: Id) {
         let lib = match owner {
-            Owner::Project => Some(&self.project.lib),
-            Owner::Lib(k) => self.libraries.by_key(k).map(|l| &l.lib),
+            Owner::Project => Some(&self.session.project),
+            Owner::Lib(k) => self.loaded_ref(k).map(|l| l.lib),
         };
         let Some(p) = lib.and_then(|l| l.library().parts.get(part)) else { return };
         let (name, board) = (p.name.clone(), p.is_board_part());
@@ -2967,7 +3022,7 @@ impl PcbApp {
         }
         let pane = self.panes.get(view);
         pane.it.reset();
-        pane.it.refresh(&mut self.project.lib.doc.target(view));
+        pane.it.refresh(&mut self.session.project.doc.target(view));
         if self.hovered == Some(view) {
             self.hovered = None;
         }
@@ -2979,7 +3034,7 @@ impl PcbApp {
     fn set_layout(&mut self, side_by_side: bool) {
         let root = self.doc().root();
         let sheets = self.doc().sheet_views().map(|v| Tab::View(v.id)).filter(|t| *t != Tab::View(root));
-        let items: Vec<Tab> = self.all_libs().flat_map(|l| &l.tabs).map(|t| Tab::Item(t.id)).collect();
+        let items: Vec<Tab> = self.all_tabs().map(|t| Tab::Item(t.id)).collect();
         let others: Vec<Tab> = sheets.chain(items).filter(|t| self.tree.tiles.find_pane(t).is_some()).collect();
         let mut tree = if side_by_side { side_by_side_tree(root) } else { default_tree(root) };
         let group =
@@ -3013,7 +3068,7 @@ impl PcbApp {
             Some(tile) => tile,
             None => {
                 let root = self.doc().root();
-                let item = self.all_libs().flat_map(|l| &l.tabs).max_by_key(|t| t.used).map(|t| Tab::Item(t.id));
+                let item = self.all_tabs().max_by_key(|t| t.used).map(|t| Tab::Item(t.id));
                 let mut near = vec![Tab::View(sheet), Tab::View(root)];
                 near.extend(item);
                 if view != ViewId::Board {
@@ -3040,7 +3095,7 @@ impl PcbApp {
         let pane = self.panes.get(view);
         if tool != SchTool::Select {
             pane.it.reset();
-            pane.it.refresh(&mut self.project.lib.doc.target(view));
+            pane.it.refresh(&mut self.session.project.doc.target(view));
         }
         self.sch.set_tool(tool);
     }
@@ -3064,7 +3119,7 @@ impl PcbApp {
             },
         };
         let selection = self.panes.selection(from);
-        let doc = &mut self.project.lib.doc;
+        let doc = &mut self.session.project.doc;
         let probe = view::probe::cross_probe(doc.project(), doc.connectivity(), doc.copper(), from.kind(), &selection);
         let mut views: Vec<ViewId> = self.panes.iter().map(|p| p.view).filter(|&v| v != from).collect();
         // Sheets not shown yet hold their part too.
@@ -3171,7 +3226,7 @@ impl PcbApp {
         let pane = self.panes.get(ViewId::Board);
         if tool != PcbTool::Select {
             pane.it.reset();
-            pane.it.refresh(&mut self.project.lib.doc.target(ViewId::Board));
+            pane.it.refresh(&mut self.session.project.doc.target(ViewId::Board));
         }
         self.pcb.set_tool(tool);
     }
@@ -3216,7 +3271,7 @@ impl PcbApp {
             Action::PcbNextLayer => {
                 // Shift+L: the via even where it breaks a rule.
                 self.pcb.force = self.egui_ctx.input(|i| i.modifiers.shift);
-                let r = self.pcb.next_layer(&mut self.project.lib.doc);
+                let r = self.pcb.next_layer(&mut self.session.project.doc);
                 self.pcb.force = false;
                 if let Err(e) = r {
                     self.set_status(e);
@@ -3343,7 +3398,7 @@ impl PcbApp {
             return Ok(note);
         }
         if action == Action::Cut {
-            let doc = &mut self.project.lib.doc;
+            let doc = &mut self.session.project.doc;
             self.panes.get(view).it.key(&mut doc.target(view), KeyAction::Delete);
         }
         let n = clip.content.len();
@@ -3365,7 +3420,7 @@ impl PcbApp {
         }
         self.carry_clip = Some((view, clip.clone()));
         let pointer = self.panes.get(view).canvas.cursor_world.map(|[x, y]| Point::mm(x, y));
-        paste_and_carry(&mut self.project.lib.doc, self.panes.get(view), view, clip, pointer)?;
+        paste_and_carry(&mut self.session.project.doc, self.panes.get(view), view, clip, pointer)?;
         self.active = view;
         self.focus = Focus::Project;
         Ok(())
@@ -3426,7 +3481,7 @@ impl PcbApp {
         let radius = self.pcb.settings.corner_radius;
         let arcs = |p: &Project| p.board.tracks.iter().filter(|t| t.mid.is_some()).count();
         let before = arcs(self.doc().project());
-        match self.project.lib.doc.execute(Command::RoundCorners { tracks, radius }) {
+        match self.session.project.doc.execute(Command::RoundCorners { tracks, radius }) {
             Ok(_) => {
                 let n = arcs(self.doc().project()) - before;
                 self.set_status(format!("Rounded {n} of {total} corners ({} mm radius)", radius as f64 / 1e6));
@@ -3693,12 +3748,12 @@ impl PcbApp {
             let sel = self.panes.selection(view);
             self.confirm_sheet_delete(&sel, move |a| {
                 let pane = a.panes.get(view);
-                pane.it.key(&mut a.project.lib.doc.target(view), KeyAction::Delete);
+                pane.it.key(&mut a.session.project.doc.target(view), KeyAction::Delete);
             });
             return;
         }
         let pane = self.panes.get(view);
-        pane.it.key(&mut self.project.lib.doc.target(view), key_action);
+        pane.it.key(&mut self.session.project.doc.target(view), key_action);
     }
 
     /// Ask before deleting sheets that have contents (they go along), then run `then`.
@@ -4113,8 +4168,8 @@ impl PcbApp {
             layer_focus: self.pcb.settings.layer_focus,
             ..recall(self.tools.get("board"))
         };
-        let tools = &self.tools;
-        for t in std::iter::once(&mut self.project).chain(self.libraries.iter_mut()).flat_map(|l| l.tabs.iter_mut()) {
+        let tools = &self.tools.clone();
+        for t in self.all_tabs_mut() {
             t.forget_tools();
             t.recall(tools);
         }
@@ -4147,8 +4202,8 @@ impl PcbApp {
             }
         }
         // Editors opened since, and the others after a change, take the remembered ones.
-        let tools = &self.tools;
-        let tabs = std::iter::once(&mut self.project).chain(self.libraries.iter_mut()).flat_map(|l| l.tabs.iter_mut());
+        let tools = &self.tools.clone();
+        let tabs = self.all_tabs_mut();
         for t in tabs {
             t.recall(tools);
         }
@@ -4194,7 +4249,7 @@ impl PcbApp {
     fn tree_nodes(&self) -> Vec<TreeNode> {
         use project_panel::Info;
         let p = self.doc().project();
-        let refs: Vec<&Library> = self.libraries.iter().map(|l| l.lib.library()).collect();
+        let refs: Vec<&Library> = self.libs().map(|l| l.lib.library()).collect();
         let statuses = part_statuses(p, &refs);
         let changed = statuses.iter().filter(|s| s.state == PartState::LibraryChanged).count();
 
@@ -4250,7 +4305,7 @@ impl PcbApp {
         );
 
         let listed = &p.libraries;
-        let library = |l: &LibraryEditor, label: String| {
+        let library = |l: LibraryRef, label: String| {
             let path = l.lib.path.clone();
             let is_listed = path.as_deref().is_some_and(|p| listed.contains(&project_libs::absolute(p)));
             let mut detail = match &path {
@@ -4274,18 +4329,16 @@ impl PcbApp {
                 project_panel::library_children(Owner::Lib(l.key), l.lib.library(), !l.is_builtin(), |_| None),
             )
         };
-        let builtin = self.libraries.iter().find(|l| l.is_builtin()).map(|l| library(l, "Built-in Library".into()));
+        let builtin = self.libs().find(|l| l.is_builtin()).map(|l| library(l, "Built-in Library".into()));
 
         // External libraries in the project's order, then unsaved / unlisted ones.
         let mut external: Vec<TreeNode> = Vec::new();
         for path in listed {
-            let loaded = self
-                .libraries
-                .iter()
-                .find(|l| l.lib.path.as_deref().is_some_and(|p| project_libs::absolute(p) == *path));
+            let loaded =
+                self.libs().find(|l| l.lib.path.as_deref().is_some_and(|p| project_libs::absolute(p) == *path));
             if let Some(l) = loaded {
                 external.push(library(l, l.lib.name().to_string()));
-            } else if let Some(m) = self.libraries.missing.iter().find(|m| m.path == *path) {
+            } else if let Some(m) = self.session.libraries.missing.iter().find(|m| m.path == *path) {
                 let name = m.path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
                 let info = Info {
                     detail: "missing".into(),
@@ -4298,7 +4351,7 @@ impl PcbApp {
                 external.push(TreeNode::new(NodeId::Missing(project_panel::path_hash(&m.path)), name, info));
             }
         }
-        for l in self.libraries.iter() {
+        for l in self.libs() {
             let is_listed = l.lib.path.as_deref().is_some_and(|p| listed.contains(&project_libs::absolute(p)));
             if !l.is_builtin() && !is_listed {
                 external.push(library(l, l.lib.name().to_string()));
@@ -4427,7 +4480,7 @@ impl PcbApp {
             Act::AddAnalysis(kind) => {
                 self.commit_text_edit();
                 let mut setup = self.doc().project().schematic.simulation.clone();
-                let added = self.sim.add(&mut setup, self.project.lib.doc.project(), kind);
+                let added = self.sim.add(&mut setup, self.session.project.doc.project(), kind);
                 match added {
                     Ok(id) => match self.doc_mut().set_simulation(setup) {
                         Ok(_) => {
@@ -4557,7 +4610,7 @@ impl PcbApp {
             Act::Place(Owner::Project, part) => self.place_part(None, part),
             Act::Place(Owner::Lib(key), part) => self.place_part(Some(key), part),
             Act::CopyToProject(key, part) => {
-                let Some(l) = self.libraries.by_key(key) else { return };
+                let Some(l) = self.loaded_ref(key) else { return };
                 let issues = l.lib.library().validate();
                 if let Some(first) = issues.first() {
                     return self.set_status(format!("Library has problems: {first}"));
@@ -4569,7 +4622,7 @@ impl PcbApp {
                 }
             }
             Act::Update(part) => {
-                let refs: Vec<&Library> = self.libraries.iter().map(|l| l.lib.library()).collect();
+                let refs: Vec<&Library> = self.libs().map(|l| l.lib.library()).collect();
                 let statuses = part_statuses(self.doc().project(), &refs);
                 // All: the parts only the library changed. One part: also one edited here,
                 // after asking.
@@ -4636,7 +4689,7 @@ impl PcbApp {
             Naming::RenamePath(_) => ("Rename", "Rename"),
         };
         // Sheet names are checked as they are typed.
-        let schematic = &self.project.lib.doc.project().schematic;
+        let schematic = &self.session.project.doc.project().schematic;
         let issue = match r.what {
             Naming::NewSheet(parent) => schematic.sheet_name_issue(Some(parent), &r.text, None),
             Naming::Sheet(s) => {
@@ -4662,7 +4715,7 @@ impl PcbApp {
             Naming::NewFolder(ref dir) => crate::files_panel::name_issue(dir, &r.text, None),
             #[cfg(target_arch = "wasm32")]
             Naming::RenamePath(ref path) => {
-                let open = self.project.lib.doc.path.as_deref().is_some_and(|p| p.starts_with(path));
+                let open = self.session.project.doc.path.as_deref().is_some_and(|p| p.starts_with(path));
                 if open {
                     Some("The open project is in it: Save As puts it elsewhere".into())
                 } else {
@@ -4992,7 +5045,13 @@ impl PcbApp {
         let mut toggle_agent = false;
         // The Messages tabs sit in the title bar, or below it in a narrow panel.
         let message_tabs = (panel == Panel::Messages)
-            .then(|| messages::status(&self.project.lib.doc, &mut self.libraries, self.sim.session.attempt()))
+            .then(|| {
+                messages::status(
+                    &self.session.project.doc,
+                    &mut library::editors(&mut self.session.libraries, &mut self.lib_tabs),
+                    self.sim.session.attempt(),
+                )
+            })
             .map(|status| (status, ui.available_width() >= messages::TABS_WIDTH + 120.0));
         let title = ui.horizontal(|ui| {
             theme::bold_label(ui, panel.title(), theme::TITLE_SIZE, ui.visuals().strong_text_color());
@@ -5073,10 +5132,11 @@ impl PcbApp {
         let kicad = self.kicad.match_count(ui.ctx(), self.parts.query(), board);
         let lcsc = self.kicad.lcsc_matches(ui.ctx(), self.parts.query());
         let issues: Vec<Option<String>> =
-            self.all_libs_mut().map(|l| l.issues().first().map(|(_, m)| m.clone())).collect();
+            self.all_libs_mut().map(|mut l| l.issues().first().map(|(_, m)| m.clone())).collect();
         // The fields, not `all_libs`: the panel is borrowed mutably alongside.
-        let mut sources: Vec<crate::parts_ui::Source> = std::iter::once(&self.project)
-            .chain(self.libraries.iter())
+        let project = LibraryRef { lib: &self.session.project, ui: &self.project_tabs };
+        let mut sources: Vec<crate::parts_ui::Source> = std::iter::once(project)
+            .chain(library::refs(&self.session.libraries, &self.lib_tabs))
             .zip(issues)
             .map(|(l, issue)| crate::parts_ui::Source {
                 key: l.key,
@@ -5087,7 +5147,7 @@ impl PcbApp {
                 } else {
                     l.lib.name().to_string()
                 },
-                doc: &l.lib,
+                doc: l.lib,
                 issue,
             })
             .collect();
@@ -5105,8 +5165,8 @@ impl PcbApp {
             }
             // While a tool other than select is active: its settings.
             Panel::Properties if self.focus.item().is_none() && self.tool_active() => match self.active.kind() {
-                ViewKind::Schematic => sch_ui::settings(ui, &mut self.sch, &self.project.lib.doc),
-                _ => pcb_ui::settings(ui, &mut self.pcb, &self.project.lib.doc),
+                ViewKind::Schematic => sch_ui::settings(ui, &mut self.sch, &self.session.project.doc),
+                _ => pcb_ui::settings(ui, &mut self.pcb, &self.session.project.doc),
             },
             Panel::Properties => {
                 if let Some(id) = self.focus.item() {
@@ -5124,19 +5184,20 @@ impl PcbApp {
                 {
                     selection = vec![ObjectId::Sheet(s)];
                 }
-                self.properties.ui(ui, &mut self.project.lib.doc, &selection, &mut message);
+                self.properties.ui(ui, &mut self.session.project.doc, &selection, &mut message);
             }
             Panel::ToolSettings => {}
             Panel::BoardSetup => pcb_ui::board_setup(ui, self.doc_mut(), &mut message),
             Panel::SchematicSetup => crate::checks_ui::schematic_setup(ui, self.doc_mut(), &mut message),
             Panel::Overview => match self.focused_lib_key().and_then(|k| self.lib(k)) {
-                Some(l) => l.overview_ui(ui),
+                Some(mut l) => l.overview_ui(ui),
                 None => crate::properties::project_summary(ui, self.doc()),
             },
             Panel::Messages => {
                 let tab = self.message_tab;
                 let attempt = self.sim.session.attempt();
-                if let Some(show) = messages::ui(ui, tab, &mut self.project.lib.doc, &mut self.libraries, attempt) {
+                let mut libs = library::editors(&mut self.session.libraries, &mut self.lib_tabs);
+                if let Some(show) = messages::ui(ui, tab, &mut self.session.project.doc, &mut libs, attempt) {
                     self.show_message(show);
                 }
             }
@@ -5149,7 +5210,7 @@ impl PcbApp {
                 }
                 None => {}
             },
-            Panel::Nets => match self.nets.ui(ui, &self.project.lib.doc) {
+            Panel::Nets => match self.nets.ui(ui, &self.session.project.doc) {
                 Some(NetsAct::Select(net)) => self.select_net(&net, false),
                 Some(NetsAct::Zoom(net)) => self.select_net(&net, true),
                 Some(NetsAct::SetClass(net, class)) => {
@@ -5163,7 +5224,7 @@ impl PcbApp {
                 // Look for ngspice once the panel shows (its hint shows when missing).
                 _ = self.sim.engine(&self.settings.engine());
                 let circuit = self.project_tree.state.selected == Some(NodeId::Simulations);
-                match self.sim.ui(ui, &mut self.project.lib.doc, circuit, &mut message) {
+                match self.sim.ui(ui, &mut self.session.project.doc, circuit, &mut message) {
                     Some(SimAct::Run(id)) => self.run_simulation(Some(id)),
                     Some(SimAct::RunAll) => self.run_all_simulations(),
                     Some(SimAct::Stop) => self.sim.stop(),
@@ -5279,7 +5340,7 @@ impl PcbApp {
     /// Run every simulation, one after the other.
     fn run_all_simulations(&mut self) {
         self.commit_text_edit();
-        let setup = &self.project.lib.doc.project().schematic.simulation;
+        let setup = &self.session.project.doc.project().schematic.simulation;
         if setup.analyses.is_empty() {
             return self.set_status("No simulation yet: add one in the project tree");
         }
@@ -5307,7 +5368,7 @@ impl PcbApp {
         };
         self.sim.current = Some(id);
         let engine = self.settings.engine();
-        match self.sim.run(&mut self.project.lib.doc, id, &engine) {
+        match self.sim.run(&mut self.session.project.doc, id, &engine) {
             // Its output comes to the front (in the preview tab when it has no tab).
             Ok(()) => self.open_analysis(id, true, false),
             Err(e) => self.set_status(e),
@@ -5325,7 +5386,7 @@ impl PcbApp {
     /// (or the first sheet it is on; its parts if it has no wires), which highlights its
     /// copper on the board. `zoom`: also show all of it in the active view.
     fn select_net(&mut self, name: &str, zoom: bool) {
-        let doc = &self.project.lib.doc;
+        let doc = &self.session.project.doc;
         let Some(net) = doc.connectivity().net(name) else { return };
         let sch = &doc.project().schematic;
         let mut objects: Vec<(Id, ObjectId, Vec<Point>)> = Vec::new();
@@ -5372,10 +5433,10 @@ impl PcbApp {
             self.show_view(view);
         }
         let pane = self.panes.get(view);
-        pane.it.set_selection(&mut self.project.lib.doc.target(view), ids.clone());
+        pane.it.set_selection(&mut self.session.project.doc.target(view), ids.clone());
         if board_active {
             // The board selects the net's copper; both sides are set, so nothing to sync.
-            let doc = &mut self.project.lib.doc;
+            let doc = &mut self.session.project.doc;
             let probe =
                 view::probe::cross_probe(doc.project(), doc.connectivity(), doc.copper(), ViewKind::Schematic, &ids);
             let board = view::probe::synced_selection(doc.project(), view, &probe, ViewId::Board);
@@ -5407,7 +5468,7 @@ impl PcbApp {
                 self.show_view(view);
                 let pane = self.panes.get(view);
                 if !ids.is_empty() {
-                    pane.it.set_selection(&mut self.project.lib.doc.target(view), ids);
+                    pane.it.set_selection(&mut self.session.project.doc.target(view), ids);
                 }
                 if let Some(pos) = pos {
                     let cam = &mut pane.canvas.camera;
@@ -5437,15 +5498,27 @@ impl PcbApp {
         // Opening the Messages panel on a fine category shows the first one with problems.
         let open = self.dock.is_open(Panel::Messages);
         if open && !self.messages_open {
-            let status = messages::status(&self.project.lib.doc, &mut self.libraries, self.sim.session.attempt());
+            let status = messages::status(
+                &self.session.project.doc,
+                &mut library::editors(&mut self.session.libraries, &mut self.lib_tabs),
+                self.sim.session.attempt(),
+            );
             self.message_tab = messages::tab_to_open(self.message_tab, &status);
         }
         self.messages_open = open;
-        let keys = messages::keys(&self.project.lib.doc, &mut self.libraries, self.sim.session.attempt());
+        let keys = messages::keys(
+            &self.session.project.doc,
+            &mut library::editors(&mut self.session.libraries, &mut self.lib_tabs),
+            self.sim.session.attempt(),
+        );
         self.unseen.update(keys, open);
         // The bar button's badge (shown while the panel is closed) is red with errors.
         if !open && self.unseen.total > 0 {
-            let status = messages::status(&self.project.lib.doc, &mut self.libraries, self.sim.session.attempt());
+            let status = messages::status(
+                &self.session.project.doc,
+                &mut library::editors(&mut self.session.libraries, &mut self.lib_tabs),
+                self.sim.session.attempt(),
+            );
             self.unseen.errors = status.iter().any(|s| s.errors > 0);
         }
         // Save once a resize is done.
@@ -5537,7 +5610,7 @@ impl PcbApp {
             p.it.fine = kind.nearest_preset(p.it.fine, units::unit());
         }
         for l in self.all_libs_mut() {
-            for t in &mut l.tabs {
+            for t in &mut l.ui.tabs {
                 let kind = match t.open {
                     Open::Item(Item::Symbol(_)) => GridKind::Schematic,
                     Open::Item(Item::Footprint(_)) => GridKind::Board,
@@ -5579,7 +5652,7 @@ impl PcbApp {
         if !ctx.input(|i| i.viewport().close_requested()) || self.allow_close {
             return;
         }
-        let has_modified_lib = self.libraries.iter().any(|l| l.lib.is_modified());
+        let has_modified_lib = self.libs().any(|l| l.lib.is_modified());
         if !self.doc().is_modified() && !has_modified_lib {
             return;
         }
@@ -5601,11 +5674,8 @@ impl PcbApp {
     /// The project and libraries with unsaved changes, with their names for a question.
     fn unsaved(&self) -> Vec<(Unsaved, String)> {
         let project = self.doc().is_modified().then(|| (Unsaved::Project, self.doc().project().name.clone()));
-        let libs = self
-            .libraries
-            .iter()
-            .filter(|l| l.lib.is_modified())
-            .map(|l| (Unsaved::Library(l.key), l.lib.name().to_string()));
+        let libs =
+            self.libs().filter(|l| l.lib.is_modified()).map(|l| (Unsaved::Library(l.key), l.lib.name().to_string()));
         project.into_iter().chain(libs).collect()
     }
 
@@ -5615,7 +5685,7 @@ impl PcbApp {
         match item {
             Unsaved::Project if self.doc().path.is_none() => format!("{name} (project, not saved yet)"),
             Unsaved::Project => format!("{name} (project)"),
-            Unsaved::Library(key) => match self.libraries.by_key(key) {
+            Unsaved::Library(key) => match self.loaded_ref(key) {
                 Some(l) if l.is_builtin() => format!("{name} (library, saves a copy)"),
                 Some(l) if l.lib.path.is_none() => format!("{name} (library, not saved yet)"),
                 _ => format!("{name} (library)"),
@@ -5661,7 +5731,7 @@ impl PcbApp {
             let then: Then = Box::new(Self::continue_close);
             let outcome = match next {
                 Unsaved::Project if self.doc().is_modified() => self.save(false, Some(then)),
-                Unsaved::Library(key) if self.libraries.by_key(key).is_some_and(|l| l.lib.is_modified()) => {
+                Unsaved::Library(key) if self.loaded_ref(key).is_some_and(|l| l.lib.is_modified()) => {
                     self.save_library(key, false, Some(then))
                 }
                 // Saved or closed meanwhile.
@@ -5820,55 +5890,12 @@ fn dock_button(
     r.on_hover_text(tip)
 }
 
-/// The open library tabs, as the agent's library tools see them.
-struct AgentLibraries<'a>(&'a mut PcbApp);
-
-impl mcp::library::Libraries for AgentLibraries<'_> {
-    fn count(&self) -> usize {
-        self.0.libraries.len()
-    }
-
-    fn get(&self, index: usize) -> &LibraryDoc {
-        &self.0.libraries[index].lib
-    }
-
-    fn get_mut(&mut self, index: usize) -> &mut LibraryDoc {
-        &mut self.0.libraries[index].lib
-    }
-
-    fn project(&self) -> &Document {
-        &self.0.project.lib.doc
-    }
-
-    fn project_mut(&mut self) -> &mut Document {
-        &mut self.0.project.lib.doc
-    }
-
-    fn missing(&self) -> Vec<MissingLibrary> {
-        self.0.libraries.missing.clone()
-    }
-
-    fn push(&mut self, lib: LibraryDoc) -> usize {
-        self.0.add_library(lib, false);
-        self.0.libraries.len() - 1
-    }
-
-    fn remove(&mut self, index: usize) {
-        let key = self.0.libraries[index].key;
-        self.0.unload_library(key);
-    }
-
-    fn offscreen(&mut self) -> &mut Option<render::offscreen::Offscreen> {
-        &mut self.0.agent.offscreen
-    }
-}
-
 struct TreeBehavior<'a> {
     /// Tab containers: drawn as rounded panels.
     tab_groups: Vec<TileId>,
-    project: &'a mut LibraryEditor,
+    project: LibraryEditor<'a>,
     panes: &'a mut Panes,
-    libraries: &'a mut [LibraryEditor],
+    libraries: Vec<LibraryEditor<'a>>,
     active: &'a mut ViewId,
     focus: &'a mut Focus,
     carry_clip: &'a mut Option<(ViewId, Clip)>,
@@ -6033,7 +6060,7 @@ fn probe_ui(
     sim.hover = Some(target);
 }
 
-impl TreeBehavior<'_> {
+impl<'a> TreeBehavior<'a> {
     fn view_ui(&mut self, ui: &mut egui::Ui, view: ViewId) {
         let kind = view.kind();
         let doc = &mut self.project.lib.doc;
@@ -6485,12 +6512,15 @@ impl TreeBehavior<'_> {
     }
 
     /// The library of an item tab.
-    fn lib_of(&self, tab: u64) -> Option<&LibraryEditor> {
-        std::iter::once(&*self.project).chain(self.libraries.iter()).find(|l| l.tab(tab).is_some())
+    fn lib_of(&self, tab: u64) -> Option<LibraryRef<'_>> {
+        std::iter::once(&self.project)
+            .chain(self.libraries.iter())
+            .find(|l| l.ui.tab(tab).is_some())
+            .map(|l| l.as_ref())
     }
 
-    fn lib_of_mut(&mut self, tab: u64) -> Option<&mut LibraryEditor> {
-        std::iter::once(&mut *self.project).chain(self.libraries.iter_mut()).find(|l| l.tab(tab).is_some())
+    fn lib_of_mut(&mut self, tab: u64) -> Option<&mut LibraryEditor<'a>> {
+        std::iter::once(&mut self.project).chain(self.libraries.iter_mut()).find(|l| l.ui.tab(tab).is_some())
     }
 
     /// An item tab's icon: what it shows.
@@ -6581,7 +6611,7 @@ impl Behavior<Tab> for TreeBehavior<'_> {
                     *self.focus = Focus::Item(id);
                     // A double click keeps a preview tab.
                     if response.double_clicked()
-                        && let Some(t) = self.lib_of_mut(id).and_then(|l| l.tab_mut(id))
+                        && let Some(t) = self.lib_of_mut(id).and_then(|l| l.ui.tab_mut(id))
                     {
                         t.preview = false;
                     }
@@ -6818,7 +6848,7 @@ impl eframe::App for PcbApp {
         // What the last frame changed, stored (the browser has no quitting app).
         #[cfg(target_arch = "wasm32")]
         {
-            let unsaved = self.doc().is_modified() || self.libraries.iter().any(|l| l.lib.is_modified());
+            let unsaved = self.doc().is_modified() || self.libs().any(|l| l.lib.is_modified());
             crate::web::after_frame(unsaved, || self.save_workspace());
             // Uploads land, and a drop goes to the panel (if it's there to take it).
             self.files.receive(self.dock.is_open(Panel::Files));
@@ -6856,7 +6886,7 @@ impl eframe::App for PcbApp {
             self.refresh_outputs();
         }
         self.window_focused = focused;
-        self.outputs_outdated = self.outputs.outdated(&self.project.lib.doc, self.busy());
+        self.outputs_outdated = self.outputs.outdated(&self.session.project.doc, self.busy());
 
         let gap = theme::GAP;
         let bar = |m: egui::Margin| egui::Frame::NONE.fill(theme::window_bg()).inner_margin(m);
@@ -6894,9 +6924,9 @@ impl eframe::App for PcbApp {
         egui::CentralPanel::default().frame(central).show(ui, |ui| {
             let mut behavior = TreeBehavior {
                 tab_groups,
-                project: &mut self.project,
+                project: LibraryEditor { lib: &mut self.session.project, ui: &mut self.project_tabs },
                 panes: &mut self.panes,
-                libraries: &mut self.libraries,
+                libraries: library::editors(&mut self.session.libraries, &mut self.lib_tabs),
                 active: &mut self.active,
                 focus: &mut self.focus,
                 carry_clip: &mut self.carry_clip,
@@ -6980,39 +7010,39 @@ impl eframe::App for PcbApp {
                 Deferred::Plot(PlotAct::SetTune(rows)) => self.set_tune_rows(rows),
                 Deferred::Plot(PlotAct::TuneRun) => {
                     let engine = self.settings.engine();
-                    self.sim.tune_run(&mut self.project.lib.doc, &engine);
+                    self.sim.tune_run(&mut self.session.project.doc, &engine);
                 }
                 Deferred::Plot(PlotAct::ApplyTune(param)) => self.apply_tune(param),
                 Deferred::Tune(component) => self.tune_component(component),
                 Deferred::PlaceRemaining(component) => {
                     self.set_sch_tool(SchTool::Place);
-                    self.sch.place_remaining(self.project.lib.doc.project(), component);
+                    self.sch.place_remaining(self.session.project.doc.project(), component);
                 }
                 Deferred::Action(a) => self.run_action(a),
                 Deferred::PickImage { board } => self.pick_image(board),
             }
         }
-        let overlay = self.sim.overlay(&self.project.lib.doc, sim_shown);
-        self.project.lib.doc.set_sim_overlay(overlay);
+        let overlay = self.sim.overlay(&self.session.project.doc, sim_shown);
+        self.session.project.doc.set_sim_overlay(overlay);
         self.maintain_item_tabs();
         if let ViewId::Sheet(s) = self.active {
             self.last_sheet = Some(s);
         }
-        let message = self.all_libs_mut().find_map(|l| l.message.take());
+        let message = self.all_libs_mut().find_map(|l| l.ui.message.take());
         if let Some(m) = message {
             self.set_status(m);
         }
-        let save_copy = self.libraries.iter_mut().find_map(|l| std::mem::take(&mut l.save_copy).then_some(l.key));
+        let save_copy = self.libs_mut().into_iter().find_map(|l| std::mem::take(&mut l.ui.save_copy).then_some(l.key));
         if let Some(key) = save_copy {
             self.save_library(key, true, None);
         }
 
         // Agent requests are answered between user interactions.
         if !self.busy() {
-            let libraries: Vec<&Library> = self.libraries.iter().map(|l| l.lib.library()).collect();
+            let libraries: Vec<&Library> = self.session.libraries.contents();
             let jobs = self.agent.process(
                 &ctx,
-                &mut self.project.lib.doc,
+                &mut self.session.project.doc,
                 &mut self.panes,
                 &libraries,
                 &mut self.kicad,
@@ -7029,7 +7059,11 @@ impl eframe::App for PcbApp {
                     }
                     Job::Library(request, reply) => {
                         self.sync_libraries();
-                        let _ = reply.send(mcp::library::respond(request, &mut AgentLibraries(self)));
+                        let mut workspace = mcp::library::Workspace {
+                            session: &mut self.session,
+                            offscreen: &mut self.agent.offscreen,
+                        };
+                        let _ = reply.send(mcp::library::respond(request, &mut workspace));
                     }
                 }
             }
@@ -7041,9 +7075,9 @@ impl eframe::App for PcbApp {
         // Drags in the Project Library's editors count: they change the project.
         // So does routing with shove: every step edits the board.
         let busy = self.panes.iter().any(|p| !p.it.is_idle())
-            || self.project.tabs.iter().any(ItemTab::busy)
+            || self.project_tabs.tabs.iter().any(ItemTab::busy)
             || self.pcb.wants_route_preview();
-        if self.project.lib.doc.update_connectivity(busy) {
+        if self.session.project.doc.update_connectivity(busy) {
             self.probe_key = None;
             ctx.request_repaint();
         }
@@ -7057,7 +7091,7 @@ impl eframe::App for PcbApp {
             self.close_missing_sheets();
             self.close_deleted_analyses();
             for pane in self.panes.iter_mut() {
-                pane.it.refresh(&mut self.project.lib.doc.target(pane.view));
+                pane.it.refresh(&mut self.session.project.doc.target(pane.view));
             }
         }
         if let Some(name) = self.script.as_mut().and_then(Script::take_run) {
@@ -7073,12 +7107,12 @@ impl eframe::App for PcbApp {
             }
             self.run_simulation(id);
         }
-        let polled = self.sim.poll(&self.project.lib.doc);
+        let polled = self.sim.poll(&self.session.project.doc);
         if let Some(Err(m)) = polled {
             self.set_status(m);
         }
         let engine = self.settings.engine();
-        if let Some(done) = self.sim.next_in_queue(&mut self.project.lib.doc, &engine) {
+        if let Some(done) = self.sim.next_in_queue(&mut self.session.project.doc, &engine) {
             self.set_status(done);
         }
         // The tree's outdated marks (at most once a second; not while dragging).
@@ -7086,17 +7120,17 @@ impl eframe::App for PcbApp {
             || self.dock.is_open(Panel::Simulation)
             || (self.dock.is_open(Panel::Project) && self.project_tree.state.is_expanded(NodeId::Simulations));
         if marks && !self.busy() && self.doc().is_connectivity_current() {
-            self.sim.check_stale(&self.project.lib.doc);
+            self.sim.check_stale(&self.session.project.doc);
         }
         // A tuned value changed while the last run went: run it with the newest.
         if self.sim.tune_pending && self.sim.session.running().is_none() {
             let engine = self.settings.engine();
-            self.sim.tune_run(&mut self.project.lib.doc, &engine);
+            self.sim.tune_run(&mut self.session.project.doc, &engine);
         }
         if self.sim.session.running().is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
-        self.sim.window_ui(&ctx, &self.project.lib.doc);
+        self.sim.window_ui(&ctx, &self.session.project.doc);
         self.update_dock(&ctx);
         self.name_prompt_ui(&ctx);
         self.sheet_picker_ui(&ctx);
@@ -7110,7 +7144,7 @@ impl eframe::App for PcbApp {
         {
             self.about = None;
         }
-        let libs: Vec<(u64, String)> = self.libraries.iter().map(|l| (l.key, l.lib.name().to_string())).collect();
+        let libs: Vec<(u64, String)> = self.libs().map(|l| (l.key, l.lib.name().to_string())).collect();
         self.kicad.poll();
         match self.kicad.ui(&ctx, &libs) {
             Some(ImportAction::Import(target, req)) => self.run_kicad_import(target, req),

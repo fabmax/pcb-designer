@@ -145,7 +145,7 @@ fn part_from_a_datasheet() {
     assert_eq!(part["variants"][0]["id"], sot_variant, "variant id kept by name");
 
     // Refused, and nothing changes: unknown references, deleting what a part uses.
-    let revision = host.libraries[1].doc.revision;
+    let revision = host.session.libraries[1].doc.doc.revision;
     let err = edit(
         &mut host,
         json!([{ "type": "lib_part", "name": "DRV2", "units": [{ "symbol": "DRV" }], "variants": [{ "footprint": "SOT-99" }] }]),
@@ -169,7 +169,7 @@ fn part_from_a_datasheet() {
     numbered["number"] = json!("1");
     let err = edit(&mut host, json!([{ "type": "lib_symbol", "name": "X", "pins": [numbered] }]), &[]).unwrap_err();
     assert!(err.contains("no \"number\""), "{err}");
-    assert_eq!(host.libraries[1].doc.revision, revision);
+    assert_eq!(host.session.libraries[1].doc.doc.revision, revision);
 
     // Deleting a variant's footprint together with the variant works.
     let reply = edit(
@@ -212,7 +212,7 @@ fn part_from_a_datasheet() {
 
     let part_id: Id = serde_json::from_value(get(&mut host, "part:DRV1")["id"].clone()).unwrap();
     ask(&mut host, Request::ImportParts { parts: vec![part_id] }).unwrap();
-    assert!(host.doc.project().library.parts.contains(part_id), "ready to place");
+    assert!(host.session.project.doc.project().library.parts.contains(part_id), "ready to place");
 
     // Opening the open file again finds the same library; a copy of it is refused.
     let opened = lib(&mut host, LibraryRequest::Open { path: file.clone() }).unwrap();
@@ -221,7 +221,7 @@ fn part_from_a_datasheet() {
     std::fs::copy(&file, &copy).unwrap();
     let err = lib(&mut host, LibraryRequest::Open { path: copy }).unwrap_err();
     assert!(err.contains("keeps its id"), "{err}");
-    assert_eq!(host.libraries.len(), 2);
+    assert_eq!(host.session.libraries.len(), 2);
 }
 
 fn kinds(host: &mut HeadlessHost) -> Vec<(String, String)> {
@@ -246,12 +246,12 @@ fn libraries_belong_to_the_project() {
     lib(&mut host, LibraryRequest::Create { name: "Mine".into(), path: None }).unwrap();
     let mine = project_dir.join("Mine.pcblib");
     assert!(mine.exists());
-    assert_eq!(host.doc.project().libraries, std::slice::from_ref(&mine));
+    assert_eq!(host.session.project.doc.project().libraries, std::slice::from_ref(&mine));
     assert_eq!(
         kinds(&mut host),
         pairs(&[("Project Library", "project"), ("Built-in", "built_in"), ("Mine", "external")])
     );
-    assert!(host.doc.is_modified());
+    assert!(host.session.project.doc.is_modified());
 
     // Undo drops it (the next request syncs), redo brings it back.
     ask(&mut host, Request::Undo).unwrap();
@@ -266,8 +266,8 @@ fn libraries_belong_to_the_project() {
     let other = dir.path().join("libs").join("Other.pcblib");
     std::fs::create_dir_all(other.parent().unwrap()).unwrap();
     lib(&mut host, LibraryRequest::Save { library: "Mine".into(), path: Some(other.clone()) }).unwrap();
-    assert_eq!(host.doc.project().libraries, std::slice::from_ref(&other));
-    host.doc.save().unwrap();
+    assert_eq!(host.session.project.doc.project().libraries, std::slice::from_ref(&other));
+    host.session.project.doc.save().unwrap();
     let text = std::fs::read_to_string(project_dir.join("project.pcbproj")).unwrap();
     assert!(text.contains(r#""libraries": ["../libs/Other.pcblib"]"#), "{text}");
 
@@ -280,12 +280,12 @@ fn libraries_belong_to_the_project() {
     let err = lib(&mut host, LibraryRequest::Remove { library: "Other".into(), discard: false }).unwrap_err();
     assert!(err.contains("unsaved changes"), "{err}");
     lib(&mut host, LibraryRequest::Remove { library: "Other".into(), discard: true }).unwrap();
-    assert!(host.doc.project().libraries.is_empty());
+    assert!(host.session.project.doc.project().libraries.is_empty());
     assert!(lib(&mut host, LibraryRequest::Remove { library: "Built-in".into(), discard: false }).is_err());
 
     // A listed file that is gone: the project still opens, the library is reported missing.
     lib(&mut host, LibraryRequest::Open { path: "../libs/Other.pcblib".into() }).unwrap();
-    host.doc.save().unwrap();
+    host.session.project.doc.save().unwrap();
     std::fs::remove_file(&other).unwrap();
     let mut host = HeadlessHost::new(Document::open(&project_dir).unwrap());
     assert_eq!(
@@ -303,10 +303,10 @@ fn without_a_project_folder_new_libraries_wait_for_a_file() {
         kinds(&mut host),
         pairs(&[("Project Library", "project"), ("Built-in", "built_in"), ("Scratch", "unsaved")])
     );
-    assert!(host.doc.project().libraries.is_empty());
+    assert!(host.session.project.doc.project().libraries.is_empty());
     let file = dir.path().join("Scratch.pcblib");
     lib(&mut host, LibraryRequest::Save { library: "Scratch".into(), path: Some(file.clone()) }).unwrap();
-    assert_eq!(host.doc.project().libraries, [file]);
+    assert_eq!(host.session.project.doc.project().libraries, [file]);
     assert_eq!(
         kinds(&mut host),
         pairs(&[("Project Library", "project"), ("Built-in", "built_in"), ("Scratch", "external")])

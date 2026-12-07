@@ -29,9 +29,9 @@ fn import_replaces_the_project_and_saves() {
     assert_eq!(report["saved"], false, "{report}");
     assert!(report["skipped"].is_object(), "{report}");
 
-    let project = host.doc.project();
+    let project = host.session.project.doc.project();
     assert_eq!(project.name, "hier");
-    assert!(host.doc.path.is_none(), "the import is not saved yet");
+    assert!(host.session.project.doc.path.is_none(), "the import is not saved yet");
     let refdes: Vec<&str> = project.schematic.components.iter().map(|c| c.refdes.as_str()).collect();
     for r in ["R1", "R2", "R3"] {
         assert!(refdes.contains(&r), "{refdes:?}");
@@ -57,7 +57,7 @@ fn a_failed_import_keeps_the_project() {
     let mut host = HeadlessHost::new(Document::new(Project::new("Old")));
     let err = call(&mut host, Request::ImportKicadProject { path: "/nonexistent/x.kicad_pro".into() }).unwrap_err();
     assert!(!err.is_empty());
-    assert_eq!(host.doc.project().name, "Old");
+    assert_eq!(host.session.project.doc.project().name, "Old");
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn export_writes_a_kicad_project_that_imports_back() {
     assert!(files.contains(&"led.kicad_pcb") && files.contains(&"sym-lib-table"), "{reply}");
     assert!(reply["notes"].is_array(), "{reply}");
     let back = kicad::import_project(&out.join("led.kicad_pro")).unwrap().project;
-    assert_eq!(back.board.footprints.len(), host.doc.project().board.footprints.len());
+    assert_eq!(back.board.footprints.len(), host.session.project.doc.project().board.footprints.len());
 
     // A folder with other things in it is refused.
     std::fs::write(dir.path().join("mine.txt"), "").unwrap();

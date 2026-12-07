@@ -62,16 +62,72 @@ fn next_tab_id() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-/// A loaded library and its open item tabs.
-pub struct LibraryEditor {
+/// The app's state of a loaded library (or of the project's own): its open item tabs.
+/// The library itself is the session's; [`LibraryEditor`] and [`LibraryRef`] pair them.
+pub struct LibTabs {
+    /// The library's key in the session ([`PROJECT_LIB`]: the project's own).
     pub key: u64,
-    pub lib: LibraryDoc,
     pub tabs: Vec<ItemTab>,
     /// Validation issues and the revision they are of.
     issues: (u64, Vec<(Id, String)>),
     pub message: Option<String>,
     /// "Save a copy…" was clicked (read-only built-in library).
     pub save_copy: bool,
+}
+
+/// A loaded library with its tabs, for editing. Derefs to the tabs.
+pub struct LibraryEditor<'a> {
+    pub lib: &'a mut LibraryDoc,
+    pub ui: &'a mut LibTabs,
+}
+
+/// A loaded library with its tabs, to look at. Derefs to the tabs.
+#[derive(Clone, Copy)]
+pub struct LibraryRef<'a> {
+    pub lib: &'a LibraryDoc,
+    pub ui: &'a LibTabs,
+}
+
+impl std::ops::Deref for LibraryEditor<'_> {
+    type Target = LibTabs;
+
+    fn deref(&self) -> &LibTabs {
+        self.ui
+    }
+}
+
+impl std::ops::DerefMut for LibraryEditor<'_> {
+    fn deref_mut(&mut self) -> &mut LibTabs {
+        self.ui
+    }
+}
+
+impl std::ops::Deref for LibraryRef<'_> {
+    type Target = LibTabs;
+
+    fn deref(&self) -> &LibTabs {
+        self.ui
+    }
+}
+
+/// The session's loaded libraries with the app's tabs of each, for editing. `tabs` is
+/// brought in line first: a library loaded since gets its (empty) entry, the entries of
+/// unloaded ones go.
+pub fn editors<'a>(libs: &'a mut session::Libraries, tabs: &'a mut Vec<LibTabs>) -> Vec<LibraryEditor<'a>> {
+    tabs.retain(|t| libs.by_key(t.key).is_some());
+    for l in libs.iter() {
+        if !tabs.iter().any(|t| t.key == l.key) {
+            tabs.push(LibTabs::new(l.key));
+        }
+    }
+    let mut by_key: std::collections::HashMap<u64, &mut LibTabs> = tabs.iter_mut().map(|t| (t.key, t)).collect();
+    libs.iter_mut().filter_map(|l| Some(LibraryEditor { lib: &mut l.doc, ui: by_key.remove(&l.key)? })).collect()
+}
+
+/// The session's loaded libraries with the app's tabs of each (those that have an entry:
+/// [`editors`] makes them).
+pub fn refs<'a>(libs: &'a session::Libraries, tabs: &'a [LibTabs]) -> impl Iterator<Item = LibraryRef<'a>> {
+    libs.iter().filter_map(|l| Some(LibraryRef { lib: &l.doc, ui: tabs.iter().find(|t| t.key == l.key)? }))
 }
 
 /// One item tab: the item and its editor state (camera, selection, tool).
@@ -151,50 +207,14 @@ fn set_graphic(c: &mut Content, i: Id, shape: Shape) -> Result<(), String> {
     Ok(())
 }
 
-impl view::project_libs::HasLibrary for LibraryEditor {
-    fn library_doc(&self) -> &LibraryDoc {
-        &self.lib
-    }
-}
-
-impl LibraryEditor {
-    pub fn new(key: u64, lib: LibraryDoc) -> Self {
-        LibraryEditor { key, lib, tabs: Vec::new(), issues: (u64::MAX, Vec::new()), message: None, save_copy: false }
-    }
-
-    /// The built-in library: no file, and always loaded.
-    pub fn is_builtin(&self) -> bool {
-        self.lib.is_builtin()
+impl LibTabs {
+    pub fn new(key: u64) -> Self {
+        LibTabs { key, tabs: Vec::new(), issues: (u64::MAX, Vec::new()), message: None, save_copy: false }
     }
 
     /// The Project Library (the project's own document).
     pub fn is_project(&self) -> bool {
         self.key == PROJECT_LIB
-    }
-
-    /// The library's name as the user sees it.
-    pub fn title(&self) -> String {
-        if self.is_project() {
-            return "Project Library".into();
-        }
-        if self.is_builtin() {
-            return "Built-in Library".into();
-        }
-        format!("Library: {}", self.lib.name())
-    }
-
-    /// The name of an item of this library.
-    pub fn item_name(&self, open: Open) -> Option<&str> {
-        let lib = self.lib.library();
-        match open {
-            Open::Item(Item::Symbol(id)) => lib.symbols.get(id).map(|s| s.name.as_str()),
-            Open::Item(Item::Footprint(id)) => lib.footprints.get(id).map(|f| f.name.as_str()),
-            Open::Part(id) => lib.parts.get(id).map(|p| p.name.as_str()),
-        }
-    }
-
-    pub fn exists(&self, open: Open) -> bool {
-        self.item_name(open).is_some()
     }
 
     pub fn tab(&self, id: u64) -> Option<&ItemTab> {
@@ -210,30 +230,96 @@ impl LibraryEditor {
         self.tabs.iter().find(|t| t.open == open)
     }
 
+    pub fn remove_tab(&mut self, id: u64) {
+        self.tabs.retain(|t| t.id != id);
+    }
+}
+
+impl<'a> LibraryRef<'a> {
+    /// The built-in library: no file, and always loaded.
+    pub fn is_builtin(&self) -> bool {
+        self.lib.is_builtin()
+    }
+
+    /// The library's name as the user sees it.
+    pub fn title(&self) -> String {
+        if self.is_project() {
+            return "Project Library".into();
+        }
+        if self.is_builtin() {
+            return "Built-in Library".into();
+        }
+        format!("Library: {}", self.lib.name())
+    }
+
+    /// The name of an item of this library.
+    pub fn item_name(&self, open: Open) -> Option<&'a str> {
+        let lib = self.lib.library();
+        match open {
+            Open::Item(Item::Symbol(id)) => lib.symbols.get(id).map(|s| s.name.as_str()),
+            Open::Item(Item::Footprint(id)) => lib.footprints.get(id).map(|f| f.name.as_str()),
+            Open::Part(id) => lib.parts.get(id).map(|p| p.name.as_str()),
+        }
+    }
+
+    pub fn exists(&self, open: Open) -> bool {
+        self.item_name(open).is_some()
+    }
+
+    /// Its tabs, for as long as the library is borrowed.
+    pub fn tabs(self) -> &'a [ItemTab] {
+        &self.ui.tabs
+    }
+
+    /// Tab `id`, for as long as the library is borrowed.
+    pub fn tab(self, id: u64) -> Option<&'a ItemTab> {
+        self.ui.tabs.iter().find(|t| t.id == id)
+    }
+}
+
+impl<'a> LibraryEditor<'a> {
+    /// This library, to look at.
+    pub fn as_ref(&self) -> LibraryRef<'_> {
+        LibraryRef { lib: self.lib, ui: self.ui }
+    }
+
+    pub fn exists(&self, open: Open) -> bool {
+        self.as_ref().exists(open)
+    }
+
     /// A new tab showing `open`. Returns its id.
     pub fn add_tab(&mut self, open: Open, preview: bool) -> u64 {
         let id = next_tab_id();
-        self.tabs.push(ItemTab::new(id, open, preview));
+        self.ui.tabs.push(ItemTab::new(id, open, preview));
         self.editor(id).expect("just added").set_open(open);
         id
     }
 
-    pub fn remove_tab(&mut self, id: u64) {
-        self.tabs.retain(|t| t.id != id);
-    }
-
     /// Tab `id` with this library, for editing.
     pub fn editor(&mut self, id: u64) -> Option<ItemEditor<'_>> {
-        let tab = self.tabs.iter_mut().find(|t| t.id == id)?;
-        Some(ItemEditor { lib: &mut self.lib, message: &mut self.message, save_copy: &mut self.save_copy, tab })
+        let ui = &mut *self.ui;
+        let tab = ui.tabs.iter_mut().find(|t| t.id == id)?;
+        Some(ItemEditor { lib: self.lib, message: &mut ui.message, save_copy: &mut ui.save_copy, tab })
+    }
+
+    /// Tab `id` with this library, for editing for as long as the library is borrowed.
+    pub fn into_editor(self, id: u64) -> Option<ItemEditor<'a>> {
+        let ui = self.ui;
+        let tab = ui.tabs.iter_mut().find(|t| t.id == id)?;
+        Some(ItemEditor { lib: self.lib, message: &mut ui.message, save_copy: &mut ui.save_copy, tab })
+    }
+
+    /// Tab `id`, for as long as the library is borrowed.
+    pub fn into_tab_mut(self, id: u64) -> Option<&'a mut ItemTab> {
+        self.ui.tabs.iter_mut().find(|t| t.id == id)
     }
 
     /// Validation issues of the library (part, message), recomputed when it changed.
     pub fn issues(&mut self) -> &[(Id, String)] {
-        if self.issues.0 != self.lib.doc.revision {
-            self.issues = (self.lib.doc.revision, self.lib.library().issues());
+        if self.ui.issues.0 != self.lib.doc.revision {
+            self.ui.issues = (self.lib.doc.revision, self.lib.library().issues());
         }
-        &self.issues.1
+        &self.ui.issues.1
     }
 
     /// The library summary (Overview panel).
@@ -255,7 +341,7 @@ impl LibraryEditor {
 
 impl ItemTab {
     /// The status bar's hint for this tab of `lib`.
-    pub fn status_hint(&self, lib: &LibraryEditor) -> Hint {
+    pub fn status_hint(&self, lib: LibraryRef) -> Hint {
         Hint::new(match self.placer.tool {
             _ if lib.lib.doc.read_only.is_some() => READ_ONLY,
             _ if self.array.is_some() => "Array: set it up in Properties · Enter creates · Esc cancels",
@@ -1849,7 +1935,8 @@ mod tests {
 
     #[test]
     fn a_tab_sees_its_item_deleted() {
-        let mut ed = LibraryEditor::new(0, LibraryDoc::new(builtin::builtin_library()));
+        let (mut lib, mut ui) = (LibraryDoc::new(builtin::builtin_library()), LibTabs::new(1));
+        let mut ed = LibraryEditor { lib: &mut lib, ui: &mut ui };
         let ObjectId::LibPart(copy) = ed.lib.duplicate(ObjectId::LibPart(builtin::PART_LED)).unwrap() else { panic!() };
         let tab = ed.add_tab(Open::Part(copy), true);
         assert_eq!(ed.tab_of(Open::Part(copy)).map(|t| t.id), Some(tab));

@@ -22,7 +22,7 @@ fn exports_into_the_project_folder() {
 
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("demo");
-    host.doc.save_as(&dir).unwrap();
+    host.session.project.doc.save_as(&dir).unwrap();
     let v = ask(&mut host, Request::ExportGerber { assembly: None }).unwrap();
     let files = v["files"].as_array().unwrap();
     assert!(files.iter().any(|f| f["label"] == "Top Copper"), "{v}");
@@ -41,7 +41,7 @@ fn exports_into_the_project_folder() {
     // A preset given is kept (one undo step).
     let v = ask(&mut host, Request::ExportGerber { assembly: Some(model::AssemblyPreset::Jlcpcb) }).unwrap();
     assert_eq!(v["assembly_preset"], "JLCPCB");
-    assert_eq!(host.doc.project().board.assembly, model::AssemblyPreset::Jlcpcb);
+    assert_eq!(host.session.project.doc.project().board.assembly, model::AssemblyPreset::Jlcpcb);
     let bom = v["assembly"].as_array().unwrap().iter().find(|f| f["label"] == "Bill of Materials").unwrap();
     let text = std::fs::read_to_string(dir.join("output/assembly").join(bom["name"].as_str().unwrap())).unwrap();
     assert!(text.starts_with("Comment,Designator,Footprint,LCSC Part #"), "{text}");

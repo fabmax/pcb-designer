@@ -41,7 +41,7 @@ fn findings_are_excluded_by_key_and_rated() {
     assert!(problems(&mut host, false).is_empty());
     let all = problems(&mut host, true);
     assert_eq!(all[0]["excluded"], true);
-    assert_eq!(host.doc.project().schematic.erc.exclusions[0].comment, "test point");
+    assert_eq!(host.session.project.doc.project().schematic.erc.exclusions[0].comment, "test point");
     assert!(
         ask(&mut host, Request::ExcludeFindings { keys: vec!["nope".into()], comment: String::new(), include: false })
             .is_err()
