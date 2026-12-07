@@ -121,7 +121,7 @@ struct BoardLayers {
     copper: Vec<LayerId>,
     vias: RLayer,
     holes: RLayer,
-    /// Pad numbers up to high zoom (`through` is the menu's "Pad numbers"; the sides
+    /// Pad numbers up to high zoom (`through` is the menu's "Pad names"; the sides
     /// show with it).
     pad_numbers: PadText,
     /// Track net names, per copper layer.
@@ -354,7 +354,7 @@ impl View {
                     add(&mut scene, id);
                 }
                 add(&mut scene, LayerId::OUTLINE);
-                let pad_numbers = PadText::add(&mut scene, "Pad numbers");
+                let pad_numbers = PadText::add(&mut scene, "Pad names");
                 for r in pad_numbers.all() {
                     scene.layer_mut(r).min_zoom = 25.0;
                     // Further in, the net labels draw the pad numbers.

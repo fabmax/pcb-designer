@@ -1233,7 +1233,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
 - Pad text goes to a layer per copper side (`PadText`: through-hole, top SMD, bottom
   SMD), for both the pad numbers and the zoomed-in pad net names, so it fades and hides
   with its pad. The side layers are `shown_with` the through-hole one, the menu's "Pad
-  numbers" (its name is saved in workspaces: don't rename it).
+  names".
 - Hidden objects (Only) are left out of hit testing, box selection and net highlighting
   (`View::is_inactive_layer`; footprints on the hidden side unless they have
   through-hole pads); faded ones rank after active ones of the same hit bucket.
@@ -1252,12 +1252,12 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   a viewport more each side), from the view's R-tree, so a large board stays cheap. It's
   redrawn when the viewport leaves that area, the zoom crosses a 15% step, the board or
   its copper changes (`apply_objects`, `redraw_users`, `set_copper` and `rebuild` drop
-  it) or a copper layer's or "Pad numbers"' visibility changes. From 25 px/mm, straight
+  it) or a copper layer's or "Pad names"' visibility changes. From 25 px/mm, straight
   tracks get their net along them (upright, 0.6 of the width, at least 8 px; at the
   middle and at fixed places either side, so labels don't swim as the view pans; not
   where the text would touch a pad on the layer). Each copper layer has its own label
   layer right above it, so higher copper covers a lower track's name. From 50 px/mm the
-  labels draw the pad numbers too (the static "Pad numbers" layer has `max_zoom`), with
+  labels draw the pad numbers too (the static "Pad names" layer has `max_zoom`), with
   the net below the number on pads that have one, along the longer side, both shrunk to
   fit the pad. The label layers aren't user layers (not in menus, prints or saved
   visibility). Highlights leave the pad numbers out (a copy would sit beside the
