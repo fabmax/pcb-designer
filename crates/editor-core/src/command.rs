@@ -405,6 +405,19 @@ pub enum Command {
     Update {
         objects: Vec<Object>,
     },
+    /// Move, turn or mirror elements (pins, pads, graphics, texts) inside a library symbol
+    /// or footprint (`item`: a `lib_symbol` or `lib_footprint`) by `transform` (mirror
+    /// across the Y axis, then rotate, then translate).
+    TransformElements {
+        item: ObjectId,
+        elements: Vec<Elem>,
+        transform: Transform,
+    },
+    /// Delete elements inside a library symbol or footprint.
+    DeleteElements {
+        item: ObjectId,
+        elements: Vec<Elem>,
+    },
     /// Add a library file to the project's External Libraries (an absolute path).
     AddLibrary {
         path: std::path::PathBuf,
@@ -477,6 +490,15 @@ impl Command {
             Command::Paste { .. } => "Paste".into(),
             Command::MoveToSheet { ids, .. } => format!("Move {} object(s) to another sheet", ids.len()),
             Command::Duplicate { ids, .. } => format!("Duplicate {} object(s)", ids.len()),
+            Command::TransformElements { elements, transform, .. } => {
+                let how = match (transform.mirror, transform.rotation == Angle::ZERO) {
+                    (true, _) => "Mirror",
+                    (false, false) => "Rotate",
+                    (false, true) => "Move",
+                };
+                format!("{how} {} element(s)", elements.len())
+            }
+            Command::DeleteElements { elements, .. } => format!("Delete {} element(s)", elements.len()),
             Command::AddLibrary { path } => format!("Add library {}", file_name(path)),
             Command::RemoveLibrary { path } => format!("Remove library {}", file_name(path)),
             Command::RelinkLibrary { to, .. } => format!("Relink library to {}", file_name(to)),
@@ -1048,6 +1070,25 @@ impl Command {
                 }
                 Ok(())
             }
+            Command::TransformElements { item, elements, transform } => tx.update(item, |o| {
+                match o {
+                    Object::LibSymbol(s) => crate::elements::transform_symbol(s, &elements, &transform),
+                    Object::LibFootprint(f) => crate::elements::transform_footprint(f, &elements, &transform),
+                    _ => Err("elements are those of a library symbol or footprint".into()),
+                }
+                .map_err(CommandError::Invalid)
+            }),
+            Command::DeleteElements { item, elements } => tx.update(item, |o| match o {
+                Object::LibSymbol(s) => {
+                    crate::elements::remove_from_symbol(s, &elements);
+                    Ok(())
+                }
+                Object::LibFootprint(f) => {
+                    crate::elements::remove_from_footprint(f, &elements);
+                    Ok(())
+                }
+                _ => Err(CommandError::Invalid("elements are those of a library symbol or footprint".into())),
+            }),
             Command::AddLibrary { path } => {
                 let path = library_path(path)?;
                 let mut list = tx.project().libraries.clone();

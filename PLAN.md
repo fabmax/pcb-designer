@@ -80,6 +80,14 @@ things to do **later**.
   after a deletion. In JSON an element's id may be left out (a new one): MCP's
   `edit_library` also takes a symbol's bare shapes and texts. Old stored hashes follow
   as in format 2.
+- Element edits (`editor_core::elements`): `TransformElements {item, elements, transform}`
+  and `DeleteElements` move, turn, mirror and delete pins, pads, graphics and texts
+  (`model::Elem`) inside a `lib_symbol` / `lib_footprint`, with the rules in one place (a
+  mirrored pad turns the other way, a polygon pad's outline mirrors). The library
+  editors' drags and keys run them (`view::item::edit_command`); the same functions work
+  on a copy (`item::apply`: a paste moved into place). Undo still records the whole
+  symbol or footprint. Adding elements, pastes and property edits are `Update`s of the
+  whole object (`update_item`): Later.
 - Categories: `Part`, `Symbol` and `Footprint` each have a plain-text `category` (empty:
   none; not written then). There is no list of categories: `Library::categories` derives
   them (parts and symbols share one vocabulary, footprints have their own).
@@ -2854,6 +2862,19 @@ defers.
   and docs too); quit and unsaved-changes prompts across windows; `--screenshot` /
   `--script`. Loses the crash isolation of separate processes. Several days, mostly the
   `PcbApp` split.
+- A GUI-free session layer, before the two entries above (several windows, several
+  projects): what one open project is, without egui, between `editor-core` and
+  `view`: the editor, the derived data (connectivity, copper, DRC), the open
+  libraries (`view::project_libs`), the selection per view, the simulation runs
+  (`sim_ui::SimPanel`'s queue, stale check and tuner) and the import services (KiCad
+  catalog and downloads, LCSC). Today `PcbApp` (68 fields) and `mcp::HeadlessHost` each
+  hold a copy, the controllers sit in egui panels holding MCP `Responder`s, and
+  `Document` owns the scenes (a headless agent and every open library build them all).
+  The session implements `mcp::Host` once; views subscribe to its `ChangeSet`s (one per
+  window, created when shown); the app keeps the shell. That split is the one the
+  entries above need: per-project state is the session, per-window state the views,
+  tiles and panels, and MCP's "which project" is "which session". Start with what
+  exists twice (the simulation controller, the libraries).
 - Remove weird items in native macOS Edit menu: Autofill, Start dictation, Emoji and symbols?
   Is that even possible? It seems to be there in any app...
 - CJK text in the editor views: the canvas font (`render::font`, SDF) has Latin only, so

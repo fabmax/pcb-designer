@@ -1,7 +1,8 @@
 //! Editing one library item (a symbol or a footprint) on a canvas.
 //!
 //! * [`Elem`] identifies a pin, pad, graphic or text inside the item.
-//! * [`apply_symbol`] / [`apply_footprint`] perform generic [`Edit`]s on item content.
+//! * [`edit_command`] turns generic [`Edit`]s into the commands on an item's elements
+//!   (`editor_core::elements`); [`apply`] does the same to a copy of its content.
 //! * [`ItemView`] draws the item with per-element hit testing and highlights.
 //! * [`ItemTarget`] connects both to [`Interaction`](crate::Interaction): every change is an
 //!   `update` command on the library document, so undo works as everywhere else.
@@ -69,14 +70,7 @@ impl PartPreview {
     }
 }
 
-/// An element inside a symbol or footprint, by its id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Elem {
-    Pin(Id),
-    Pad(Id),
-    Graphic(Id),
-    Text(Id),
-}
+pub use model::Elem;
 
 /// Current content of the edited item.
 #[derive(Clone, Debug, PartialEq)]
@@ -189,93 +183,30 @@ fn edit_ids<I: Copy>(edit: &Edit<I>) -> &[I] {
     }
 }
 
-pub fn apply_symbol(sym: &mut Symbol, edit: &Edit<Elem>) -> Result<(), String> {
-    let ids = edit_ids(edit);
-    let Some(t) = edit_transform(edit) else {
-        for &e in ids {
-            if let Elem::Pin(id) = e {
-                sym.pins.remove(id);
-            }
-        }
-        for &e in ids {
-            match e {
-                Elem::Graphic(id) => drop(sym.graphics.remove(id)),
-                Elem::Text(id) => drop(sym.texts.remove(id)),
-                _ => {}
-            }
-        }
-        return Ok(());
-    };
-    for &e in ids {
-        match e {
-            Elem::Pin(id) => {
-                let pin = sym.pins.get_mut(id).ok_or("pin not found")?;
-                pin.pos = t.point(pin.pos);
-                pin.direction = t.angle(pin.direction);
-            }
-            Elem::Graphic(i) => {
-                let g = sym.graphics.get_mut(i).ok_or("graphic not found")?;
-                g.shape = g.shape.transformed(&t);
-            }
-            Elem::Text(i) => {
-                let tx = sym.texts.get_mut(i).ok_or("text not found")?;
-                tx.text = tx.text.transformed(&t);
-            }
-            Elem::Pad(_) => return Err("symbols have no pads".into()),
-        }
-    }
-    Ok(())
-}
-
-pub fn apply_footprint(fp: &mut Footprint, edit: &Edit<Elem>) -> Result<(), String> {
-    let ids = edit_ids(edit);
-    let Some(t) = edit_transform(edit) else {
-        for &e in ids {
-            if let Elem::Pad(id) = e {
-                fp.pads.remove(id);
-            }
-        }
-        for &e in ids {
-            match e {
-                Elem::Graphic(id) => drop(fp.graphics.remove(id)),
-                Elem::Text(id) => drop(fp.texts.remove(id)),
-                _ => {}
-            }
-        }
-        return Ok(());
-    };
-    for &e in ids {
-        match e {
-            Elem::Pad(id) => {
-                let pad = fp.pads.get_mut(id).ok_or("pad not found")?;
-                pad.pos = t.point(pad.pos);
-                let r = if t.mirror { Angle::deg(-pad.rotation.degrees()) } else { pad.rotation };
-                pad.rotation = r.rotated_by(t.rotation);
-                if t.mirror
-                    && let PadShape::Polygon { points } = &mut pad.shape
-                {
-                    points.iter_mut().for_each(|p| p.x = -p.x);
-                }
-            }
-            Elem::Graphic(i) => {
-                let g = fp.graphics.get_mut(i).ok_or("graphic not found")?;
-                g.shape = g.shape.transformed(&t);
-            }
-            Elem::Text(i) => {
-                let tx = fp.texts.get_mut(i).ok_or("text not found")?;
-                tx.text = tx.text.transformed(&t);
-            }
-            Elem::Pin(_) => return Err("footprints have no pins".into()),
-        }
-    }
-    Ok(())
-}
-
-/// Apply `edit` to an item's content.
+/// Apply `edit` to a copy of an item's content (what [`edit_command`] does to the item).
 pub fn apply(content: &mut Content, edit: &Edit<Elem>) -> Result<(), String> {
-    match content {
-        Content::Symbol(s) => apply_symbol(s, edit),
-        Content::Footprint(f) => apply_footprint(f, edit),
+    use editor_core::elements;
+    let ids = edit_ids(edit);
+    match (content, edit_transform(edit)) {
+        (Content::Symbol(s), Some(t)) => elements::transform_symbol(s, ids, &t),
+        (Content::Footprint(f), Some(t)) => elements::transform_footprint(f, ids, &t),
+        (Content::Symbol(s), None) => {
+            elements::remove_from_symbol(s, ids);
+            Ok(())
+        }
+        (Content::Footprint(f), None) => {
+            elements::remove_from_footprint(f, ids);
+            Ok(())
+        }
+    }
+}
+
+/// The command for `edit` on the elements of `item`.
+pub fn edit_command(item: Item, edit: &Edit<Elem>) -> Command {
+    let (item, elements) = (item.object_id(), edit_ids(edit).to_vec());
+    match edit_transform(edit) {
+        Some(transform) => Command::TransformElements { item, elements, transform },
+        None => Command::DeleteElements { item, elements },
     }
 }
 
@@ -962,7 +893,7 @@ impl Target for ItemTarget<'_> {
 
     fn edit(&mut self, edit: Edit<Elem>, group: Option<u64>) -> Result<Option<String>, String> {
         let item = self.view.item().ok_or("nothing is being edited")?;
-        update_item(self.doc, item, group, |c| apply(c, &edit))?;
+        self.doc.execute_grouped(edit_command(item, &edit), group).map_err(|e| e.to_string())?;
         self.view.sync(self.doc);
         Ok(None)
     }

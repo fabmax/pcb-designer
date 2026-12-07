@@ -14,6 +14,7 @@ pub mod connectivity;
 pub mod copper;
 pub mod drc;
 pub mod editor;
+pub mod elements;
 pub mod erc;
 pub mod fab;
 pub mod fillet;

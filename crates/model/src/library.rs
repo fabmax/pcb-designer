@@ -83,6 +83,17 @@ pub fn element_id(owner: Id, kind: &str, index: usize) -> Id {
     Id::derived(&[&owner.to_string(), kind, &index.to_string()])
 }
 
+/// An element inside a symbol or footprint, by its id. Serialized as
+/// `{"type": "pin", "id": "..."}`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "type", content = "id", rename_all = "snake_case")]
+pub enum Elem {
+    Pin(Id),
+    Pad(Id),
+    Graphic(Id),
+    Text(Id),
+}
+
 /// A drawing of a symbol.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SymbolGraphic {

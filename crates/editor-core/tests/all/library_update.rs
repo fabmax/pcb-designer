@@ -177,3 +177,37 @@ fn only_connecting_library_edits_affect_connectivity() {
     sym.pins.get_mut(pin).unwrap().name = "X".into();
     assert!(affects(&mut ed, Object::LibSymbol(sym)));
 }
+
+/// Elements inside a library symbol or footprint are edited by command, by id.
+#[test]
+fn elements_of_library_items_are_edited_by_command() {
+    let lib = builtin::builtin_library();
+    let mut project = Project::new("t");
+    project.library = lib;
+    let mut ed = Editor::new(project);
+    let sym = ed.project().library.symbols.iter().next().unwrap().clone();
+    let item = ObjectId::LibSymbol(sym.id);
+    let (pin, graphic, text) = (sym.pins[0].clone(), sym.graphics[0].clone(), sym.texts[0].clone());
+    let elements = vec![Elem::Pin(pin.id), Elem::Graphic(graphic.id), Elem::Text(text.id)];
+    let by = Point::mm(2.54, 0.0);
+    let transform = Transform::new(by, Angle::ZERO, false);
+    ed.execute(Command::TransformElements { item, elements: elements.clone(), transform }).unwrap();
+    let now = |ed: &Editor| ed.project().library.symbols.get(sym.id).unwrap().clone();
+    assert_eq!(now(&ed).pins.get(pin.id).unwrap().pos, pin.pos + by);
+    assert_eq!(now(&ed).graphics.get(graphic.id).unwrap().shape, graphic.shape.transformed(&transform));
+    assert_eq!(now(&ed).texts.get(text.id).unwrap().text.pos, text.text.pos + by);
+    assert_eq!(now(&ed).graphics.len(), sym.graphics.len(), "the others stay");
+
+    // An element of the wrong kind or item is refused; nothing changes.
+    let pad = Command::TransformElements { item, elements: vec![Elem::Pad(Id::new())], transform };
+    assert!(ed.execute(pad).is_err());
+    let wire = ObjectId::Wire(Id::new());
+    assert!(ed.execute(Command::DeleteElements { item: wire, elements: elements.clone() }).is_err());
+
+    ed.execute(Command::DeleteElements { item, elements: vec![Elem::Graphic(graphic.id)] }).unwrap();
+    assert!(!now(&ed).graphics.contains(graphic.id));
+    assert_eq!(now(&ed).graphics.len(), sym.graphics.len() - 1);
+    ed.undo().unwrap();
+    ed.undo().unwrap();
+    assert_eq!(now(&ed), sym);
+}
