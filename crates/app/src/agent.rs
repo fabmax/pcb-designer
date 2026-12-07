@@ -8,11 +8,10 @@ use mcp::host::{KicadImport as KicadJob, Responder, render_png};
 use mcp::{Call, Host, McpServer, Relay, Reply};
 use model::ObjectId;
 use render::offscreen::Offscreen;
-use serde_json::{Value, json};
+use serde_json::Value;
 use view::ViewId;
 
 use crate::app::Panes;
-use crate::kicad_import::KicadImport;
 use crate::sim_ui::SimPanel;
 
 pub const DEFAULT_PORT: u16 = 7340;
@@ -88,7 +87,16 @@ pub struct Agent {
     /// entry learns how they ended.
     pending: Vec<(u64, Relay)>,
     next_seq: u64,
+    /// Agents waiting for the KiCad libraries' download going on.
+    kicad_downloads: Vec<Responder>,
+    /// Agents' LCSC imports being fetched.
+    #[cfg(not(target_arch = "wasm32"))]
+    lcsc_imports: Vec<LcscJob>,
 }
+
+/// An agent's LCSC import: the request, where the answer goes, the parts being fetched.
+#[cfg(not(target_arch = "wasm32"))]
+type LcscJob = (mcp::host::LcscImport, Responder, session::background::Job<easyeda::Imported>);
 
 impl Agent {
     pub fn new(port: u16) -> Self {
@@ -100,6 +108,9 @@ impl Agent {
             note: None,
             activity: Default::default(),
             pending: Vec::new(),
+            kicad_downloads: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            lcsc_imports: Vec::new(),
             next_seq: 0,
         }
     }
@@ -163,6 +174,31 @@ impl Agent {
         }
     }
 
+    /// An agent's LCSC import whose parts are fetched, for the app to insert and answer.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn lcsc_fetched(&mut self, ctx: &egui::Context) -> Option<crate::lcsc_import::Done> {
+        if !self.lcsc_imports.is_empty() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        let i = self.lcsc_imports.iter().position(|(_, _, job)| job.is_finished())?;
+        let (request, reply, job) = self.lcsc_imports.remove(i);
+        let failed = |_| easyeda::Imported { errors: vec!["the download failed".into()], ..Default::default() };
+        Some(crate::lcsc_import::Done::Agent(request, job.join().unwrap_or_else(failed), reply))
+    }
+
+    /// The KiCad libraries' download ended: the agents waiting for it get their answer.
+    pub fn kicad_downloaded(
+        &mut self,
+        result: &Result<(kicad::download::Installed, bool), kicad::download::DownloadError>,
+    ) {
+        for reply in self.kicad_downloads.drain(..) {
+            let _ = reply.send(match result {
+                Ok((installed, fresh)) => Ok(mcp::Reply::Json(mcp::host::kicad_download_reply(installed, *fresh))),
+                Err(e) => Err(e.to_string()),
+            });
+        }
+    }
+
     /// Answer queued requests. Call once per frame when no interaction is in progress.
     /// KiCad imports and library requests are returned for the app to run (they change
     /// the open libraries).
@@ -171,14 +207,31 @@ impl Agent {
         ctx: &egui::Context,
         session: &mut session::Session,
         panes: &mut Panes,
-        kicad: &mut KicadImport,
+        kicad: &mut session::KicadLibraries,
+        #[cfg(not(target_arch = "wasm32"))] lcsc: &std::sync::Arc<session::lcsc::Lcsc>,
         sim: (&mut SimPanel, sim::EngineSettings),
     ) -> Vec<Job> {
         let Some((_, rx)) = &self.server else { return Vec::new() };
         let mut jobs = Vec::new();
         let (sim, engine) = sim;
         let offscreen = &mut self.offscreen;
-        let mut host = AppHost { ctx, session, panes, offscreen, kicad, jobs: &mut jobs, sim, engine };
+        let kicad_libs = kicad;
+        let kicad_downloads = &mut self.kicad_downloads;
+        let mut host = AppHost {
+            ctx,
+            session,
+            panes,
+            offscreen,
+            kicad_libs,
+            kicad_downloads,
+            #[cfg(not(target_arch = "wasm32"))]
+            lcsc,
+            #[cfg(not(target_arch = "wasm32"))]
+            lcsc_imports: &mut self.lcsc_imports,
+            jobs: &mut jobs,
+            sim,
+            engine,
+        };
         while let Ok(mut call) = rx.try_recv() {
             let (reply, relay) = Relay::new(call.reply);
             call.reply = reply;
@@ -230,7 +283,12 @@ struct AppHost<'a> {
     session: &'a mut session::Session,
     panes: &'a mut Panes,
     offscreen: &'a mut Option<Offscreen>,
-    kicad: &'a mut KicadImport,
+    kicad_libs: &'a mut session::KicadLibraries,
+    kicad_downloads: &'a mut Vec<Responder>,
+    #[cfg(not(target_arch = "wasm32"))]
+    lcsc: &'a std::sync::Arc<session::lcsc::Lcsc>,
+    #[cfg(not(target_arch = "wasm32"))]
+    lcsc_imports: &'a mut Vec<LcscJob>,
     jobs: &'a mut Vec<Job>,
     sim: &'a mut SimPanel,
     /// Where ngspice is and how to run it.
@@ -294,11 +352,7 @@ impl Host for AppHost<'_> {
     }
 
     fn kicad_search(&mut self, query: &str, footprints: bool, limit: usize) -> Result<Value, String> {
-        let (results, symbols, fps) = self.kicad.search(query, footprints, limit);
-        if symbols + fps == 0 {
-            return Err("no KiCad libraries found; download them with download_kicad_libraries".into());
-        }
-        Ok(json!({ "results": results, "truncated": results.len() >= limit }))
+        mcp::host::kicad_search(self.kicad_libs, query, footprints, limit)
     }
 
     fn kicad_import(&mut self, request: KicadJob, reply: Responder) {
@@ -315,7 +369,12 @@ impl Host for AppHost<'_> {
             let _ = reply.send(Err(LCSC_OFF.into()));
             return;
         }
-        self.kicad.lcsc.agent_search(query, page, reply);
+        // Answered from a background thread; nobody waits for the job.
+        let lcsc = self.lcsc.clone();
+        let _ = session::background::spawn(move || {
+            let result = lcsc.search_now(&query, page);
+            let _ = reply.send(result.map(|p| mcp::Reply::Json(mcp::host::lcsc_search_reply(&p, page))));
+        });
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -324,12 +383,18 @@ impl Host for AppHost<'_> {
             let _ = reply.send(Err(LCSC_OFF.into()));
             return;
         }
-        self.kicad.lcsc.agent_import(request, reply);
+        // Fetched in the background, then inserted by the app (`Agent::lcsc_fetched`).
+        let job = self.lcsc.import(request.codes.clone());
+        self.lcsc_imports.push((request, reply, job));
         self.ctx.request_repaint();
     }
 
     fn kicad_download(&mut self, update: bool, reply: Responder) {
-        self.kicad.start_download(self.ctx, update, None, Some(reply));
+        match self.kicad_libs.start_download(update, None) {
+            // Answered when the download ends (`Agent::kicad_downloaded`).
+            Ok(()) => self.kicad_downloads.push(reply),
+            Err(e) => _ = reply.send(Err(e)),
+        }
     }
 
     fn window_screenshot(&mut self, reply: Responder) {

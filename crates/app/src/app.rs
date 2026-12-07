@@ -34,7 +34,7 @@ use crate::dock::{Dock, DropZone, Group as DockGroup, Panel, Side, Unseen};
 use crate::icons::{self, Icon};
 use crate::item_tabs;
 use crate::keymap::{Action, Context, Keymap, Shortcut};
-use crate::kicad_import::{ImportAction, KicadImport, Origin};
+use crate::kicad_import::{ImportAction, KicadImport, KicadUi, Origin};
 use crate::library::{self, ItemEditor, ItemTab, LibTabs, LibraryEditor, LibraryRef, Open, PROJECT_LIB};
 use crate::menu::{self, Cmd, Menu, MenuState};
 use crate::messages;
@@ -525,6 +525,12 @@ pub struct PcbApp {
     import_report: Option<ImportReport>,
     agent: Agent,
     kicad: KicadImport,
+    /// KiCad's libraries (folders, catalog, downloads): the import window shows them,
+    /// agents search and import from them.
+    kicad_libs: session::KicadLibraries,
+    /// LCSC's parts as a source (replaced when the settings move its cache).
+    #[cfg(not(target_arch = "wasm32"))]
+    lcsc: std::sync::Arc<session::lcsc::Lcsc>,
     /// Schematic creation tools.
     sch: SchPlacer,
     /// Asking for the name of a new bus or of a signal leaving one.
@@ -659,13 +665,19 @@ impl PcbApp {
         let mcp_port = opts.mcp.unwrap_or(settings.mcp.port);
         let start_mcp = opts.mcp.is_some() || (settings.mcp.start && opts.screenshot.is_none());
         let kicad_root = settings.kicad_dir();
-        let mut kicad = KicadImport::new(opts.kicad_paths.clone(), kicad_root.clone());
-        kicad.set_lcsc(!settings.no_lcsc);
-        kicad.set_folders(&settings.kicad_folders);
+        // LCSC's parts as a source: the import window and agents share it.
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(dir) = settings.lcsc_cache() {
-            kicad.lcsc.set_cache(dir);
-        }
+        let lcsc = lcsc_service(&settings);
+        let mut kicad = KicadImport::new(
+            #[cfg(not(target_arch = "wasm32"))]
+            lcsc.clone(),
+        );
+        kicad.set_lcsc(!settings.no_lcsc);
+        let mut kicad_libs = session::KicadLibraries::new(opts.kicad_paths.clone(), kicad_root.clone());
+        kicad_libs.set_folders(&settings.kicad_folders);
+        // Its background work (scans, downloads) repaints when it has news.
+        let repaint = cc.egui_ctx.clone();
+        kicad_libs.set_wake(std::sync::Arc::new(move || repaint.request_repaint()));
         // Remembered tool settings come with the project's workspace.
         let sch = SchPlacer::default();
         let pcb = PcbPlacer::default();
@@ -721,6 +733,9 @@ impl PcbApp {
             import_report,
             agent: Agent::new(mcp_port),
             kicad,
+            kicad_libs,
+            #[cfg(not(target_arch = "wasm32"))]
+            lcsc,
             sch,
             name_prompt: None,
             sheet_picker: None,
@@ -764,7 +779,7 @@ impl PcbApp {
         for name in &opts.kicad_pick {
             match name.strip_prefix("footprint:") {
                 Some(f) => app.kicad.pick_footprint(f),
-                None => app.kicad.pick_symbol(name),
+                None => KicadUi::of(&mut app.kicad_libs, &mut app.kicad).pick_symbol(name),
             }
         }
         if let Some(q) = &opts.kicad_query {
@@ -2740,14 +2755,14 @@ impl PcbApp {
         new_name: &str,
         req: &kicad::Request,
     ) -> Result<(u64, kicad::Imported, usize, usize), String> {
-        let imported = self.kicad.import(req);
+        let imported = self.kicad_libs.import(req);
         let (key, added, replaced) = self.import_into(target, new_name, &imported)?;
         Ok((key, imported, added, replaced))
     }
 
     /// Import from the KiCad window.
     fn run_kicad_import(&mut self, target: Option<u64>, req: kicad::Request) {
-        let imported = self.kicad.import(&req);
+        let imported = self.kicad_libs.import(&req);
         self.finish_import(target, "KiCad", imported);
     }
 
@@ -2804,7 +2819,7 @@ impl PcbApp {
 
     /// Answer an agent's KiCad import.
     fn agent_kicad_import(&mut self, job: mcp::host::KicadImport) -> Result<serde_json::Value, String> {
-        let req = mcp::host::kicad_request(&job, |symbol| self.kicad.suggested(symbol))?;
+        let req = mcp::host::kicad_request(&job, |symbol| self.kicad_libs.suggested(symbol))?;
         let target = job.library.as_deref().and_then(|n| self.libs().find(|l| l.lib.name() == n)).map(|l| l.key);
         let target = target.or_else(|| self.libs().find(|l| l.lib.name() == "KiCad import").map(|l| l.key));
         let new_name = job.library.as_deref().unwrap_or("KiCad import");
@@ -4058,7 +4073,14 @@ impl PcbApp {
             headless_command: self.headless_command(),
         };
         let remembered: Vec<String> = self.tools.keys().cloned().collect();
-        let c = self.settings_win.ui(ctx, &mut self.settings, &self.keymap, &status, &mut self.kicad, &remembered);
+        let c = self.settings_win.ui(
+            ctx,
+            &mut self.settings,
+            &self.keymap,
+            &status,
+            &mut KicadUi::of(&mut self.kicad_libs, &mut self.kicad),
+            &remembered,
+        );
         if let Some(t) = c.theme {
             self.set_theme(ctx, t);
         }
@@ -4103,14 +4125,15 @@ impl PcbApp {
             self.limit_item_tabs(&[]);
         }
         if c.library_cache {
-            self.kicad.set_root(self.settings.kicad_dir());
+            self.kicad_libs.set_root(self.settings.kicad_dir());
             #[cfg(not(target_arch = "wasm32"))]
-            if let Some(dir) = self.settings.lcsc_cache() {
-                self.kicad.lcsc.set_cache(dir);
+            if self.settings.lcsc_cache().is_some_and(|dir| dir != self.lcsc.cache_dir()) {
+                self.lcsc = lcsc_service(&self.settings);
+                self.kicad.lcsc.set_service(self.lcsc.clone());
             }
         }
         if c.kicad_folders {
-            self.kicad.set_folders(&self.settings.kicad_folders);
+            self.kicad_libs.set_folders(&self.settings.kicad_folders);
         }
         if c.ngspice {
             self.session.sim.forget_ngspice();
@@ -5118,7 +5141,7 @@ impl PcbApp {
         };
         // Board parts are made from footprints, schematic parts from symbols.
         let board = kind == crate::parts_ui::Kind::Board;
-        let kicad = self.kicad.match_count(ui.ctx(), self.parts.query(), board);
+        let kicad = KicadUi::of(&mut self.kicad_libs, &mut self.kicad).match_count(ui.ctx(), self.parts.query(), board);
         let lcsc = self.kicad.lcsc_matches(ui.ctx(), self.parts.query());
         let issues: Vec<Option<String>> =
             self.all_libs_mut().map(|mut l| l.issues().first().map(|(_, m)| m.clone())).collect();
@@ -7043,7 +7066,9 @@ impl eframe::App for PcbApp {
                 &ctx,
                 &mut self.session,
                 &mut self.panes,
-                &mut self.kicad,
+                &mut self.kicad_libs,
+                #[cfg(not(target_arch = "wasm32"))]
+                &self.lcsc,
                 (&mut self.sim, self.settings.engine()),
             );
             for job in jobs {
@@ -7135,8 +7160,15 @@ impl eframe::App for PcbApp {
             self.about = None;
         }
         let libs: Vec<(u64, String)> = self.libs().map(|l| (l.key, l.lib.name().to_string())).collect();
-        self.kicad.poll();
-        match self.kicad.ui(&ctx, &libs) {
+        if let Some(result) = self.kicad_libs.poll() {
+            self.agent.kicad_downloaded(&result);
+        }
+        // An agent's LCSC import whose parts are fetched: inserted and answered.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(done) = self.agent.lcsc_fetched(&ctx) {
+            self.lcsc_done(done);
+        }
+        match KicadUi::of(&mut self.kicad_libs, &mut self.kicad).ui(&ctx, &libs) {
             Some(ImportAction::Import(target, req)) => self.run_kicad_import(target, req),
             #[cfg(not(target_arch = "wasm32"))]
             Some(ImportAction::Lcsc(done)) => self.lcsc_done(done),
@@ -7148,6 +7180,14 @@ impl eframe::App for PcbApp {
         self.update_title(&ctx);
         self.screenshot_tick(&ctx);
     }
+}
+
+/// LCSC's parts as a source, keeping fetched parts in the settings' cache folder.
+#[cfg(not(target_arch = "wasm32"))]
+fn lcsc_service(settings: &Settings) -> std::sync::Arc<session::lcsc::Lcsc> {
+    let default = || crate::settings::default_library_cache().unwrap_or_else(std::env::temp_dir).join("lcsc");
+    let cache = settings.lcsc_cache().unwrap_or_else(default);
+    std::sync::Arc::new(session::lcsc::Lcsc::new(easyeda::api::Client::default(), cache))
 }
 
 /// What a KiCad project import reported, for its window.

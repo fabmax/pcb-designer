@@ -9,8 +9,6 @@
 use std::path::PathBuf;
 
 use editor_core::Command;
-use kicad::Catalog;
-use kicad::download::{self, Source};
 use model::{Id, ObjectId};
 use render::gpu::Background;
 use render::offscreen::Offscreen;
@@ -26,14 +24,9 @@ use crate::simulation::{self, SimJob};
 pub struct HeadlessHost {
     /// The project and its loaded libraries (the app has the same). The host derefs to it.
     pub session: session::Session,
-    /// Download folder of KiCad's libraries (`None`: downloads are refused).
-    pub kicad_root: Option<PathBuf>,
-    /// More KiCad library folders, always searched.
-    pub kicad_paths: Vec<PathBuf>,
-    /// Without downloaded libraries, use an installed KiCad's (off in tests, so they
-    /// don't depend on the machine).
-    pub installed_kicad: bool,
-    pub kicad_source: Source,
+    /// KiCad's libraries: the folders searched, their catalog, downloads (the app has
+    /// the same).
+    pub kicad: session::KicadLibraries,
     /// Where fetched LCSC parts are kept (`None`: LCSC parts are refused).
     pub lcsc_cache: Option<PathBuf>,
     /// EasyEDA's API (`None`: the real one; tests point it elsewhere).
@@ -42,7 +35,6 @@ pub struct HeadlessHost {
     pub engine: sim::EngineSettings,
     /// The simulator (`None`: ngspice's library or executable; tests set a fake).
     pub sim_backend: Option<sim::SharedBackend>,
-    catalog: Option<Catalog>,
     selection: std::collections::HashMap<ViewId, Vec<ObjectId>>,
     offscreen: Option<Offscreen>,
 }
@@ -51,15 +43,11 @@ impl HeadlessHost {
     pub fn new(doc: Document) -> Self {
         HeadlessHost {
             session: session::Session::new(doc),
-            kicad_root: None,
-            kicad_paths: Vec::new(),
-            installed_kicad: true,
-            kicad_source: Source::default(),
+            kicad: session::KicadLibraries::new(Vec::new(), None),
             lcsc_cache: None,
             lcsc_api: None,
             engine: sim::EngineSettings::default(),
             sim_backend: None,
-            catalog: None,
             selection: Default::default(),
             offscreen: None,
         }
@@ -75,23 +63,9 @@ impl HeadlessHost {
         self.session.sim.backend(a, &self.engine)
     }
 
-    fn catalog(&mut self) -> &mut Catalog {
-        let mut paths = self.kicad_paths.clone();
-        match self.kicad_root.as_deref().and_then(download::installed) {
-            Some(i) => paths.extend(i.paths()),
-            None if self.installed_kicad => paths.extend(download::library_paths(None)),
-            None => {}
-        }
-        self.catalog.get_or_insert_with(|| Catalog::scan(&paths))
-    }
-
     fn import(&mut self, job: &KicadImport) -> Result<Value, String> {
-        let req = kicad_request(job, |symbol| {
-            let c = self.catalog();
-            let sym = c.load_symbol(symbol).map_err(|e| e.to_string())?;
-            Ok(kicad::import::suggested_footprints(c, &sym))
-        })?;
-        let imported = kicad::import(self.catalog(), &req);
+        let req = kicad_request(job, |symbol| self.kicad.suggested(symbol))?;
+        let imported = self.kicad.import(&req);
         if imported.symbols.is_empty() && imported.footprints.is_empty() {
             return Err(if imported.errors.is_empty() {
                 "nothing to import".into()
@@ -226,12 +200,7 @@ impl Host for HeadlessHost {
     }
 
     fn kicad_search(&mut self, query: &str, footprints: bool, limit: usize) -> Result<Value, String> {
-        let c = self.catalog();
-        if c.symbol_count() + c.footprint_count() == 0 {
-            return Err("no KiCad libraries found; download them with download_kicad_libraries".into());
-        }
-        let results = if footprints { c.search_footprints(query, limit) } else { c.search_symbols(query, limit) };
-        Ok(serde_json::json!({ "results": results, "truncated": results.len() >= limit }))
+        crate::host::kicad_search(&mut self.kicad, query, footprints, limit)
     }
 
     fn kicad_import(&mut self, request: KicadImport, reply: Responder) {
@@ -255,15 +224,7 @@ impl Host for HeadlessHost {
     }
 
     fn kicad_download(&mut self, update: bool, reply: Responder) {
-        let result = match &self.kicad_root {
-            None => Err("no folder to download KiCad libraries to".to_string()),
-            Some(root) => download::ensure(root, update, None, &self.kicad_source, &mut |_| true)
-                .map(|(installed, fresh)| Reply::Json(kicad_download_reply(&installed, fresh)))
-                .map_err(|e| e.to_string()),
-        };
-        if result.is_ok() {
-            self.catalog = None;
-        }
-        let _ = reply.send(result);
+        let result = self.kicad.download_now(update);
+        let _ = reply.send(result.map(|(installed, fresh)| Reply::Json(kicad_download_reply(&installed, fresh))));
     }
 }

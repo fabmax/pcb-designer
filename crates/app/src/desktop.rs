@@ -379,10 +379,11 @@ fn run_stdio(startup: Startup, kicad_paths: Vec<std::path::PathBuf>) -> Result<(
     let mut host = mcp::headless::HeadlessHost::new(doc);
     settings::migrate_library_cache();
     let settings = settings::Settings::load();
-    host.kicad_root = settings.kicad_dir();
+    host.kicad.set_root(settings.kicad_dir());
     // Without a cache folder, LCSC requests are refused (also when they are turned off).
     host.lcsc_cache = settings.lcsc_cache().filter(|_| !settings.no_lcsc);
     host.engine = settings.engine();
-    host.kicad_paths = settings.kicad_folders.iter().cloned().chain(kicad_paths).collect();
+    let folders: Vec<_> = settings.kicad_folders.iter().cloned().chain(kicad_paths).collect();
+    host.kicad.set_folders(&folders);
     mcp::stdio::serve_stdio(&mut host)
 }

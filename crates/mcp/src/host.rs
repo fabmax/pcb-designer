@@ -398,6 +398,20 @@ pub trait Host {
     }
 }
 
+/// `Lib:Name`s of KiCad symbols or footprints matching `query`, for every host.
+pub fn kicad_search(
+    libs: &mut session::KicadLibraries,
+    query: &str,
+    footprints: bool,
+    limit: usize,
+) -> Result<Value, String> {
+    let (results, symbols, fps) = libs.search(query, footprints, limit);
+    if symbols + fps == 0 {
+        return Err("no KiCad libraries found; download them with download_kicad_libraries".into());
+    }
+    Ok(json!({ "results": results, "truncated": results.len() >= limit }))
+}
+
 /// Reply to a project import: the report.
 pub fn project_import_reply(report: &kicad::Report) -> Value {
     json!({

@@ -2,10 +2,15 @@
 //! app's windows, the MCP host without one). It grows by taking over what the shells
 //! each held a copy of; see PLAN.md, "Session (`session`)".
 
+pub mod background;
 pub mod imports;
+pub mod kicad_libs;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod lcsc;
 pub mod libraries;
 pub mod sim_runner;
 
+pub use kicad_libs::KicadLibraries;
 pub use libraries::{Lib, Libraries};
 pub use sim_runner::SimRunner;
 

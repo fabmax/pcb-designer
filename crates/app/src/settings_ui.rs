@@ -276,7 +276,7 @@ impl SettingsWindow {
         settings: &mut Settings,
         keymap: &Keymap,
         agent: &AgentStatus,
-        kicad: &mut crate::kicad_import::KicadImport,
+        kicad: &mut crate::kicad_import::KicadUi,
         remembered: &[String],
     ) -> Changes {
         let mut changes = Changes::default();
@@ -659,7 +659,7 @@ impl SettingsWindow {
         ui: &mut Ui,
         rows: &mut Rows,
         settings: &mut Settings,
-        kicad: &mut crate::kicad_import::KicadImport,
+        kicad: &mut crate::kicad_import::KicadUi,
         changes: &mut Changes,
     ) {
         let help = "Parts, symbols and footprints open in tabs of their own; past this many, the tabs used \
@@ -710,7 +710,7 @@ impl SettingsWindow {
                         ui.label(RichText::new(p.display().to_string()).monospace());
                     });
                 }
-                for p in kicad.command_line_folders() {
+                for p in kicad.libs.command_line_folders() {
                     ui.label(RichText::new(format!("{} (command line)", p.display())).monospace());
                 }
                 if let Some(i) = remove {

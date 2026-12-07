@@ -42,12 +42,12 @@ fn search_and_import_into_the_project() {
     fs::write(dir.path().join("Resistor_SMD.pretty/R_0603_1608Metric.kicad_mod"), FP).unwrap();
 
     let mut host = HeadlessHost::new(Document::new(Project::new("Test")));
-    host.installed_kicad = false;
+    host.kicad.use_installed = false;
     // Nothing to download into: refused with a clear message.
     let refused = reply(|r| host.kicad_download(false, r));
     assert!(refused.unwrap_err().contains("no folder"));
 
-    host.kicad_paths = vec![dir.path().to_path_buf()];
+    host.kicad.set_folders(&[dir.path().to_path_buf()]);
     let found = host.kicad_search("device r", false, 10).unwrap();
     assert_eq!(found["results"][0], "Device:R", "{found}");
 

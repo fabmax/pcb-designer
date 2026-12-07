@@ -34,7 +34,7 @@ async fn agent_session() {
     // The "application": owns the document and answers calls on its own thread.
     let app = std::thread::spawn(move || {
         let mut host = HeadlessHost::new(Document::new(view::demo::demo_project()));
-        host.installed_kicad = false;
+        host.kicad.use_installed = false;
         while let Ok(call) = calls.recv() {
             handle(call, &mut host);
         }

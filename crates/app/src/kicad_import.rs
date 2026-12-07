@@ -6,20 +6,16 @@
 //! installed KiCad's, plus folders added by hand or with `--kicad`. Downloads and update
 //! checks run on a background thread, polled every frame by [`KicadImport::poll`].
 
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-
 use egui::RichText;
-use kicad::download::{self, DownloadError, Installed, Source};
-use kicad::import::{Request, pin_numbers, suggested_footprints};
+use kicad::Fit;
+use kicad::download;
+use kicad::import::{Request, pin_numbers};
 use kicad::preview::PreviewCache;
-use kicad::{Catalog, Fit, Imported};
-use mcp::host::{Reply, Responder};
+use session::KicadLibraries;
+use session::kicad_libs::Remote;
 use view::LibraryDoc;
 use view::item::Item;
 
-use crate::background::{self, Job};
 use crate::fields::{self, hint};
 use crate::nav_list;
 use crate::preview::{Empty, Preview};
@@ -180,38 +176,10 @@ pub enum Origin {
     Lcsc,
 }
 
-/// A download running in the background.
-struct DownloadJob {
-    bytes: Arc<AtomicU64>,
-    cancel: Arc<AtomicBool>,
-    handle: Job<Result<(Installed, bool), DownloadError>>,
-    /// Agents waiting for the result.
-    replies: Vec<Responder>,
-}
-
-/// State of the downloaded libraries shown in the window.
-enum Remote {
-    Idle,
-    Failed(String),
-    Checking(Job<Result<String, DownloadError>>),
-    UpToDate,
-    Available(String),
-}
-
 pub struct KicadImport {
     pub open: bool,
-    /// Folders from the settings, searched besides the downloaded or installed libraries.
-    folders: Vec<PathBuf>,
-    /// Folders given with `--kicad` (not saved).
-    extra: Vec<PathBuf>,
-    /// Download folder (`None`: no configuration folder, downloads unavailable).
-    root: Option<PathBuf>,
-    download: Option<DownloadJob>,
-    remote: Remote,
-    catalog: Option<Catalog>,
-    /// A catalog being scanned in the background (for the Parts panel's match count),
-    /// with the folders it scans.
-    scanning: Option<(Vec<PathBuf>, Job<Catalog>)>,
+    /// The libraries' generation what is shown was made from.
+    seen: u64,
     /// The Parts panel's last count: query, footprints, matches.
     counted: Option<(String, bool, KicadMatches)>,
     query: String,
@@ -364,16 +332,10 @@ pub fn search_id() -> egui::Id {
 }
 
 impl KicadImport {
-    pub fn new(extra: Vec<PathBuf>, root: Option<PathBuf>) -> Self {
+    pub fn new(#[cfg(not(target_arch = "wasm32"))] lcsc: std::sync::Arc<session::lcsc::Lcsc>) -> Self {
         KicadImport {
             open: false,
-            folders: Vec::new(),
-            extra,
-            root,
-            download: None,
-            remote: Remote::Idle,
-            catalog: None,
-            scanning: None,
+            seen: 0,
             counted: None,
             query: String::new(),
             kind: Kind::Symbols,
@@ -389,7 +351,7 @@ impl KicadImport {
             previews: Previews::default(),
             origin: Origin::Kicad,
             #[cfg(not(target_arch = "wasm32"))]
-            lcsc: Default::default(),
+            lcsc: crate::lcsc_import::LcscImport::new(lcsc),
         }
     }
 
@@ -427,16 +389,6 @@ impl KicadImport {
         }
     }
 
-    /// Where libraries are downloaded to (the settings changed it).
-    pub fn set_root(&mut self, root: Option<PathBuf>) {
-        if root != self.root {
-            self.root = root;
-            self.catalog = None;
-            self.counted = None;
-            self.results_for = None;
-        }
-    }
-
     pub fn set_query(&mut self, query: &str, footprints: bool) {
         self.query = query.to_string();
         self.kind = if footprints { Kind::Footprints } else { Kind::Symbols };
@@ -451,181 +403,10 @@ impl KicadImport {
         self.request()
     }
 
-    /// The library folders from the settings changed.
-    pub fn set_folders(&mut self, folders: &[PathBuf]) {
-        if folders != self.folders {
-            self.folders = folders.to_vec();
-            self.rescan();
-        }
-    }
-
-    /// The folders given with `--kicad`.
-    pub fn command_line_folders(&self) -> &[PathBuf] {
-        &self.extra
-    }
-
-    /// Every folder searched: the added ones, then the downloaded or installed libraries.
-    fn paths(&self) -> Vec<PathBuf> {
-        let added = self.folders.iter().chain(&self.extra).cloned();
-        added.chain(download::library_paths(self.root.as_deref())).collect()
-    }
-
-    fn catalog(&mut self) -> &mut Catalog {
-        let paths = self.paths();
-        // A background scan of the same folders is waited for rather than repeated.
-        if self.catalog.is_none()
-            && let Some((scanned, job)) = self.scanning.take()
-            && let Ok(c) = job.join()
-            && scanned == paths
-        {
-            self.catalog = Some(c);
-        }
-        self.catalog.get_or_insert_with(|| Catalog::scan(&paths))
-    }
-
-    /// How many KiCad symbols (`footprints`: footprints) match `query`, without blocking:
-    /// the first call scans the libraries in the background.
-    pub fn match_count(&mut self, ctx: &egui::Context, query: &str, footprints: bool) -> KicadMatches {
-        if self.catalog.is_none() {
-            let paths = self.paths();
-            match self.scanning.take() {
-                Some((scanned, job)) if job.is_finished() => {
-                    if let Ok(c) = job.join()
-                        && scanned == paths
-                    {
-                        self.catalog = Some(c);
-                    }
-                }
-                Some(running) => {
-                    self.scanning = Some(running);
-                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
-                    return KicadMatches::Scanning;
-                }
-                None => {
-                    let scan = paths.clone();
-                    self.scanning = Some((paths, background::spawn(move || Catalog::scan(&scan))));
-                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
-                    return KicadMatches::Scanning;
-                }
-            }
-            if self.catalog.is_none() {
-                // Scanned other folders (the settings changed meanwhile): again.
-                return self.match_count(ctx, query, footprints);
-            }
-        }
-        let query = query.trim();
-        if let Some((q, f, m)) = &self.counted
-            && q == query
-            && *f == footprints
-        {
-            return *m;
-        }
-        let c = self.catalog.as_ref().expect("scanned");
-        let total = if footprints { c.footprint_count() } else { c.symbol_count() };
-        let m = if total == 0 {
-            KicadMatches::NoLibraries
-        } else if query.is_empty() {
-            KicadMatches::Available
-        } else {
-            let found =
-                if footprints { c.search_footprints(query, MATCH_LIMIT) } else { c.search_symbols(query, MATCH_LIMIT) };
-            KicadMatches::Found(found.len())
-        };
-        self.counted = Some((query.to_string(), footprints, m));
-        m
-    }
-
     /// Open the window searching `query` (symbols, or `footprints`).
     pub fn open_with(&mut self, query: &str, footprints: bool) {
         self.set_query(query.trim(), footprints);
         self.open = true;
-    }
-
-    fn installed(&self) -> Option<Installed> {
-        self.root.as_deref().and_then(download::installed)
-    }
-
-    /// Start downloading (`version`: that release; else the newest unless already
-    /// downloaded and not `update`). An agent's `reply` is answered when it finishes.
-    pub fn start_download(
-        &mut self,
-        ctx: &egui::Context,
-        update: bool,
-        version: Option<String>,
-        reply: Option<Responder>,
-    ) {
-        let Some(root) = self.root.clone() else {
-            if let Some(r) = reply {
-                let _ = r.send(Err("no configuration folder to download KiCad libraries to".into()));
-            }
-            return;
-        };
-        if let Some(job) = &mut self.download {
-            job.replies.extend(reply);
-            return;
-        }
-        let bytes = Arc::new(AtomicU64::new(0));
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (b, c, ctx) = (bytes.clone(), cancel.clone(), ctx.clone());
-        let handle = background::spawn(move || {
-            let mut progress = |n| {
-                b.store(n, Ordering::Relaxed);
-                ctx.request_repaint();
-                !c.load(Ordering::Relaxed)
-            };
-            let r = download::ensure(&root, update, version.as_deref(), &Source::default(), &mut progress);
-            ctx.request_repaint();
-            r
-        });
-        self.remote = Remote::Idle;
-        self.download = Some(DownloadJob { bytes, cancel, handle, replies: reply.into_iter().collect() });
-    }
-
-    fn check_updates(&mut self, ctx: &egui::Context) {
-        let ctx = ctx.clone();
-        self.remote = Remote::Checking(background::spawn(move || {
-            let r = download::latest_version(&Source::default());
-            ctx.request_repaint();
-            r
-        }));
-    }
-
-    /// Collect finished background work (call every frame).
-    pub fn poll(&mut self) {
-        if self.download.as_ref().is_some_and(|j| j.handle.is_finished()) {
-            let job = self.download.take().unwrap();
-            let result = job.handle.join().unwrap_or_else(|_| Err(DownloadError::Http("download crashed".into())));
-            match &result {
-                Ok(_) => self.rescan(),
-                Err(DownloadError::Cancelled) => {}
-                Err(e) => self.remote = Remote::Failed(e.to_string()),
-            }
-            for r in job.replies {
-                let _ = r.send(match &result {
-                    Ok((installed, fresh)) => Ok(Reply::Json(mcp::host::kicad_download_reply(installed, *fresh))),
-                    Err(e) => Err(e.to_string()),
-                });
-            }
-        }
-        if let Remote::Checking(h) = &self.remote
-            && h.is_finished()
-        {
-            let Remote::Checking(h) = std::mem::replace(&mut self.remote, Remote::Idle) else { unreachable!() };
-            let current = self.installed().map(|i| i.version);
-            self.remote = match h.join().unwrap_or_else(|_| Err(DownloadError::Http("check crashed".into()))) {
-                Ok(v) if Some(&v) == current.as_ref() => Remote::UpToDate,
-                Ok(v) => Remote::Available(v),
-                Err(e) => Remote::Failed(e.to_string()),
-            };
-        }
-    }
-
-    /// Scan the folders again (their files changed).
-    pub fn rescan(&mut self) {
-        self.catalog = None;
-        self.counted = None;
-        self.results_for = None;
-        self.forget_previews();
     }
 
     /// Drop the converted items (the libraries changed, or the window closed).
@@ -650,118 +431,6 @@ impl KicadImport {
         }
     }
 
-    /// Convert the previewed items when the target changed.
-    fn update_previews(&mut self) {
-        let target = self.preview_target();
-        if self.previews.shown.as_ref() == Some(&target) {
-            return;
-        }
-        self.catalog();
-        let catalog = self.catalog.as_mut().expect("catalog scanned");
-        let p = &mut self.previews;
-        let mut lib = model::Library::new("KiCad preview");
-        p.symbol = (None, None);
-        p.footprint = (None, None);
-        if let Some(name) = &target.0 {
-            match p.cache.symbol(catalog, name) {
-                Ok(s) => {
-                    p.symbol.0 = Some(Item::Symbol(s.id));
-                    lib.symbols.insert(s);
-                }
-                Err(e) => p.symbol.1 = Some(e),
-            }
-        }
-        if let Some(name) = &target.1 {
-            match p.cache.footprint(catalog, name) {
-                Ok(f) => {
-                    p.footprint.0 = Some(Item::Footprint(f.id));
-                    lib.footprints.insert(f);
-                }
-                Err(e) => p.footprint.1 = Some(e),
-            }
-        }
-        p.doc = Some(LibraryDoc::new(lib));
-        p.symbol_view.invalidate();
-        p.footprint_view.invalidate();
-        p.shown = Some(target);
-    }
-
-    /// Symbol and footprint previews side by side.
-    fn preview_ui(&mut self, ui: &mut egui::Ui) {
-        self.update_previews();
-        let p = &mut self.previews;
-        let Some(doc) = &p.doc else { return };
-        let gap = ui.spacing().item_spacing.x;
-        let size = egui::vec2(((ui.available_width() - gap) / 2.0).max(60.0), PREVIEW_HEIGHT);
-        let (symbol_hint, footprint_hint) = match &p.shown {
-            Some((None, None)) | None => ("Click a search result or a pick to preview it", ""),
-            Some((None, Some(_))) => ("No symbol", ""),
-            Some((Some(_), None)) => ("", "No footprint"),
-            Some(_) => ("", ""),
-        };
-        fn empty<'a>(error: &'a Option<String>, hint: &'a str) -> Empty<'a> {
-            error.as_deref().map_or(Empty::Hint(hint), Empty::Error)
-        }
-        let names = p.shown.clone().unwrap_or_default();
-        // A fixed line even when empty, so the boxes don't move.
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), CAPTION_HEIGHT), egui::Sense::hover());
-        for (i, name) in [&names.0, &names.1].into_iter().enumerate() {
-            let left = rect.left() + i as f32 * (size.x + gap);
-            let r = egui::Rect::from_min_size(egui::pos2(left, rect.top()), egui::vec2(size.x, CAPTION_HEIGHT));
-            let layout = egui::Layout::left_to_right(egui::Align::Center);
-            let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(layout));
-            if let Some(n) = name {
-                ui.add(egui::Label::new(RichText::new(n).color(theme::text_dim())).truncate());
-            }
-        }
-        ui.horizontal(|ui| {
-            p.symbol_view.ui(ui, &doc.doc, p.symbol.0, size, empty(&p.symbol.1, symbol_hint));
-            p.footprint_view.ui(ui, &doc.doc, p.footprint.0, size, empty(&p.footprint.1, footprint_hint));
-        });
-    }
-
-    /// Add a symbol to the selection with its suggested footprint.
-    pub fn pick_symbol(&mut self, full: &str) {
-        // Picked already: make it the active one.
-        self.reveal = Some(Reveal::Pick(full.to_string()));
-        if let Some(i) = self.picks.iter().position(|p| p.symbol == full) {
-            self.active = Some(i);
-            return;
-        }
-        let catalog = self.catalog();
-        match catalog.load_symbol(full) {
-            Ok(sym) => {
-                let pins = pin_numbers(&sym);
-                let mut candidates: Vec<Candidate> = suggested_footprints(catalog, &sym)
-                    .into_iter()
-                    .map(|name| Candidate { fit: catalog.footprint_fit(&name, &pins), name, checked: true })
-                    .collect();
-                for (name, fit) in catalog.ranked_footprints(&sym.fp_filters, &pins) {
-                    if !candidates.iter().any(|c| c.name == name) {
-                        candidates.push(Candidate { name, fit: Some(fit), checked: false });
-                    }
-                }
-                let show_missing = !candidates.iter().any(|c| c.fit.is_none_or(Fit::fits));
-                self.picks.push(Pick {
-                    symbol: full.to_string(),
-                    description: sym.description.clone(),
-                    units: sym.units.len(),
-                    pins: pins.len(),
-                    candidates,
-                    show_missing,
-                    refused: if sym.power {
-                        Some("Power symbol: place it with the Power tool (P); it will not be imported.".into())
-                    } else {
-                        sym.hidden_power_error().map(|e| format!("Not imported: {e}."))
-                    },
-                });
-                self.active = Some(self.picks.len() - 1);
-                self.error = None;
-            }
-            Err(e) => self.error = Some(e.to_string()),
-        }
-    }
-
     pub fn pick_footprint(&mut self, full: &str) {
         self.reveal = Some(Reveal::Lone(full.to_string()));
         if !self.footprints.iter().any(|f| f == full) {
@@ -781,386 +450,11 @@ impl KicadImport {
         }
     }
 
-    /// Search the catalog; also returns the symbol and footprint counts.
-    pub fn search(&mut self, query: &str, footprints: bool, limit: usize) -> (Vec<String>, usize, usize) {
-        let c = self.catalog();
-        let r = if footprints { c.search_footprints(query, limit) } else { c.search_symbols(query, limit) };
-        (r, c.symbol_count(), c.footprint_count())
-    }
-
-    /// Suggested footprints of a symbol.
-    pub fn suggested(&mut self, symbol: &str) -> Result<Vec<String>, String> {
-        let c = self.catalog();
-        let sym = c.load_symbol(symbol).map_err(|e| e.to_string())?;
-        Ok(suggested_footprints(c, &sym))
-    }
-
-    /// Run an import request against the catalog.
-    pub fn import(&mut self, req: &Request) -> Imported {
-        kicad::import(self.catalog(), req)
-    }
-
     /// Clear the selection after an import (the application shows the result).
     pub fn finish(&mut self) {
         self.picks.clear();
         self.footprints.clear();
         self.active = None;
-    }
-
-    pub fn ui(&mut self, ctx: &egui::Context, libraries: &[(u64, String)]) -> Option<ImportAction> {
-        // An LCSC import finishes also when the window was closed or switched.
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(done) = self.lcsc.poll(ctx) {
-            return Some(ImportAction::Lcsc(done));
-        }
-        if !self.open {
-            if self.previews.doc.is_some() {
-                self.forget_previews();
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            self.lcsc.forget_previews();
-            return None;
-        }
-        let mut open = self.open;
-        let action = theme::window(ctx, "Import parts", &mut open, [980.0, 780.0], |ui| {
-            // One search for both sources: switching keeps the query. Arrows and Enter in
-            // the field move and add in the source's results.
-            let hint_text = match (self.origin, self.kind) {
-                (Origin::Kicad, Kind::Symbols) => "Search symbols, e.g. \"device r\", \"lm358\", \"stm32f103\"",
-                (Origin::Kicad, Kind::Footprints) => "Search footprints, e.g. \"soic-8\", \"0603\"",
-                (Origin::Lcsc, _) => "Search LCSC, e.g. \"ne555\", \"0603 10k\", or a part number: \"C25804\"",
-            };
-            let keys = nav_list::field_keys(ui, search_id());
-            crate::fields::search_field(ui, &mut self.query, |e| e.id(search_id()).hint_text(hint_text));
-            if lcsc_enabled() {
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.origin, Origin::Kicad, "KiCad libraries");
-                    ui.selectable_value(&mut self.origin, Origin::Lcsc, "LCSC");
-                });
-            } else {
-                self.origin = Origin::Kicad;
-            }
-            match self.origin {
-                Origin::Kicad => self.contents(ui, libraries, keys),
-                #[cfg(not(target_arch = "wasm32"))]
-                Origin::Lcsc => self.lcsc.contents(ui, libraries, &mut self.target, &self.query, keys),
-                #[cfg(target_arch = "wasm32")]
-                Origin::Lcsc => {
-                    let _ = keys;
-                    hint(ui, "LCSC parts are imported in the desktop application.");
-                    None
-                }
-            }
-        });
-        self.open = open;
-        action.flatten()
-    }
-
-    fn contents(
-        &mut self,
-        ui: &mut egui::Ui,
-        libraries: &[(u64, String)],
-        keys: nav_list::Keys,
-    ) -> Option<ImportAction> {
-        let mut action = None;
-        let mut keys = Some(keys);
-        source_layout(ui, |ui, area| match area {
-            Area::Summary => {
-                if summary_row(ui, self.summary(), self.counts().is_some_and(|c| c.0 + c.2 == 0)) {
-                    action = Some(ImportAction::Settings);
-                }
-            }
-            Area::Results => self.search_ui(ui, keys.take().unwrap_or_default()),
-            Area::Selection => self.selection_ui(ui),
-            Area::Bottom => {
-                target_combo(ui, "kicad_target", &mut self.target, libraries);
-                let req = self.request();
-                let n = req.symbols.len() + req.footprints.len();
-                if ui.add_enabled(n > 0, egui::Button::new(RichText::new(import_label(n)).strong())).clicked() {
-                    action = Some(ImportAction::Import(self.target, req));
-                }
-                if (!self.picks.is_empty() || !self.footprints.is_empty()) && ui.button("Clear").clicked() {
-                    self.picks.clear();
-                    self.footprints.clear();
-                    self.active = None;
-                }
-            }
-        });
-        action
-    }
-
-    /// Symbols, their libraries, footprints, theirs (`None`: not scanned yet).
-    fn counts(&self) -> Option<(usize, usize, usize, usize)> {
-        let c = self.catalog.as_ref()?;
-        Some((c.symbol_count(), c.symbol_libs.len(), c.footprint_count(), c.footprint_libs.len()))
-    }
-
-    /// The window's line about the libraries: a download running, what was found.
-    fn summary(&mut self) -> RichText {
-        if let Some(job) = &self.download {
-            let mb = job.bytes.load(Ordering::Relaxed) as f64 / 1e6;
-            return RichText::new(format!("Downloading KiCad libraries… {mb:.1} MB")).color(theme::text_dim());
-        }
-        self.catalog();
-        match self.counts() {
-            Some((0, _, 0, _)) | None => {
-                let how = if cfg!(target_arch = "wasm32") { "add folders" } else { "download them or add folders" };
-                RichText::new(format!("No KiCad libraries found: {how} in the library settings.")).color(theme::warn())
-            }
-            Some((syms, sym_libs, fps, fp_libs)) => {
-                let text = format!("{syms} symbols in {sym_libs} libraries, {fps} footprints in {fp_libs} libraries");
-                RichText::new(text).color(theme::text_dim())
-            }
-        }
-    }
-
-    /// Settings → Libraries: what was found, Rescan, and the download with its progress,
-    /// the offer when nothing is installed, and updates.
-    pub fn settings_ui(&mut self, ui: &mut egui::Ui) {
-        ui.vertical(|ui| {
-            ui.horizontal(|ui| {
-                ui.label(self.summary_for_settings());
-                if ui.button("Rescan").on_hover_text("Look for changed library files").clicked() {
-                    self.rescan();
-                }
-            });
-            self.download_ui(ui);
-        });
-    }
-
-    fn summary_for_settings(&mut self) -> RichText {
-        self.catalog();
-        match self.counts() {
-            Some((0, _, 0, _)) | None => RichText::new("No libraries found").color(theme::warn()),
-            Some((syms, sym_libs, fps, fp_libs)) => RichText::new(format!(
-                "{syms} symbols in {sym_libs} libraries, {fps} footprints in {fp_libs} libraries"
-            )),
-        }
-    }
-
-    /// Download progress, the download offer, and updates (desktop only).
-    fn download_ui(&mut self, ui: &mut egui::Ui) {
-        // No downloads in the browser: its libraries are uploaded folders.
-        if cfg!(target_arch = "wasm32") || self.root.is_none() {
-            return;
-        }
-        let mb = |b: u64| b as f64 / 1e6;
-        if let Some(job) = &self.download {
-            ui.horizontal(|ui| {
-                let done = job.bytes.load(Ordering::Relaxed);
-                let total = download::APPROX_DOWNLOAD_BYTES;
-                let bar = egui::ProgressBar::new((done as f32 / total as f32).min(0.99))
-                    .desired_width(240.0)
-                    .text(format!("{:.1} MB of about {:.0} MB", mb(done), mb(total)));
-                ui.label("Downloading…");
-                ui.add(bar);
-                if ui.button("Cancel").clicked() {
-                    job.cancel.store(true, Ordering::Relaxed);
-                }
-            });
-            return;
-        }
-        let ctx = ui.ctx().clone();
-        let installed = self.installed();
-        ui.horizontal_wrapped(|ui| {
-            match &installed {
-                Some(i) => {
-                    ui.label(
-                        RichText::new(format!("Downloaded KiCad libraries {}", i.version)).color(theme::text_dim()),
-                    );
-                }
-                None => {
-                    let offer = format!(
-                        "Download KiCad {}.x libraries ({:.0} MB download, {:.0} MB on disk)",
-                        download::SUPPORTED_MAJOR,
-                        mb(download::APPROX_DOWNLOAD_BYTES),
-                        mb(download::APPROX_DISK_BYTES)
-                    );
-                    if ui
-                        .button(offer)
-                        .on_hover_text("KiCad's official symbols and footprints, without 3D models")
-                        .clicked()
-                    {
-                        self.start_download(&ctx, false, None, None);
-                    }
-                }
-            }
-            match &self.remote {
-                Remote::Idle if installed.is_some() => {
-                    if ui.link("Check for updates").clicked() {
-                        self.check_updates(&ctx);
-                    }
-                }
-                Remote::Idle => {}
-                Remote::Checking(_) => {
-                    ui.spinner();
-                    ui.label(RichText::new("Checking…").color(theme::text_dim()));
-                }
-                Remote::UpToDate => {
-                    ui.label(RichText::new("Up to date").color(theme::success()));
-                }
-                Remote::Available(v) => {
-                    let v = v.clone();
-                    if ui.button(format!("Update to {v}")).clicked() {
-                        self.start_download(&ctx, true, Some(v), None);
-                    }
-                }
-                Remote::Failed(e) => {
-                    ui.label(RichText::new(e).color(theme::warn()));
-                    if ui.button("Retry").clicked() {
-                        if installed.is_some() {
-                            self.check_updates(&ctx);
-                        } else {
-                            self.start_download(&ctx, false, None, None);
-                        }
-                    }
-                }
-            }
-        });
-    }
-
-    /// The results of the window's search, with their count and the kind searched below;
-    /// `field_keys`: the keys the search field passes on.
-    fn search_ui(&mut self, ui: &mut egui::Ui, field_keys: nav_list::Keys) {
-        let key = (self.query.clone(), self.kind);
-        if self.results_for.as_ref() != Some(&key) {
-            let q = self.query.trim().to_string();
-            let kind = self.kind;
-            let c = self.catalog();
-            self.results = match kind {
-                _ if q.is_empty() => Vec::new(),
-                Kind::Symbols => c.search_symbols(&q, RESULT_LIMIT),
-                Kind::Footprints => c.search_footprints(&q, RESULT_LIMIT),
-            };
-            self.results_for = Some(key);
-        }
-        let mut add = None;
-        let mut assign = None;
-        let kind = self.kind;
-        let selected = self.results.iter().position(|r| match (&self.selected, kind) {
-            (Some(Selected::SymbolResult { name, .. }), Kind::Symbols) => name == r,
-            (Some(Selected::FootprintResult(f)), Kind::Footprints) => f == r,
-            _ => false,
-        });
-        let active = self.active.and_then(|i| self.picks.get(i)).map(|p| p.symbol.clone());
-        let results = &self.results;
-        // The results on an inset filling the column's height.
-        const MARGIN: i8 = 2;
-        // A table: library and name, after the buttons. Rows are inset by the frame's
-        // margin and the list's own 4 pt.
-        let mut buttons = nav_list::button_width(ui, "Add");
-        if kind == Kind::Footprints && active.is_some() {
-            buttons += nav_list::button_width(ui, "Use");
-        }
-        let row = ui.available_width() - 2.0 * f32::from(MARGIN) - 8.0 - buttons;
-        let libs = results.iter().map(|r| r.split_once(':').map_or("", |(l, _)| l));
-        let lib_width = nav_list::column_width(ui, libs.chain(["Library"]), (row / 2.0).min(260.0));
-        let name_width = (row - lib_width).max(40.0);
-        let name_header = if kind == Kind::Symbols { "Symbol" } else { "Footprint" };
-        if !results.is_empty() {
-            ui.horizontal(|ui| {
-                ui.add_space(f32::from(MARGIN) + 4.0 + buttons);
-                ui.spacing_mut().item_spacing.x = 0.0;
-                nav_list::header_cell(ui, lib_width, "Library");
-                nav_list::header_cell(ui, name_width, name_header);
-            });
-        }
-        let height = ui.available_height() - 2.0 * f32::from(MARGIN) - status_row_height(ui);
-        let out = egui::Frame::NONE
-            .fill(theme::panel_dark())
-            .corner_radius(4)
-            .inner_margin(egui::Margin::same(MARGIN))
-            .show(ui, |ui| {
-                ui.set_min_height(height);
-                nav_list::show(
-                    ui,
-                    egui::Id::unique("kicad_results"),
-                    results.len(),
-                    selected,
-                    height,
-                    false,
-                    field_keys,
-                    |ui, i| {
-                        let r = &results[i];
-                        if ui.button("Add").clicked() {
-                            add = Some(r.clone());
-                        }
-                        if kind == Kind::Footprints
-                            && let Some(sym) = &active
-                            && ui.button("Use").on_hover_text(format!("Add as a footprint variant of {sym}")).clicked()
-                        {
-                            assign = Some(r.clone());
-                        }
-                        let (lib, name) = r.split_once(':').unwrap_or(("", r));
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        nav_list::cell(ui, lib_width, RichText::new(lib).color(theme::text_dim()));
-                        nav_list::cell(ui, name_width, name);
-                    },
-                )
-            })
-            .inner;
-        let (error, searched, found) = (&self.error, !self.query.trim().is_empty(), self.results.len());
-        status_row(
-            ui,
-            |ui| {
-                let what = if kind == Kind::Symbols { "symbol" } else { "footprint" };
-                let text = match (error, found) {
-                    (Some(e), _) => RichText::new(e).color(theme::warn()),
-                    (None, _) if !searched => RichText::new(""),
-                    (None, 0) => RichText::new(format!("No {what}s found")).color(theme::text_dim()),
-                    (None, 1) => RichText::new(format!("1 {what}")).color(theme::text_dim()),
-                    (None, n) if n >= RESULT_LIMIT => {
-                        RichText::new(format!("First {n} {what}s; refine the search")).color(theme::text_dim())
-                    }
-                    (None, n) => RichText::new(format!("{n} {what}s")).color(theme::text_dim()),
-                };
-                ui.add(egui::Label::new(text).truncate());
-            },
-            |ui| {
-                // Right to left.
-                ui.selectable_value(&mut self.kind, Kind::Footprints, "Footprints");
-                ui.selectable_value(&mut self.kind, Kind::Symbols, "Symbols");
-            },
-        );
-        if out.escape {
-            ui.memory_mut(|m| m.request_focus(search_id()));
-        }
-        if let Some(i) = out.select {
-            let r = self.results[i].clone();
-            self.selected = Some(match kind {
-                Kind::Symbols => {
-                    let footprint = self.suggested(&r).ok().and_then(|f| f.into_iter().next());
-                    Selected::SymbolResult { name: r, footprint }
-                }
-                Kind::Footprints => Selected::FootprintResult(r),
-            });
-        }
-        if let Some(i) = out.activate {
-            add = Some(self.results[i].clone());
-        }
-        match (add, self.kind) {
-            (Some(r), Kind::Symbols) => self.pick_symbol(&r),
-            (Some(r), Kind::Footprints) => self.pick_footprint(&r),
-            _ => {}
-        }
-        if let (Some(f), Some(i)) = (assign, self.active)
-            && i < self.picks.len()
-        {
-            let symbol = self.picks[i].symbol.clone();
-            let catalog = self.catalog();
-            let fit = catalog.load_symbol(&symbol).ok().and_then(|sym| catalog.footprint_fit(&f, &pin_numbers(&sym)));
-            self.picks[i].use_footprint(f, fit);
-        }
-    }
-
-    /// The picks above the preview strip.
-    fn selection_ui(&mut self, ui: &mut egui::Ui) {
-        let list_height = ui.available_height() - PREVIEW_HEIGHT - CAPTION_HEIGHT - 2.0 * ui.spacing().item_spacing.y;
-        ui.allocate_ui(egui::vec2(ui.available_width(), list_height), |ui| {
-            ui.set_min_height(list_height);
-            self.picks_ui(ui);
-        });
-        self.preview_ui(ui);
     }
 
     fn picks_ui(&mut self, ui: &mut egui::Ui) {
@@ -1272,6 +566,524 @@ impl KicadImport {
         if let Some(i) = remove_fp {
             self.footprints.remove(i);
         }
+    }
+}
+
+/// The import window with the KiCad libraries it shows, for the length of a borrow.
+pub struct KicadUi<'a> {
+    pub libs: &'a mut KicadLibraries,
+    pub win: &'a mut KicadImport,
+}
+
+impl<'a> KicadUi<'a> {
+    pub fn of(libs: &'a mut KicadLibraries, win: &'a mut KicadImport) -> Self {
+        KicadUi { libs, win }
+    }
+
+    /// Drop what was made from a catalog that is gone (folders changed, a download ended).
+    fn follow(&mut self) {
+        if self.win.seen != self.libs.generation() {
+            self.win.seen = self.libs.generation();
+            self.win.counted = None;
+            self.win.results_for = None;
+            self.win.forget_previews();
+        }
+    }
+
+    /// How many KiCad symbols (`footprints`: footprints) match `query`, without blocking:
+    /// the first call scans the libraries in the background.
+    pub fn match_count(&mut self, ctx: &egui::Context, query: &str, footprints: bool) -> KicadMatches {
+        self.follow();
+        let Some(c) = self.libs.try_catalog() else {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            return KicadMatches::Scanning;
+        };
+        let query = query.trim();
+        if let Some((q, f, m)) = &self.win.counted
+            && q == query
+            && *f == footprints
+        {
+            return *m;
+        }
+        let total = if footprints { c.footprint_count() } else { c.symbol_count() };
+        let m = if total == 0 {
+            KicadMatches::NoLibraries
+        } else if query.is_empty() {
+            KicadMatches::Available
+        } else {
+            let found =
+                if footprints { c.search_footprints(query, MATCH_LIMIT) } else { c.search_symbols(query, MATCH_LIMIT) };
+            KicadMatches::Found(found.len())
+        };
+        self.win.counted = Some((query.to_string(), footprints, m));
+        m
+    }
+
+    /// Convert the previewed items when the target changed.
+    fn update_previews(&mut self) {
+        let target = self.win.preview_target();
+        if self.win.previews.shown.as_ref() == Some(&target) {
+            return;
+        }
+        let catalog = self.libs.catalog();
+        let p = &mut self.win.previews;
+        let mut lib = model::Library::new("KiCad preview");
+        p.symbol = (None, None);
+        p.footprint = (None, None);
+        if let Some(name) = &target.0 {
+            match p.cache.symbol(catalog, name) {
+                Ok(s) => {
+                    p.symbol.0 = Some(Item::Symbol(s.id));
+                    lib.symbols.insert(s);
+                }
+                Err(e) => p.symbol.1 = Some(e),
+            }
+        }
+        if let Some(name) = &target.1 {
+            match p.cache.footprint(catalog, name) {
+                Ok(f) => {
+                    p.footprint.0 = Some(Item::Footprint(f.id));
+                    lib.footprints.insert(f);
+                }
+                Err(e) => p.footprint.1 = Some(e),
+            }
+        }
+        p.doc = Some(LibraryDoc::new(lib));
+        p.symbol_view.invalidate();
+        p.footprint_view.invalidate();
+        p.shown = Some(target);
+    }
+
+    /// Symbol and footprint previews side by side.
+    fn preview_ui(&mut self, ui: &mut egui::Ui) {
+        self.update_previews();
+        let p = &mut self.win.previews;
+        let Some(doc) = &p.doc else { return };
+        let gap = ui.spacing().item_spacing.x;
+        let size = egui::vec2(((ui.available_width() - gap) / 2.0).max(60.0), PREVIEW_HEIGHT);
+        let (symbol_hint, footprint_hint) = match &p.shown {
+            Some((None, None)) | None => ("Click a search result or a pick to preview it", ""),
+            Some((None, Some(_))) => ("No symbol", ""),
+            Some((Some(_), None)) => ("", "No footprint"),
+            Some(_) => ("", ""),
+        };
+        fn empty<'a>(error: &'a Option<String>, hint: &'a str) -> Empty<'a> {
+            error.as_deref().map_or(Empty::Hint(hint), Empty::Error)
+        }
+        let names = p.shown.clone().unwrap_or_default();
+        // A fixed line even when empty, so the boxes don't move.
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), CAPTION_HEIGHT), egui::Sense::hover());
+        for (i, name) in [&names.0, &names.1].into_iter().enumerate() {
+            let left = rect.left() + i as f32 * (size.x + gap);
+            let r = egui::Rect::from_min_size(egui::pos2(left, rect.top()), egui::vec2(size.x, CAPTION_HEIGHT));
+            let layout = egui::Layout::left_to_right(egui::Align::Center);
+            let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(layout));
+            if let Some(n) = name {
+                ui.add(egui::Label::new(RichText::new(n).color(theme::text_dim())).truncate());
+            }
+        }
+        ui.horizontal(|ui| {
+            p.symbol_view.ui(ui, &doc.doc, p.symbol.0, size, empty(&p.symbol.1, symbol_hint));
+            p.footprint_view.ui(ui, &doc.doc, p.footprint.0, size, empty(&p.footprint.1, footprint_hint));
+        });
+    }
+
+    /// Add a symbol to the selection with its suggested footprint.
+    pub fn pick_symbol(&mut self, full: &str) {
+        // Picked already: make it the active one.
+        self.win.reveal = Some(Reveal::Pick(full.to_string()));
+        if let Some(i) = self.win.picks.iter().position(|p| p.symbol == full) {
+            self.win.active = Some(i);
+            return;
+        }
+        let catalog = self.libs.catalog();
+        match catalog.load_symbol(full) {
+            Ok(sym) => {
+                let pins = pin_numbers(&sym);
+                let mut candidates: Vec<Candidate> = kicad::import::suggested_footprints(catalog, &sym)
+                    .into_iter()
+                    .map(|name| Candidate { fit: catalog.footprint_fit(&name, &pins), name, checked: true })
+                    .collect();
+                for (name, fit) in catalog.ranked_footprints(&sym.fp_filters, &pins) {
+                    if !candidates.iter().any(|c| c.name == name) {
+                        candidates.push(Candidate { name, fit: Some(fit), checked: false });
+                    }
+                }
+                let show_missing = !candidates.iter().any(|c| c.fit.is_none_or(Fit::fits));
+                self.win.picks.push(Pick {
+                    symbol: full.to_string(),
+                    description: sym.description.clone(),
+                    units: sym.units.len(),
+                    pins: pins.len(),
+                    candidates,
+                    show_missing,
+                    refused: if sym.power {
+                        Some("Power symbol: place it with the Power tool (P); it will not be imported.".into())
+                    } else {
+                        sym.hidden_power_error().map(|e| format!("Not imported: {e}."))
+                    },
+                });
+                self.win.active = Some(self.win.picks.len() - 1);
+                self.win.error = None;
+            }
+            Err(e) => self.win.error = Some(e.to_string()),
+        }
+    }
+
+    pub fn ui(&mut self, ctx: &egui::Context, libraries: &[(u64, String)]) -> Option<ImportAction> {
+        self.follow();
+        // An LCSC import finishes also when the window was closed or switched.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(done) = self.win.lcsc.poll(ctx) {
+            return Some(ImportAction::Lcsc(done));
+        }
+        if !self.win.open {
+            if self.win.previews.doc.is_some() {
+                self.win.forget_previews();
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            self.win.lcsc.forget_previews();
+            return None;
+        }
+        let mut open = self.win.open;
+        let action = theme::window(ctx, "Import parts", &mut open, [980.0, 780.0], |ui| {
+            // One search for both sources: switching keeps the query. Arrows and Enter in
+            // the field move and add in the source's results.
+            let hint_text = match (self.win.origin, self.win.kind) {
+                (Origin::Kicad, Kind::Symbols) => "Search symbols, e.g. \"device r\", \"lm358\", \"stm32f103\"",
+                (Origin::Kicad, Kind::Footprints) => "Search footprints, e.g. \"soic-8\", \"0603\"",
+                (Origin::Lcsc, _) => "Search LCSC, e.g. \"ne555\", \"0603 10k\", or a part number: \"C25804\"",
+            };
+            let keys = nav_list::field_keys(ui, search_id());
+            crate::fields::search_field(ui, &mut self.win.query, |e| e.id(search_id()).hint_text(hint_text));
+            if lcsc_enabled() {
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.win.origin, Origin::Kicad, "KiCad libraries");
+                    ui.selectable_value(&mut self.win.origin, Origin::Lcsc, "LCSC");
+                });
+            } else {
+                self.win.origin = Origin::Kicad;
+            }
+            match self.win.origin {
+                Origin::Kicad => self.contents(ui, libraries, keys),
+                #[cfg(not(target_arch = "wasm32"))]
+                Origin::Lcsc => self.win.lcsc.contents(ui, libraries, &mut self.win.target, &self.win.query, keys),
+                #[cfg(target_arch = "wasm32")]
+                Origin::Lcsc => {
+                    let _ = keys;
+                    hint(ui, "LCSC parts are imported in the desktop application.");
+                    None
+                }
+            }
+        });
+        self.win.open = open;
+        action.flatten()
+    }
+
+    fn contents(
+        &mut self,
+        ui: &mut egui::Ui,
+        libraries: &[(u64, String)],
+        keys: nav_list::Keys,
+    ) -> Option<ImportAction> {
+        let mut action = None;
+        let mut keys = Some(keys);
+        source_layout(ui, |ui, area| match area {
+            Area::Summary => {
+                if summary_row(ui, self.summary(), self.counts().is_some_and(|c| c.0 + c.2 == 0)) {
+                    action = Some(ImportAction::Settings);
+                }
+            }
+            Area::Results => self.search_ui(ui, keys.take().unwrap_or_default()),
+            Area::Selection => self.selection_ui(ui),
+            Area::Bottom => {
+                target_combo(ui, "kicad_target", &mut self.win.target, libraries);
+                let req = self.win.request();
+                let n = req.symbols.len() + req.footprints.len();
+                if ui.add_enabled(n > 0, egui::Button::new(RichText::new(import_label(n)).strong())).clicked() {
+                    action = Some(ImportAction::Import(self.win.target, req));
+                }
+                if (!self.win.picks.is_empty() || !self.win.footprints.is_empty()) && ui.button("Clear").clicked() {
+                    self.win.picks.clear();
+                    self.win.footprints.clear();
+                    self.win.active = None;
+                }
+            }
+        });
+        action
+    }
+
+    /// Symbols, their libraries, footprints, theirs (`None`: not scanned yet).
+    fn counts(&self) -> Option<(usize, usize, usize, usize)> {
+        let c = self.libs.scanned()?;
+        Some((c.symbol_count(), c.symbol_libs.len(), c.footprint_count(), c.footprint_libs.len()))
+    }
+
+    /// The window's line about the libraries: a download running, what was found.
+    fn summary(&mut self) -> RichText {
+        if let Some(bytes) = self.libs.downloading() {
+            let mb = bytes as f64 / 1e6;
+            return RichText::new(format!("Downloading KiCad libraries… {mb:.1} MB")).color(theme::text_dim());
+        }
+        self.libs.catalog();
+        match self.counts() {
+            Some((0, _, 0, _)) | None => {
+                let how = if cfg!(target_arch = "wasm32") { "add folders" } else { "download them or add folders" };
+                RichText::new(format!("No KiCad libraries found: {how} in the library settings.")).color(theme::warn())
+            }
+            Some((syms, sym_libs, fps, fp_libs)) => {
+                let text = format!("{syms} symbols in {sym_libs} libraries, {fps} footprints in {fp_libs} libraries");
+                RichText::new(text).color(theme::text_dim())
+            }
+        }
+    }
+
+    /// Settings → Libraries: what was found, Rescan, and the download with its progress,
+    /// the offer when nothing is installed, and updates.
+    pub fn settings_ui(&mut self, ui: &mut egui::Ui) {
+        self.follow();
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                ui.label(self.summary_for_settings());
+                if ui.button("Rescan").on_hover_text("Look for changed library files").clicked() {
+                    self.libs.rescan();
+                }
+            });
+            self.download_ui(ui);
+        });
+    }
+
+    fn summary_for_settings(&mut self) -> RichText {
+        self.libs.catalog();
+        match self.counts() {
+            Some((0, _, 0, _)) | None => RichText::new("No libraries found").color(theme::warn()),
+            Some((syms, sym_libs, fps, fp_libs)) => RichText::new(format!(
+                "{syms} symbols in {sym_libs} libraries, {fps} footprints in {fp_libs} libraries"
+            )),
+        }
+    }
+
+    /// Download progress, the download offer, and updates (desktop only).
+    fn download_ui(&mut self, ui: &mut egui::Ui) {
+        // No downloads in the browser: its libraries are uploaded folders.
+        if cfg!(target_arch = "wasm32") || self.libs.root().is_none() {
+            return;
+        }
+        let mb = |b: u64| b as f64 / 1e6;
+        if let Some(done) = self.libs.downloading() {
+            ui.horizontal(|ui| {
+                let total = download::APPROX_DOWNLOAD_BYTES;
+                let bar = egui::ProgressBar::new((done as f32 / total as f32).min(0.99))
+                    .desired_width(240.0)
+                    .text(format!("{:.1} MB of about {:.0} MB", mb(done), mb(total)));
+                ui.label("Downloading…");
+                ui.add(bar);
+                if ui.button("Cancel").clicked() {
+                    self.libs.cancel_download();
+                }
+            });
+            return;
+        }
+        let installed = self.libs.installed();
+        ui.horizontal_wrapped(|ui| {
+            match &installed {
+                Some(i) => {
+                    ui.label(
+                        RichText::new(format!("Downloaded KiCad libraries {}", i.version)).color(theme::text_dim()),
+                    );
+                }
+                None => {
+                    let offer = format!(
+                        "Download KiCad {}.x libraries ({:.0} MB download, {:.0} MB on disk)",
+                        download::SUPPORTED_MAJOR,
+                        mb(download::APPROX_DOWNLOAD_BYTES),
+                        mb(download::APPROX_DISK_BYTES)
+                    );
+                    if ui
+                        .button(offer)
+                        .on_hover_text("KiCad's official symbols and footprints, without 3D models")
+                        .clicked()
+                    {
+                        let _ = self.libs.start_download(false, None);
+                    }
+                }
+            }
+            match self.libs.remote() {
+                Remote::Idle if installed.is_some() => {
+                    if ui.link("Check for updates").clicked() {
+                        self.libs.check_updates();
+                    }
+                }
+                Remote::Idle => {}
+                Remote::Checking(_) => {
+                    ui.spinner();
+                    ui.label(RichText::new("Checking…").color(theme::text_dim()));
+                }
+                Remote::UpToDate => {
+                    ui.label(RichText::new("Up to date").color(theme::success()));
+                }
+                Remote::Available(v) => {
+                    let v = v.clone();
+                    if ui.button(format!("Update to {v}")).clicked() {
+                        let _ = self.libs.start_download(true, Some(v));
+                    }
+                }
+                Remote::Failed(e) => {
+                    ui.label(RichText::new(e).color(theme::warn()));
+                    if ui.button("Retry").clicked() {
+                        if installed.is_some() {
+                            self.libs.check_updates();
+                        } else {
+                            let _ = self.libs.start_download(false, None);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    /// The results of the window's search, with their count and the kind searched below;
+    /// `field_keys`: the keys the search field passes on.
+    fn search_ui(&mut self, ui: &mut egui::Ui, field_keys: nav_list::Keys) {
+        let key = (self.win.query.clone(), self.win.kind);
+        if self.win.results_for.as_ref() != Some(&key) {
+            let q = self.win.query.trim().to_string();
+            let kind = self.win.kind;
+            let c = self.libs.catalog();
+            self.win.results = match kind {
+                _ if q.is_empty() => Vec::new(),
+                Kind::Symbols => c.search_symbols(&q, RESULT_LIMIT),
+                Kind::Footprints => c.search_footprints(&q, RESULT_LIMIT),
+            };
+            self.win.results_for = Some(key);
+        }
+        let mut add = None;
+        let mut assign = None;
+        let kind = self.win.kind;
+        let selected = self.win.results.iter().position(|r| match (&self.win.selected, kind) {
+            (Some(Selected::SymbolResult { name, .. }), Kind::Symbols) => name == r,
+            (Some(Selected::FootprintResult(f)), Kind::Footprints) => f == r,
+            _ => false,
+        });
+        let active = self.win.active.and_then(|i| self.win.picks.get(i)).map(|p| p.symbol.clone());
+        let results = &self.win.results;
+        // The results on an inset filling the column's height.
+        const MARGIN: i8 = 2;
+        // A table: library and name, after the buttons. Rows are inset by the frame's
+        // margin and the list's own 4 pt.
+        let mut buttons = nav_list::button_width(ui, "Add");
+        if kind == Kind::Footprints && active.is_some() {
+            buttons += nav_list::button_width(ui, "Use");
+        }
+        let row = ui.available_width() - 2.0 * f32::from(MARGIN) - 8.0 - buttons;
+        let libs = results.iter().map(|r| r.split_once(':').map_or("", |(l, _)| l));
+        let lib_width = nav_list::column_width(ui, libs.chain(["Library"]), (row / 2.0).min(260.0));
+        let name_width = (row - lib_width).max(40.0);
+        let name_header = if kind == Kind::Symbols { "Symbol" } else { "Footprint" };
+        if !results.is_empty() {
+            ui.horizontal(|ui| {
+                ui.add_space(f32::from(MARGIN) + 4.0 + buttons);
+                ui.spacing_mut().item_spacing.x = 0.0;
+                nav_list::header_cell(ui, lib_width, "Library");
+                nav_list::header_cell(ui, name_width, name_header);
+            });
+        }
+        let height = ui.available_height() - 2.0 * f32::from(MARGIN) - status_row_height(ui);
+        let out = egui::Frame::NONE
+            .fill(theme::panel_dark())
+            .corner_radius(4)
+            .inner_margin(egui::Margin::same(MARGIN))
+            .show(ui, |ui| {
+                ui.set_min_height(height);
+                nav_list::show(
+                    ui,
+                    egui::Id::unique("kicad_results"),
+                    results.len(),
+                    selected,
+                    height,
+                    false,
+                    field_keys,
+                    |ui, i| {
+                        let r = &results[i];
+                        if ui.button("Add").clicked() {
+                            add = Some(r.clone());
+                        }
+                        if kind == Kind::Footprints
+                            && let Some(sym) = &active
+                            && ui.button("Use").on_hover_text(format!("Add as a footprint variant of {sym}")).clicked()
+                        {
+                            assign = Some(r.clone());
+                        }
+                        let (lib, name) = r.split_once(':').unwrap_or(("", r));
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        nav_list::cell(ui, lib_width, RichText::new(lib).color(theme::text_dim()));
+                        nav_list::cell(ui, name_width, name);
+                    },
+                )
+            })
+            .inner;
+        let (error, searched, found) = (&self.win.error, !self.win.query.trim().is_empty(), self.win.results.len());
+        status_row(
+            ui,
+            |ui| {
+                let what = if kind == Kind::Symbols { "symbol" } else { "footprint" };
+                let text = match (error, found) {
+                    (Some(e), _) => RichText::new(e).color(theme::warn()),
+                    (None, _) if !searched => RichText::new(""),
+                    (None, 0) => RichText::new(format!("No {what}s found")).color(theme::text_dim()),
+                    (None, 1) => RichText::new(format!("1 {what}")).color(theme::text_dim()),
+                    (None, n) if n >= RESULT_LIMIT => {
+                        RichText::new(format!("First {n} {what}s; refine the search")).color(theme::text_dim())
+                    }
+                    (None, n) => RichText::new(format!("{n} {what}s")).color(theme::text_dim()),
+                };
+                ui.add(egui::Label::new(text).truncate());
+            },
+            |ui| {
+                // Right to left.
+                ui.selectable_value(&mut self.win.kind, Kind::Footprints, "Footprints");
+                ui.selectable_value(&mut self.win.kind, Kind::Symbols, "Symbols");
+            },
+        );
+        if out.escape {
+            ui.memory_mut(|m| m.request_focus(search_id()));
+        }
+        if let Some(i) = out.select {
+            let r = self.win.results[i].clone();
+            self.win.selected = Some(match kind {
+                Kind::Symbols => {
+                    let footprint = self.libs.suggested(&r).ok().and_then(|f| f.into_iter().next());
+                    Selected::SymbolResult { name: r, footprint }
+                }
+                Kind::Footprints => Selected::FootprintResult(r),
+            });
+        }
+        if let Some(i) = out.activate {
+            add = Some(self.win.results[i].clone());
+        }
+        match (add, self.win.kind) {
+            (Some(r), Kind::Symbols) => self.pick_symbol(&r),
+            (Some(r), Kind::Footprints) => self.win.pick_footprint(&r),
+            _ => {}
+        }
+        if let (Some(f), Some(i)) = (assign, self.win.active)
+            && i < self.win.picks.len()
+        {
+            let symbol = self.win.picks[i].symbol.clone();
+            let catalog = self.libs.catalog();
+            let fit = catalog.load_symbol(&symbol).ok().and_then(|sym| catalog.footprint_fit(&f, &pin_numbers(&sym)));
+            self.win.picks[i].use_footprint(f, fit);
+        }
+    }
+
+    /// The picks above the preview strip.
+    fn selection_ui(&mut self, ui: &mut egui::Ui) {
+        let list_height = ui.available_height() - PREVIEW_HEIGHT - CAPTION_HEIGHT - 2.0 * ui.spacing().item_spacing.y;
+        ui.allocate_ui(egui::vec2(ui.available_width(), list_height), |ui| {
+            ui.set_min_height(list_height);
+            self.win.picks_ui(ui);
+        });
+        self.preview_ui(ui);
     }
 }
 

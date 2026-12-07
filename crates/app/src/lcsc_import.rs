@@ -2,19 +2,18 @@
 //! EasyEDA Pro, parts fetched (and cached) for previews and import. Desktop only.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 
-use easyeda::api::{Client, Hit, PAGE_SIZE, Page};
-use easyeda::cache::Cache;
+use easyeda::api::{Hit, Page};
 use easyeda::{Fetched, Imported};
 use egui::RichText;
 use mcp::host::Responder;
+use session::lcsc::Lcsc;
 use view::LibraryDoc;
 use view::item::Item;
 use web_time::{Duration, Instant};
 
-use crate::background::{self, Job};
+use crate::background::Job;
 use crate::fields::{self, hint};
 use crate::nav_list;
 use crate::preview::{Empty, Preview};
@@ -53,8 +52,8 @@ struct Previews {
 }
 
 pub struct LcscImport {
-    client: Arc<Client>,
-    cache: Arc<Cache>,
+    /// LCSC's parts as a source (the process's: agents use the same).
+    service: Arc<Lcsc>,
     /// The window's query as last seen (a change starts the pause before the search).
     query: String,
     /// When the query was last edited (the search runs after a pause).
@@ -81,24 +80,14 @@ pub struct LcscImport {
     count_edited: Option<Instant>,
     counting: Option<(String, Job<Result<usize, String>>)>,
     counted: Option<(String, Result<usize, String>)>,
-    /// Agents' imports being fetched.
-    agents: Vec<(mcp::host::LcscImport, Responder, Job<Imported>)>,
 }
 
 use crate::kicad_import::{Area, LcscMatches, search_id};
 
-impl Default for LcscImport {
-    fn default() -> Self {
-        let dir = crate::settings::default_library_cache().unwrap_or_else(std::env::temp_dir).join("lcsc");
-        LcscImport::new(Client::default(), dir)
-    }
-}
-
 impl LcscImport {
-    pub fn new(client: Client, cache: PathBuf) -> Self {
+    pub fn new(service: Arc<Lcsc>) -> Self {
         LcscImport {
-            client: Arc::new(client),
-            cache: Arc::new(Cache::new(cache)),
+            service,
             query: String::new(),
             edited: None,
             searched: None,
@@ -112,7 +101,6 @@ impl LcscImport {
             fetched: BTreeMap::new(),
             previews: Previews::default(),
             importing: None,
-            agents: Vec::new(),
             count_query: String::new(),
             count_edited: None,
             counting: None,
@@ -120,11 +108,9 @@ impl LcscImport {
         }
     }
 
-    /// Keep fetched parts in `dir` (the settings changed).
-    pub fn set_cache(&mut self, dir: PathBuf) {
-        if self.cache.dir() != dir {
-            self.cache = Arc::new(Cache::new(dir));
-        }
+    /// The source changed (the settings moved its cache).
+    pub fn set_service(&mut self, service: Arc<Lcsc>) {
+        self.service = service;
     }
 
     /// Search for `query` right away (startup automation).
@@ -148,9 +134,7 @@ impl LcscImport {
             self.page = Page::default();
             return;
         }
-        let client = self.client.clone();
-        let (q, page) = key.clone();
-        let job = background::spawn(move || client.search(&q, page, PAGE_SIZE).map_err(|e| e.to_string()));
+        let job = self.service.search(&key.0, key.1);
         self.search = Some((key, job));
     }
 
@@ -179,36 +163,25 @@ impl LcscImport {
             && let Some(code) = &self.selected
             && !self.fetched.contains_key(code)
         {
-            let (client, cache, c) = (self.client.clone(), self.cache.clone(), code.clone());
-            let job = background::spawn(move || cache.fetch(&client, &c).map_err(|e| e.to_string()));
-            self.fetching = Some((code.clone(), job));
+            self.fetching = Some((code.clone(), self.service.fetch(code)));
         }
         let failed = |_| Imported { errors: vec!["the download failed".into()], ..Default::default() };
         let mut done = None;
         if self.importing.as_ref().is_some_and(|(_, j)| j.is_finished()) {
             let (target, job) = self.importing.take().unwrap();
             done = Some(Done::Window(target, job.join().unwrap_or_else(failed)));
-        } else if let Some(i) = self.agents.iter().position(|(_, _, j)| j.is_finished()) {
-            let (request, reply, job) = self.agents.remove(i);
-            done = Some(Done::Agent(request, job.join().unwrap_or_else(failed), reply));
         }
         let busy = self.search.is_some() || self.fetching.is_some() || self.importing.is_some();
-        if busy || !self.agents.is_empty() {
+        if busy {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
         done
     }
 
-    /// Fetch (through the cache) and convert `codes` in the background.
-    fn fetch_job(&self, codes: Vec<String>) -> Job<Imported> {
-        let (client, cache) = (self.client.clone(), self.cache.clone());
-        background::spawn(move || session::imports::lcsc_fetch(&client, &cache, &codes))
-    }
-
     /// The parts picked, fetched (and cached) in the background.
     fn start_import(&mut self, target: Option<u64>) {
         let codes: Vec<String> = self.picks.iter().map(|h| h.code.clone()).collect();
-        self.importing = Some((target, self.fetch_job(codes)));
+        self.importing = Some((target, self.service.import(codes)));
     }
 
     /// How many LCSC parts match a Parts panel `query`: searched after a pause in typing,
@@ -236,28 +209,10 @@ impl LcscImport {
         }
         let due = self.count_edited.is_some_and(|t| t.elapsed() >= DEBOUNCE);
         if due && self.counting.as_ref().is_none_or(|(key, _)| key != q) {
-            let (client, key) = (self.client.clone(), q.to_string());
-            let job = background::spawn(move || client.search(&key, 1, 1).map(|p| p.total).map_err(|e| e.to_string()));
-            self.counting = Some((q.to_string(), job));
+            self.counting = Some((q.to_string(), self.service.count(q)));
         }
         ctx.request_repaint_after(Duration::from_millis(100));
         Some(LcscMatches::Searching)
-    }
-
-    /// An agent's import: fetched in the background, then inserted by the application.
-    pub fn agent_import(&mut self, request: mcp::host::LcscImport, reply: Responder) {
-        let job = self.fetch_job(request.codes.clone());
-        self.agents.push((request, reply, job));
-    }
-
-    /// An agent's search: answered from a background thread.
-    pub fn agent_search(&self, query: String, page: u32, reply: Responder) {
-        let client = self.client.clone();
-        // Answers by itself; nobody waits for the job.
-        let _ = background::spawn(move || {
-            let result = client.search(&query, page, PAGE_SIZE).map_err(|e| e.to_string());
-            let _ = reply.send(result.map(|p| mcp::host::Reply::Json(mcp::host::lcsc_search_reply(&p, page))));
-        });
     }
 
     /// Clear the picks after an import (the application shows the result).

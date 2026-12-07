@@ -1940,6 +1940,26 @@ selections, tabs, panel state) or reach for egui.
   library (by key, else a new unsaved one with a free name): the app's import windows
   and the headless host's KiCad and LCSC imports use it. `imports::lcsc_fetch` fetches
   and converts LCSC parts (the app's import window ran it from `mcp` before).
+- Two sources of parts are the process's, not a project's (one each, shared by windows
+  and agents; GUI-free, in this crate):
+  - `KicadLibraries`: the folders searched (the settings', the command line's, then the
+    downloaded release or an installed KiCad), their `Catalog` (`catalog()` scans now,
+    `try_catalog()` in the background and says `None` meanwhile), the download of
+    releases and the check for newer ones (`start_download`, `poll` hands the result
+    out, `remote`). `generation` goes up when the catalog is forgotten (folders changed,
+    a download ended): what was made from it drops its caches (`KicadUi::follow`).
+    Background work calls the shell's `Wake` (the app repaints). The app's import
+    window is `kicad_import::KicadImport` (query, picks, previews) and `KicadUi {libs,
+    win}` pairs it with the libraries for what shows them; the headless host has a
+    `KicadLibraries` too (`download_now` waits). `mcp::host::kicad_search` answers
+    agents for both.
+  - `lcsc::Lcsc` (desktop only): searches, fetches and conversions as background jobs.
+    The app holds an `Arc` of it (a new one when the settings move its cache), the
+    import window's LCSC page another.
+  MCP `Responder`s are no longer in window structs: `app::Agent` keeps the agents
+  waiting for a download (`kicad_downloaded`) and their LCSC imports being fetched
+  (`lcsc_fetched`), and the app inserts and answers when they are done.
+- `session::background` is the job helper (a thread; in the browser run at once).
 - `mcp::Host` is what a shell adds to the session: `session()` and `workspace()` (the
   session with the host's offscreen renderer) are required, and the document, the
   libraries, their sync and the library tools are answered from them for every host.
@@ -2950,11 +2970,6 @@ defers.
     `Document` (core plus one set, drawn on demand), so a second window has nowhere to
     put its own set. What `Document` does beyond core and set moves with it: the
     in-place text edit's commit, `ProjectTarget`, the Gerber and PDF exports.
-  - The import services: the KiCad catalog with its background scan and downloads
-    (`kicad_import::KicadImport`, which is also the import window) and LCSC
-    (`lcsc_import`) hold MCP `Responder`s in window structs; the headless host has
-    synchronous copies. One service per session (or per process: catalogs are not a
-    project's), windows as views of it.
   - The selection per view (`Pane::it` in the app, a map in the headless host) and
     `SchPlacer` / `PcbPlacer`: per window, but `mcp::Host` asks for "the" selection; with
     several windows that is the focused one's.
