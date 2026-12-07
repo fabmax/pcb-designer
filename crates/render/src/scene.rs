@@ -22,6 +22,15 @@ pub struct LayerDesc {
     pub min_zoom: f32,
     /// Hide the layer when zoomed in further than this (or as far).
     pub max_zoom: f32,
+    /// Alpha multiplier when drawn (`0.0` skips the layer, `1.0` draws it full strength).
+    pub opacity: f32,
+}
+
+/// One layer to draw in a pass, with its opacity (`0.0 < opacity <= 1.0`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayerDraw {
+    pub layer: LayerId,
+    pub opacity: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -76,6 +85,8 @@ impl Layer {
 #[derive(Default)]
 pub struct Scene {
     layers: Vec<Layer>,
+    /// Custom draw order of layers (empty: natural `0..layers.len()` order).
+    draw_order: Vec<LayerId>,
     items: FxHashMap<ItemId, SmallVec<[Alloc; 2]>>,
     scratch: Vec<(LayerId, Instance)>,
 }
@@ -131,7 +142,7 @@ impl Scene {
 
     pub fn add_layer(&mut self, name: impl Into<String>) -> LayerId {
         self.layers.push(Layer {
-            desc: LayerDesc { name: name.into(), visible: true, min_zoom: 0.0, max_zoom: f32::INFINITY },
+            desc: LayerDesc { name: name.into(), visible: true, min_zoom: 0.0, max_zoom: f32::INFINITY, opacity: 1.0 },
             instances: Vec::new(),
             garbage: 0,
             dirty: Vec::new(),
@@ -158,12 +169,44 @@ impl Scene {
         &self.layers[id as usize].instances
     }
 
+    /// Set a custom draw order for the layers (empty resets to natural order).
+    pub fn set_draw_order(&mut self, order: Vec<LayerId>) {
+        self.draw_order = order;
+    }
+
     /// Which layers should be drawn at the given zoom.
     pub fn visible_layers(&self, zoom: f64) -> Vec<bool> {
         self.layers
             .iter()
-            .map(|l| l.desc.visible && zoom >= l.desc.min_zoom as f64 && zoom < l.desc.max_zoom as f64)
+            .map(|l| {
+                l.desc.visible
+                    && l.desc.opacity > 0.0
+                    && zoom >= l.desc.min_zoom as f64
+                    && zoom < l.desc.max_zoom as f64
+            })
             .collect()
+    }
+
+    /// Layers to draw at `zoom`, in draw order, with their opacities.
+    pub fn draw_layers(&self, zoom: f64) -> Vec<LayerDraw> {
+        let mut out = Vec::with_capacity(self.layers.len());
+        let mut push = |id: LayerId| {
+            let Some(layer) = self.layers.get(id as usize) else { return };
+            let d = &layer.desc;
+            if d.visible && d.opacity > 0.0 && zoom >= d.min_zoom as f64 && zoom < d.max_zoom as f64 {
+                out.push(LayerDraw { layer: id, opacity: d.opacity.clamp(0.0, 1.0) });
+            }
+        };
+        if self.draw_order.is_empty() {
+            for id in 0..self.layers.len() as LayerId {
+                push(id);
+            }
+        } else {
+            for &id in &self.draw_order {
+                push(id);
+            }
+        }
+        out
     }
 
     /// Number of live (non-empty) instances.
@@ -434,5 +477,21 @@ mod tests {
         s.set_item(9_500, [(l, line(-1.0))]);
         assert!(live(&s, l).contains(&-1.0));
         assert!(!live(&s, l).contains(&9500.0));
+    }
+
+    #[test]
+    fn draw_layers_respects_order_and_opacity() {
+        let mut s = Scene::new();
+        let a = s.add_layer("a");
+        let b = s.add_layer("b");
+        let c = s.add_layer("c");
+        s.layer_mut(a).opacity = 0.2;
+        s.layer_mut(b).opacity = 0.0;
+        s.set_draw_order(vec![c, b, a]);
+        assert_eq!(s.visible_layers(1.0), vec![true, false, true]);
+        assert_eq!(
+            s.draw_layers(1.0),
+            vec![LayerDraw { layer: c, opacity: 1.0 }, LayerDraw { layer: a, opacity: 0.2 }]
+        );
     }
 }

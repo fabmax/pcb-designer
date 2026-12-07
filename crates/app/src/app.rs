@@ -1083,6 +1083,7 @@ impl PcbApp {
             views,
             items: items.into_iter().map(|(_, s)| s).collect(),
             layer: Some(self.pcb.settings.layer),
+            hide_inactive_copper: self.pcb.settings.hide_inactive_copper,
             sim_current: self.sim.current,
             tree: Some(self.tree_refs()),
             dock: Some(self.dock.clone()),
@@ -1250,6 +1251,7 @@ impl PcbApp {
         if let Some(layer) = ws.layer.filter(|l| self.doc().project().board.layers.iter().any(|x| x.id == *l)) {
             self.pcb.settings.layer = layer;
         }
+        self.pcb.settings.hide_inactive_copper = ws.hide_inactive_copper;
         self.sim.current =
             ws.sim_current.filter(|id| self.doc().project().schematic.simulation.analyses.iter().any(|a| a.id == *id));
         if let Some(refs) = &ws.tree {
@@ -3973,7 +3975,11 @@ impl PcbApp {
         use view::tool_memory::recall;
         self.tools = tools;
         self.sch.settings = recall(self.tools.get("schematic"));
-        self.pcb.settings = PcbSettings { layer: self.pcb.settings.layer, ..recall(self.tools.get("board")) };
+        self.pcb.settings = PcbSettings {
+            layer: self.pcb.settings.layer,
+            hide_inactive_copper: self.pcb.settings.hide_inactive_copper,
+            ..recall(self.tools.get("board"))
+        };
         let tools = &self.tools;
         for t in std::iter::once(&mut self.project).chain(self.libraries.iter_mut()).flat_map(|l| l.tabs.iter_mut()) {
             t.forget_tools();
@@ -5830,6 +5836,9 @@ impl TreeBehavior<'_> {
     fn view_ui(&mut self, ui: &mut egui::Ui, view: ViewId) {
         let kind = view.kind();
         let doc = &mut self.project.lib.doc;
+        if view == ViewId::Board {
+            doc.set_active_copper(Some(self.pcb.settings.layer), self.pcb.settings.hide_inactive_copper);
+        }
         // The canvas fills the tab; the tool bars float over it.
         let rect = ui.max_rect();
         let pane = self.panes.get(view);
@@ -5865,20 +5874,23 @@ impl TreeBehavior<'_> {
             *self.active = view;
             *self.focus = Focus::Project;
         }
-        if kind == ViewKind::Board
-            && let Some(tool) = pcb_ui::toolbar(ui, rect, self.pcb, doc, self.keymap)
-        {
-            let pane = self.panes.get(view);
-            if tool != PcbTool::Select {
-                pane.it.reset();
-                pane.it.refresh(&mut doc.target(view));
+        if kind == ViewKind::Board {
+            if let Some(tool) = pcb_ui::toolbar(ui, rect, self.pcb, doc, self.keymap) {
+                let pane = self.panes.get(view);
+                if tool != PcbTool::Select {
+                    pane.it.reset();
+                    pane.it.refresh(&mut doc.target(view));
+                }
+                self.pcb.set_tool(tool);
+                if tool == PcbTool::Image {
+                    self.deferred.push(Deferred::PickImage { board: true });
+                }
+                *self.active = view;
+                *self.focus = Focus::Project;
             }
-            self.pcb.set_tool(tool);
-            if tool == PcbTool::Image {
-                self.deferred.push(Deferred::PickImage { board: true });
+            if doc.set_active_copper(Some(self.pcb.settings.layer), self.pcb.settings.hide_inactive_copper) {
+                ui.ctx().request_repaint();
             }
-            *self.active = view;
-            *self.focus = Focus::Project;
         }
         let pane = self.panes.get(view);
         pane.it.keys = canvas::snap_keys(ui);

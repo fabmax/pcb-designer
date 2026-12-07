@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use egui_wgpu::{CallbackResources, CallbackTrait, ScreenDescriptor};
 use render::gpu::{Background, GpuScene, Renderer, ViewUniform};
-use render::{Camera, Scene, SceneUpload};
+use render::{Camera, LayerDraw, Scene, SceneUpload};
 
 /// Ids of dropped canvases whose GPU scenes are freed by the next `prepare`.
 static RELEASED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
@@ -221,7 +221,7 @@ impl Canvas {
             id: self.id,
             view,
             pending: self.pending.clone(),
-            visible: scene.visible_layers(self.camera.zoom),
+            layers: scene.draw_layers(self.camera.zoom),
         };
         ui.painter().add(egui_wgpu::Callback::new_paint_callback(rect, callback));
     }
@@ -364,7 +364,7 @@ struct CanvasCallback {
     id: u64,
     view: ViewUniform,
     pending: Arc<Mutex<Vec<SceneUpload>>>,
-    visible: Vec<bool>,
+    layers: Vec<LayerDraw>,
 }
 
 impl CallbackTrait for CanvasCallback {
@@ -393,6 +393,7 @@ impl CallbackTrait for CanvasCallback {
             gpu.upload(device, queue, &upload);
         }
         gpu.set_view(queue, &self.view);
+        gpu.set_layers(device, queue, &res.renderer, &self.layers);
         Vec::new()
     }
 
@@ -404,7 +405,7 @@ impl CallbackTrait for CanvasCallback {
     ) {
         let res: &CanvasResources = resources.get().expect("canvas resources installed");
         if let Some((_, gpu)) = res.scenes.iter().find(|(id, _)| *id == self.id) {
-            gpu.draw(&res.renderer, pass, &self.visible);
+            gpu.draw(&res.renderer, pass, &self.layers);
         }
     }
 }

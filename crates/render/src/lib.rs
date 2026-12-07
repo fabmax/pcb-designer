@@ -16,4 +16,4 @@ pub mod tess;
 
 pub use camera::Camera;
 pub use primitive::{Color, Instance};
-pub use scene::{ItemId, LayerId, Scene, SceneUpload};
+pub use scene::{ItemId, LayerDraw, LayerId, Scene, SceneUpload};

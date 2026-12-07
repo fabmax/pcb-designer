@@ -51,6 +51,8 @@ impl Offscreen {
         let mut gpu = GpuScene::new(device, &self.renderer);
         gpu.upload(device, &self.queue, &scene.snapshot());
         gpu.set_view(&self.queue, &ViewUniform::new(camera, [width as f32, height as f32], 1.0, bg));
+        let layers = scene.draw_layers(camera.zoom);
+        gpu.set_layers(device, &self.queue, &self.renderer, &layers);
 
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("offscreen target"),
@@ -86,8 +88,7 @@ impl Offscreen {
                 })],
                 ..Default::default()
             });
-            let visible = scene.visible_layers(camera.zoom);
-            gpu.draw(&self.renderer, &mut pass, &visible);
+            gpu.draw(&self.renderer, &mut pass, &layers);
         }
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {

@@ -581,6 +581,20 @@ impl Document {
         self.board.set_nets(&self.copper, nets);
     }
 
+    /// Dim inactive copper and opposite-side layers on the board (or hide them when
+    /// `hide_inactive` is true) and draw the active layer and its side on top. Returns
+    /// true if changed.
+    pub fn set_active_copper(&mut self, layer: Option<LayerId>, hide_inactive: bool) -> bool {
+        if !self.board.set_active_copper(layer, hide_inactive) {
+            return false;
+        }
+        if !self.board.highlighted_nets().is_empty() {
+            let nets = self.board.highlighted_nets().to_vec();
+            self.board.set_nets(&self.copper, &nets);
+        }
+        true
+    }
+
     /// Recompute schematic and board connectivity where they changed, and show junction
     /// dots, unconnected pins and the ratsnest. While `busy` (dragging), large projects
     /// whose connectivity takes long are only updated afterwards. The same goes for

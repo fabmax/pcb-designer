@@ -9,6 +9,13 @@ The layer menu (the layers button at the bottom left) shows and hides layers. So
 mask, paste and the fabrication layers (part body outlines and other drawings for
 assembly, not made on the board) start hidden.
 
+The active copper layer picker at the top left (or **L** to cycle) draws the active
+copper layer and its side's technical layers (silkscreen, fabrication, courtyard, solder
+mask and paste) on top and dims the other copper layers and the opposite side so they
+stay visible without getting in the way. Tick **Only** next to it to hide the inactive
+copper and opposite-side layers completely; switching the active layer then swaps which
+side is shown.
+
 ## Tools
 
 | Tool | Key |

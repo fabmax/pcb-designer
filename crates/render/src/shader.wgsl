@@ -20,6 +20,15 @@ struct View {
 
 @group(0) @binding(0) var<uniform> view: View;
 
+struct Layer {
+    opacity: f32,
+    _pad0: f32,
+    _pad1: f32,
+    _pad2: f32,
+};
+
+@group(1) @binding(0) var<uniform> layer: Layer;
+
 // ---------------------------------------------------------------------------------------
 // Background + grid (one fullscreen triangle)
 
@@ -238,7 +247,7 @@ fn fs_prim(in: PrimOut) -> @location(0) vec4<f32> {
     if (coverage <= 0.0) {
         discard;
     }
-    let a = in.color.a * coverage;
+    let a = in.color.a * coverage * layer.opacity;
     // Premultiplied alpha output.
     return vec4<f32>(in.color.rgb * a, a);
 }

@@ -83,8 +83,10 @@ pub fn toolbar(
     let groups: [&[ToolButton<PcbTool>]; 5] = [&select, &copper, &board, &measure, placing];
     let (chosen, right) = toolbar::strip(ui, canvas, id, &groups, pcb.tool(), keymap);
     toolbar::header(ui, canvas, right, id.with("header"), |ui| {
-        layer_combo(ui, "pcb_layer", &mut pcb.settings.layer, doc)
+        layer_combo_width(ui, "pcb_layer", &mut pcb.settings.layer, doc, Some(68.0))
             .on_hover_text(format!("Active copper layer ({})", keymap.menu_text(ui.ctx(), Action::PcbNextLayer)));
+        ui.checkbox(&mut pcb.settings.hide_inactive_copper, "Only")
+            .on_hover_text("Show only the active side (off: dim other copper and opposite-side layers)");
         ui.separator();
         let copper = doc.copper();
         let text = match copper.unrouted() {
@@ -107,10 +109,23 @@ pub fn toolbar(
 }
 
 fn layer_combo(ui: &mut egui::Ui, salt: &str, layer: &mut LayerId, doc: &Document) -> egui::Response {
+    layer_combo_width(ui, salt, layer, doc, None)
+}
+
+fn layer_combo_width(
+    ui: &mut egui::Ui,
+    salt: &str,
+    layer: &mut LayerId,
+    doc: &Document,
+    width: Option<f32>,
+) -> egui::Response {
     let board = &doc.project().board;
     let name = |id: LayerId| board.layers.iter().find(|l| l.id == id).map_or(format!("{id:?}"), |l| l.name.clone());
-    fields::combo_box(ui, salt)
-        .selected_text(name(*layer))
+    let mut combo = fields::combo_box(ui, salt).selected_text(name(*layer));
+    if let Some(w) = width {
+        combo = combo.width(w);
+    }
+    combo
         .show_ui(ui, |ui| {
             for l in board.copper_layers() {
                 ui.selectable_value(layer, l.id, &l.name);

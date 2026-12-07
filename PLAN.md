@@ -1199,8 +1199,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   are a physical pixel. Lines use box-filtered coverage (`line_alpha`): a zero-width line
   with a half-pixel falloff vanished between pixel centres while panning.
 - Small details hide when zoomed out (`LayerDesc::min_zoom`), and a layer can hide
-  zoomed in (`max_zoom`). Per-layer buffers; only dirty items upload;
-  pan/zoom is a uniform.
+  zoomed in (`max_zoom`). `LayerDesc::opacity` scales a layer's alpha via a per-layer
+  dynamic uniform buffer (`@group(1) @binding(0)`) and `Scene::set_draw_order` reorders
+  draws (`Scene::draw_layers`); `opacity == 0` skips the draw. Per-layer buffers; only
+  dirty items upload; pan/zoom is a uniform.
 - `Scene::set_item` gives up a shrunk item's tail as garbage (else `instance_count`
   drifts from a rebuild). `Scene::snapshot` doesn't consume the incremental upload.
 - `Offscreen` renders to PNG (tests, MCP screenshots, `render_board`, the app icon). Its
@@ -1218,6 +1220,18 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   leave out the fill layer and cover bodies with a translucent rectangle instead. An R*-tree does hit testing (thin
   beats body, small body beats large) and box selection. `ItemView` does the same for a
   single symbol or footprint.
+- Active copper layer focus (`Document::set_active_copper` / `View::set_active_copper`):
+  in the PCB editor, inactive copper layers (and their track net labels) and the opposite
+  side's technical layers (silkscreen, fabrication, courtyard, solder mask, paste — both
+  sides when an inner copper layer is active) are dimmed to `INACTIVE_COPPER_OPACITY` and
+  drawn underneath the active layer, while the active copper layer and its side's
+  technical layers are drawn on top (copper still below `Vias` and `Holes`); with **Only**
+  checked (`PcbSettings::hide_inactive_copper`, saved in `Workspace::hide_inactive_copper`),
+  those inactive layers get `opacity = 0` without touching `LayerDesc::visible` (so manual
+  Layers-menu visibility is preserved), and hit testing, box selection and net
+  highlighting skip hidden inactive objects (including SMD footprints on the hidden side;
+  in dimmed mode, active objects rank ahead of inactive ones of the same hit bucket).
+  `View::rebuild` re-applies it.
 - The drawing frame (`frame.rs`): paper edge, border with zone grid (zones divide the
   border evenly, about 50 mm each) and the title block (110 × 32 mm, close to KiCad's
   default so text KiCad users put in its comment area lands there here too). One scene

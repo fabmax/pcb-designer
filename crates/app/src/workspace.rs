@@ -117,6 +117,9 @@ pub struct Workspace {
     pub items: Vec<ItemState>,
     /// The board's active copper layer.
     pub layer: Option<LayerId>,
+    /// Hide inactive copper and opposite-side layers (show only the active side).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_inactive_copper: bool,
     /// The simulation (analysis) the Simulation panel shows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sim_current: Option<Id>,
@@ -389,6 +392,7 @@ mod tests {
         let analysis = Id::new();
         let ws = Workspace {
             layer: Some(LayerId::BOTTOM_COPPER),
+            hide_inactive_copper: true,
             layout: Some(Node::Tabs {
                 tabs: vec![
                     TabRef::Simulation { analysis, preview: true },

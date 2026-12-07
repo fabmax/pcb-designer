@@ -131,6 +131,18 @@ struct BoardLayers {
     drc: RLayer,
 }
 
+/// Opacity of inactive copper and opposite-side technical layers when dimmed.
+pub const INACTIVE_COPPER_OPACITY: f32 = 0.26;
+
+const TOP_SIDE_LAYERS: [LayerId; 5] =
+    [LayerId::TOP_MASK, LayerId::TOP_PASTE, LayerId::TOP_SILK, LayerId::TOP_FAB, LayerId::TOP_COURTYARD];
+
+const BOTTOM_SIDE_LAYERS: [LayerId; 5] =
+    [LayerId::BOTTOM_MASK, LayerId::BOTTOM_PASTE, LayerId::BOTTOM_SILK, LayerId::BOTTOM_FAB, LayerId::BOTTOM_COURTYARD];
+
+const BOTTOM_SIDE_UNDER: [LayerId; 5] =
+    [LayerId::BOTTOM_FAB, LayerId::BOTTOM_COURTYARD, LayerId::BOTTOM_PASTE, LayerId::BOTTOM_MASK, LayerId::BOTTOM_SILK];
+
 /// Board layers a new view hides: mask and paste (the pads show where they are) and
 /// the fabrication drawings (documentation, not on the board).
 pub const HIDDEN_BY_DEFAULT: [LayerId; 6] = [
@@ -170,6 +182,10 @@ pub struct View {
     labels: Option<LabelsDrawn>,
     /// The object whose text is being edited in place: drawn without it.
     editing: Option<ObjectId>,
+    /// Active copper layer for dimming/hiding inactive copper (board only; `None`: all full).
+    active_copper: Option<LayerId>,
+    /// Hide inactive copper layers instead of dimming them (when `active_copper` is `Some`).
+    hide_inactive_copper: bool,
 }
 
 /// The area, zoom step and layer visibility net labels were drawn for.
@@ -245,6 +261,8 @@ impl View {
             drc: Vec::new(),
             labels: None,
             editing: None,
+            active_copper: None,
+            hide_inactive_copper: false,
         };
         v.draw_all(project);
         v
@@ -280,13 +298,7 @@ impl View {
                     map.insert(id, r);
                     r
                 };
-                for id in [
-                    LayerId::BOTTOM_FAB,
-                    LayerId::BOTTOM_COURTYARD,
-                    LayerId::BOTTOM_PASTE,
-                    LayerId::BOTTOM_MASK,
-                    LayerId::BOTTOM_SILK,
-                ] {
+                for id in BOTTOM_SIDE_UNDER {
                     add(&mut scene, id);
                 }
                 let mut copper: Vec<LayerId> = board.copper_layers().map(|l| l.id).collect();
@@ -300,16 +312,10 @@ impl View {
                 }
                 let vias = scene.add_layer("Vias");
                 let holes = scene.add_layer("Holes");
-                for id in [
-                    LayerId::TOP_MASK,
-                    LayerId::TOP_PASTE,
-                    LayerId::TOP_SILK,
-                    LayerId::TOP_FAB,
-                    LayerId::TOP_COURTYARD,
-                    LayerId::OUTLINE,
-                ] {
+                for id in TOP_SIDE_LAYERS {
                     add(&mut scene, id);
                 }
+                add(&mut scene, LayerId::OUTLINE);
                 let pad_numbers = scene.add_layer("Pad numbers");
                 scene.layer_mut(pad_numbers).min_zoom = 25.0;
                 // Further in, the net labels draw the pad numbers.
@@ -392,6 +398,149 @@ impl View {
         }
     }
 
+    /// Dim inactive copper and opposite-side technical layers (or hide them when
+    /// `hide_inactive` is true) and draw the active layer and its side on top. Board only;
+    /// returns true if changed.
+    pub fn set_active_copper(&mut self, layer: Option<LayerId>, hide_inactive: bool) -> bool {
+        if self.active_copper == layer && self.hide_inactive_copper == hide_inactive {
+            return false;
+        }
+        self.active_copper = layer;
+        self.hide_inactive_copper = hide_inactive;
+        self.apply_active_copper();
+        true
+    }
+
+    fn apply_active_copper(&mut self) {
+        let Layers::Board(l) = &self.layers else { return };
+        let active = self.active_copper.filter(|id| l.copper.contains(id));
+        let inactive_opacity = if self.hide_inactive_copper { 0.0 } else { INACTIVE_COPPER_OPACITY };
+        for &id in &l.copper {
+            let opacity = match active {
+                Some(a) if a != id => inactive_opacity,
+                _ => 1.0,
+            };
+            self.scene.layer_mut(l.map[&id]).opacity = opacity;
+            if let Some(&tl) = l.track_labels.get(&id) {
+                self.scene.layer_mut(tl).opacity = opacity;
+            }
+        }
+        let top_opacity = match active {
+            Some(a) if a != LayerId::TOP_COPPER => inactive_opacity,
+            _ => 1.0,
+        };
+        for id in TOP_SIDE_LAYERS {
+            self.scene.layer_mut(l.map[&id]).opacity = top_opacity;
+        }
+        let bottom_opacity = match active {
+            Some(a) if a != LayerId::BOTTOM_COPPER => inactive_opacity,
+            _ => 1.0,
+        };
+        for id in BOTTOM_SIDE_LAYERS {
+            self.scene.layer_mut(l.map[&id]).opacity = bottom_opacity;
+        }
+        match active {
+            Some(a) => {
+                // Draw order: inactive technical side(s) and inactive copper underneath,
+                // active copper on top of them, then vias/holes, then the active technical
+                // side (for Top/Bottom), then outline and overlays.
+                let mut order = Vec::with_capacity(self.scene.layer_count());
+                let mut push_id = |id: LayerId| order.push(l.map[&id]);
+                if a == LayerId::TOP_COPPER {
+                    for id in BOTTOM_SIDE_UNDER {
+                        push_id(id);
+                    }
+                } else if a == LayerId::BOTTOM_COPPER {
+                    for id in TOP_SIDE_LAYERS.into_iter().rev() {
+                        push_id(id);
+                    }
+                } else {
+                    for id in BOTTOM_SIDE_UNDER {
+                        push_id(id);
+                    }
+                    for id in TOP_SIDE_LAYERS.into_iter().rev() {
+                        push_id(id);
+                    }
+                }
+                for &id in l.copper.iter().rev().filter(|&&id| id != a) {
+                    order.push(l.map[&id]);
+                    order.push(l.track_labels[&id]);
+                }
+                order.push(l.map[&a]);
+                order.push(l.track_labels[&a]);
+                order.push(l.vias);
+                order.push(l.holes);
+                if a == LayerId::TOP_COPPER {
+                    for id in TOP_SIDE_LAYERS {
+                        order.push(l.map[&id]);
+                    }
+                } else if a == LayerId::BOTTOM_COPPER {
+                    for id in BOTTOM_SIDE_LAYERS {
+                        order.push(l.map[&id]);
+                    }
+                }
+                order.extend([
+                    l.map[&LayerId::OUTLINE],
+                    l.pad_numbers,
+                    l.pad_labels,
+                    l.ratsnest,
+                    l.drc,
+                    self.hover_layer,
+                    self.selection_layer,
+                ]);
+                debug_assert_eq!(order.len(), self.scene.layer_count());
+                self.scene.set_draw_order(order);
+            }
+            None => self.scene.set_draw_order(Vec::new()),
+        }
+    }
+
+    /// True if `id` lives only on inactive copper or opposite-side technical layers while
+    /// an active copper layer is set.
+    fn is_inactive_layer(&self, project: &Project, id: ObjectId) -> bool {
+        let Layers::Board(l) = &self.layers else { return false };
+        let Some(active) = self.active_copper.filter(|a| l.copper.contains(a)) else { return false };
+        let inactive = |layer: LayerId| {
+            if l.copper.contains(&layer) {
+                layer != active
+            } else if TOP_SIDE_LAYERS.contains(&layer) {
+                active != LayerId::TOP_COPPER
+            } else if BOTTOM_SIDE_LAYERS.contains(&layer) {
+                active != LayerId::BOTTOM_COPPER
+            } else {
+                false
+            }
+        };
+        match id {
+            ObjectId::Track(t) => project.board.tracks.get(t).is_some_and(|t| inactive(t.layer)),
+            ObjectId::Zone(z) => project.board.zones.get(z).is_some_and(|z| inactive(z.layer)),
+            ObjectId::BoardGraphic(g) => project.board.graphics.get(g).is_some_and(|g| inactive(g.layer)),
+            ObjectId::BoardText(t) => project.board.texts.get(t).is_some_and(|t| inactive(t.layer)),
+            ObjectId::BoardImage(im) => project.board.images.get(im).is_some_and(|im| inactive(im.layer)),
+            ObjectId::Keepout(k) => project
+                .board
+                .keepouts
+                .get(k)
+                .is_some_and(|k| !k.layers.is_empty() && k.layers.iter().all(|&layer| inactive(layer))),
+            ObjectId::FootprintField(f) => project.board.fields.get(f).is_some_and(|field| {
+                project.board.footprints.get(field.footprint).is_some_and(|inst| inactive(field.board_layer(inst.side)))
+            }),
+            ObjectId::Footprint(f) => project.board.footprints.get(f).is_some_and(|inst| {
+                let side_active = (inst.side == Side::Top && active == LayerId::TOP_COPPER)
+                    || (inst.side == Side::Bottom && active == LayerId::BOTTOM_COPPER);
+                if side_active {
+                    return false;
+                }
+                let Some(fp) = footprint_of_instance(project, inst) else { return true };
+                !fp.pads.iter().any(|pad| match pad.kind {
+                    PadKind::Smd => LayerId::for_footprint(FootprintLayer::Copper, pad.side(inst.side)) == active,
+                    PadKind::ThroughHole { .. } | PadKind::NonPlatedHole { .. } => true,
+                })
+            }),
+            _ => false,
+        }
+    }
+
     /// The render layers that are user facing (overlays and net labels excluded).
     pub fn user_layers(&self) -> impl Iterator<Item = u16> + '_ {
         let labels: Vec<RLayer> = match &self.layers {
@@ -418,6 +567,7 @@ impl View {
         self.layers = layers;
         self.hover_layer = hover;
         self.selection_layer = selection;
+        self.apply_active_copper();
         self.index.clear();
         self.labels = None;
         self.draw_all(project);
@@ -934,7 +1084,10 @@ impl View {
             return drawn;
         }
         let step = (zoom.ln() / 1.15f64.ln()).floor() as i32;
-        let shown = |r: RLayer| self.scene.layer(r).visible;
+        let shown = |r: RLayer| {
+            let d = self.scene.layer(r);
+            d.visible && d.opacity > 0.0
+        };
         let mut bits = 0u128;
         for (i, id) in l.copper.iter().enumerate() {
             bits |= (shown(l.map[id]) as u128) << i;
@@ -969,6 +1122,9 @@ impl View {
                     out.extend(buf.drain(..).map(|i| (layer, i)));
                 }
                 ObjectId::Footprint(f) if zoom >= PAD_LABEL_ZOOM && shown(l.pad_numbers) => {
+                    if self.hide_inactive_copper && self.is_inactive_layer(project, id) {
+                        continue;
+                    }
                     let Some(inst) = project.board.footprints.get(f) else { continue };
                     let Some(fp) = footprint_of_instance(project, inst) else { continue };
                     let net = |pad| c.net_of(editor_core::copper::CopperItem::Pad { footprint: f, pad });
@@ -1014,22 +1170,34 @@ impl View {
             return;
         }
         let layer = self.hover_layer;
+        let active_bit = self
+            .active_copper
+            .filter(|id| matches!(&self.layers, Layers::Board(l) if l.copper.contains(id)))
+            .map(editor_core::copper::layer_bit);
         let mut out = Vec::new();
         for item in c.items.iter().filter(|i| i.net.is_some_and(|n| indices.contains(&n))) {
+            let color = match active_bit {
+                Some(bit) if item.layers & bit == 0 => {
+                    if self.hide_inactive_copper {
+                        continue;
+                    }
+                    let base = pal().net_highlight;
+                    base.with_alpha((base.0[3] as f32 * INACTIVE_COPPER_OPACITY).round().max(1.0) as u8)
+                }
+                _ => pal().net_highlight,
+            };
             match &item.geo {
                 Geo::Capsule { a, b, r } => {
-                    out.push((layer, Instance::line(mmf(*a), mmf(*b), (*r as f64 * 2e-6) as f32, pal().net_highlight)))
+                    out.push((layer, Instance::line(mmf(*a), mmf(*b), (*r as f64 * 2e-6) as f32, color)))
                 }
-                Geo::Path { points, r } => {
-                    out.extend(path_instance(points, *r, 0.0, pal().net_highlight).map(|i| (layer, i)))
-                }
+                Geo::Path { points, r } => out.extend(path_instance(points, *r, 0.0, color).map(|i| (layer, i))),
                 Geo::Polygon(points) => {
                     let pts: Vec<[f32; 2]> = points.iter().map(|&p| mmf(p)).collect();
-                    out.extend(render::tess::fill_polygon(&pts, pal().net_highlight).into_iter().map(|i| (layer, i)));
+                    out.extend(render::tess::fill_polygon(&pts, color).into_iter().map(|i| (layer, i)));
                 }
                 Geo::Region { outer, holes } => {
                     let shape: Vec<Vec<Point>> = std::iter::once(outer).chain(holes).cloned().collect();
-                    out.extend(region_instances(&shape, pal().net_highlight).into_iter().map(|i| (layer, i)));
+                    out.extend(region_instances(&shape, color).into_iter().map(|i| (layer, i)));
                 }
             }
         }
@@ -1156,14 +1324,19 @@ impl View {
     pub fn hits(&self, project: &Project, p: Point, tol: Coord) -> Vec<ObjectId> {
         let mut found: Vec<((u8, f64), ObjectId)> = Vec::new();
         for id in self.index.near(p, tol) {
+            let inactive = self.is_inactive_layer(project, id);
+            if inactive && self.hide_inactive_copper {
+                continue;
+            }
+            let bucket = |b: u8| b * 2 + u8::from(inactive);
             // Areas: on the outline like a line, inside after everything else (smallest
             // first), outside not at all (a concave zone's bounding box isn't the zone).
             if let Some(area) = Area::of(project, id) {
                 let d = area.edge_dist(p);
                 let score = if d <= tol as f64 {
-                    Some((0u8, d))
+                    Some((bucket(0), d))
                 } else if area.contains(p) {
-                    self.index.bounds(id).map(|b| (2u8, b.width() as f64 * b.height() as f64))
+                    self.index.bounds(id).map(|b| (bucket(2), b.width() as f64 * b.height() as f64))
                 } else {
                     None
                 };
@@ -1204,11 +1377,11 @@ impl View {
                 ObjectId::SchGraphic(g) => project.schematic.graphics.get(g).and_then(|g| stroke_dist(&g.shape, p)),
                 _ => None,
             })
-            .map(|d| (d <= tol as f64).then_some((0u8, d)))
+            .map(|d| (d <= tol as f64).then_some((bucket(0), d)))
             .unwrap_or_else(|| {
                 let b = self.index.bounds(id)?;
                 let grown = Rect { min: b.min - Point::new(tol, tol), max: b.max + Point::new(tol, tol) };
-                grown.contains(p).then(|| (1u8, b.width() as f64 * b.height() as f64))
+                grown.contains(p).then(|| (bucket(1), b.width() as f64 * b.height() as f64))
             });
             found.extend(score.map(|s| (s, id)));
         }
@@ -1228,6 +1401,9 @@ impl View {
     pub fn select_rect(&self, project: &Project, r: Rect, crossing: bool) -> Vec<ObjectId> {
         let mut ids = self.index.in_rect(r, crossing);
         ids.retain(|id| !matches!(id, ObjectId::SymbolField(_) | ObjectId::FootprintField(_)));
+        if self.hide_inactive_copper {
+            ids.retain(|&id| !self.is_inactive_layer(project, id));
+        }
         if crossing {
             ids.retain(|&id| match outline_segments(project, id) {
                 Some(segments) => {
