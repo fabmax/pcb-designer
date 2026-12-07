@@ -571,3 +571,44 @@ fn the_project_is_renamed_and_back() {
     ed.redo();
     assert_eq!(ed.project().name, "Qlockthree");
 }
+
+/// Several commands as one transaction: one undo step, and a failure leaves the project
+/// and the history (the redo stack too) as they were.
+#[test]
+fn execute_all_is_atomic() {
+    type Step = Box<dyn FnOnce(&Project) -> Result<Command, CommandError>>;
+    let mut ed = Editor::new(Project::new("t"));
+    fn junction(x: f64) -> Command {
+        Command::AddJunction { sheet: None, pos: Point::mm(x, 0.0) }
+    }
+    ed.execute(junction(1.0)).unwrap();
+    ed.execute(junction(2.0)).unwrap();
+    ed.undo().unwrap();
+    let before = ed.project().clone();
+
+    let missing = ObjectId::Junction(Id::new());
+    let steps: Vec<Step> =
+        vec![Box::new(|_| Ok(junction(3.0))), Box::new(move |_| Ok(Command::Delete { ids: vec![missing] }))];
+    let err = ed.execute_all(steps).unwrap_err();
+    assert_eq!(err.index, 1);
+    assert_eq!(ed.project(), &before, "nothing changed");
+    assert_eq!(ed.history().undo_label(), Some("Add junction"));
+    assert!(ed.history().redo_label().is_some(), "the redo step is still there");
+    ed.redo().unwrap();
+    assert_eq!(ed.project().schematic.junctions.len(), 2);
+
+    // A step sees what the earlier ones did; all of them are one undo step.
+    let before = ed.project().clone();
+    let steps: Vec<Step> = vec![
+        Box::new(|_| Ok(junction(4.0))),
+        Box::new(|p| {
+            let last = p.schematic.junctions.iter().last().unwrap().id;
+            Ok(Command::Move { ids: vec![ObjectId::Junction(last)], delta: Point::mm(0.0, 5.0), keep_connected: false })
+        }),
+    ];
+    let batch = ed.execute_all(steps).unwrap();
+    assert_eq!(batch.labels.len(), 2);
+    assert_eq!(ed.project().schematic.junctions.iter().last().unwrap().pos, Point::mm(4.0, 5.0));
+    ed.undo().unwrap();
+    assert_eq!(ed.project(), &before);
+}

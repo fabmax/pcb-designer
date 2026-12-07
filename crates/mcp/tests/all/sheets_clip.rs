@@ -97,3 +97,22 @@ fn cutouts_and_clearances() {
     assert!(gap["distance"].as_i64().unwrap() > 0, "{gap}");
     assert_eq!(gap["b_name"], "board edge");
 }
+
+/// A failed batch leaves the history alone: no redo step of its first half, and the redo
+/// steps there were stay.
+#[test]
+fn a_failed_batch_leaves_the_history() {
+    let mut host = HeadlessHost::new(Document::new(view::demo::demo_project()));
+    let junction = |x: i64| json!({ "command": "add_junction", "pos": [x, 0] });
+    execute(&mut host, vec![junction(1_000_000)]).unwrap();
+    host.doc.undo().unwrap();
+    let before = host.doc.project().clone();
+    // The second command names a sheet that doesn't exist.
+    let bad = json!({ "command": "add_junction", "sheet": "/Nowhere", "pos": [0, 0] });
+    let err = execute(&mut host, vec![junction(2_000_000), bad]).unwrap_err();
+    assert!(err.contains("command 2 of 2 failed") && err.contains("Nothing was changed"), "{err}");
+    assert_eq!(host.doc.project(), &before);
+    assert_eq!(host.doc.editor().history().redo_label(), Some("Add junction"));
+    host.doc.redo().unwrap();
+    assert_eq!(host.doc.project().schematic.junctions.iter().last().unwrap().pos.x, 1_000_000);
+}

@@ -12,7 +12,6 @@ use model::io::{FileError, load_library, save_library};
 use model::*;
 
 use crate::document::Document;
-use crate::interaction::new_group;
 
 pub struct LibraryDoc {
     pub doc: Document,
@@ -78,21 +77,12 @@ impl LibraryDoc {
         Ok(())
     }
 
-    /// Run several commands as one undo step.
+    /// Run several commands as one undo step; if one fails, nothing changes.
     pub fn execute_all(&mut self, commands: Vec<Command>) -> Result<(), String> {
-        let group = new_group();
-        for (i, c) in commands.into_iter().enumerate() {
-            if let Err(e) = self.doc.execute_grouped(c, Some(group)) {
-                if i > 0 {
-                    // Grouped commands form one undo step.
-                    self.doc.close_group();
-                    self.doc.undo();
-                }
-                return Err(e.to_string());
-            }
-        }
-        self.doc.close_group();
-        Ok(())
+        self.doc
+            .execute_all(commands.into_iter().map(|c| |_: &Project| Ok(c)))
+            .map(drop)
+            .map_err(|e| e.error.to_string())
     }
 
     /// `base`, or `base 2`, `base 3`, … whichever is not taken by an object of the same kind.

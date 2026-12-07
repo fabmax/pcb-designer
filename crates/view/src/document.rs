@@ -7,7 +7,7 @@ use editor_core::connectivity::Connectivity;
 use editor_core::copper::BoardConnectivity;
 use editor_core::drc::{self, Violation};
 use editor_core::route_check;
-use editor_core::{ChangeSet, Command, CommandError, Editor};
+use editor_core::{Batch, BatchError, ChangeSet, Command, CommandError, Editor};
 use model::io::{FileError, load_project, save_project};
 use model::{Component, Coord, Id, LayerId, ObjectId, ObjectKind, Point, Project, Rect, Text};
 
@@ -753,47 +753,42 @@ impl Document {
         Ok(changes)
     }
 
-    /// A track or via added without sizes gets those of the net class of the copper it
-    /// starts on (the command alone would take the board's: it doesn't know the nets).
-    fn with_class_sizes(&mut self, mut command: Command) -> Command {
-        if self.editor.project().board.rules.net_classes.is_empty() {
-            return command;
+    /// Run several commands as one transaction and one undo step; if one fails, nothing
+    /// changes (see [`Editor::execute_all`]). Each step makes its command from the project
+    /// as the earlier ones left it.
+    pub fn execute_all<S>(&mut self, steps: impl IntoIterator<Item = S>) -> Result<Batch, BatchError>
+    where
+        S: FnOnce(&Project) -> Result<Command, CommandError>,
+    {
+        self.drop_route_preview();
+        if let Some(why) = &self.read_only {
+            return Err(BatchError { index: 0, error: CommandError::Forbidden(why.clone()) });
         }
-        match &mut command {
-            Command::AddTrack { layer, points, width: width @ None, .. } => {
-                let net = self
-                    .net_at(&points.first().into_iter().chain(points.last()).map(|&p| (*layer, p)).collect::<Vec<_>>());
-                *width = net.map(|n| self.editor.project().board.rules.for_net(Some(&n)).track_width);
-            }
-            Command::AddVia { pos, diameter, drill, span } if diameter.is_none() || drill.is_none() => {
-                let [from, to] = span.unwrap_or([LayerId::TOP_COPPER, LayerId::BOTTOM_COPPER]);
-                let (lo, hi) = (from.0.min(to.0), from.0.max(to.0));
-                let layers: Vec<(LayerId, Point)> = self
-                    .editor
-                    .project()
-                    .board
-                    .copper_layers()
-                    .filter(|l| (lo..=hi).contains(&l.id.0))
-                    .map(|l| (l.id, *pos))
-                    .collect();
-                if let Some(n) = self.net_at(&layers) {
-                    let r = self.editor.project().board.rules.for_net(Some(&n));
-                    diameter.get_or_insert(r.via_diameter);
-                    drill.get_or_insert(r.via_drill);
+        // Net class sizes need the copper as the earlier commands left it: computed for
+        // the commands that ask for it only.
+        let steps = steps.into_iter().map(|step| {
+            |project: &Project| {
+                let command = step(project)?;
+                if !wants_class_sizes(project, &command) {
+                    return Ok(command);
                 }
+                let copper = BoardConnectivity::build(project, &Connectivity::build(project));
+                Ok(with_class_sizes(project, &copper, command))
             }
-            _ => {}
-        }
-        command
+        });
+        let batch = self.editor.execute_all(steps)?;
+        self.changed(&batch.changes);
+        Ok(batch)
     }
 
-    /// The net of the first copper with a net at one of `points`.
-    fn net_at(&mut self, points: &[(LayerId, Point)]) -> Option<String> {
+    /// A track or via added without sizes gets those of the net class of the copper it
+    /// starts on (the command alone would take the board's: it doesn't know the nets).
+    fn with_class_sizes(&mut self, command: Command) -> Command {
+        if !wants_class_sizes(self.editor.project(), &command) {
+            return command;
+        }
         self.update_connectivity(false);
-        points.iter().find_map(|&(l, p)| {
-            let c = self.copper.at(p, l)?;
-            self.copper.net_of(c.item).map(str::to_string)
-        })
+        with_class_sizes(self.editor.project(), &self.copper, command)
     }
 
     /// See [`Editor::set_library_name`].
@@ -1074,4 +1069,41 @@ fn field_target(template: Option<&str>, c: Option<&Component>) -> (TextTarget, O
         (_, Some(c)) => (TextTarget::Reference(c.id), Some(c.refdes.clone())),
         _ => (TextTarget::Reference(Id::from_u128(0)), None),
     }
+}
+
+/// Whether `command` adds a track or via whose sizes a net class may give.
+fn wants_class_sizes(project: &Project, command: &Command) -> bool {
+    !project.board.rules.net_classes.is_empty()
+        && match command {
+            Command::AddTrack { width, .. } => width.is_none(),
+            Command::AddVia { diameter, drill, .. } => diameter.is_none() || drill.is_none(),
+            _ => false,
+        }
+}
+
+/// `command` with the sizes of the net class of the copper it starts on (see
+/// [`wants_class_sizes`]); `copper` is the board's as it is now.
+fn with_class_sizes(project: &Project, copper: &BoardConnectivity, mut command: Command) -> Command {
+    let rules = &project.board.rules;
+    let net_at = |points: &[(LayerId, Point)]| {
+        points.iter().find_map(|&(l, p)| copper.net_of(copper.at(p, l)?.item).map(|n| rules.for_net(Some(n))))
+    };
+    match &mut command {
+        Command::AddTrack { layer, points, width: width @ None, .. } => {
+            let ends: Vec<_> = points.first().into_iter().chain(points.last()).map(|&p| (*layer, p)).collect();
+            *width = net_at(&ends).map(|r| r.track_width);
+        }
+        Command::AddVia { pos, diameter, drill, span } => {
+            let [from, to] = span.unwrap_or([LayerId::TOP_COPPER, LayerId::BOTTOM_COPPER]);
+            let (lo, hi) = (from.0.min(to.0), from.0.max(to.0));
+            let layers: Vec<(LayerId, Point)> =
+                project.board.copper_layers().filter(|l| (lo..=hi).contains(&l.id.0)).map(|l| (l.id, *pos)).collect();
+            if let Some(r) = net_at(&layers) {
+                diameter.get_or_insert(r.via_diameter);
+                drill.get_or_insert(r.via_drill);
+            }
+        }
+        _ => {}
+    }
+    command
 }

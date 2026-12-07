@@ -16,6 +16,33 @@ pub struct Editor {
     history: History,
 }
 
+/// What [`Editor::execute_all`] did.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Batch {
+    /// The changes of all commands, as one set.
+    pub changes: ChangeSet,
+    /// The commands' labels, in order.
+    pub labels: Vec<String>,
+}
+
+/// A command of [`Editor::execute_all`] failed; nothing was changed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BatchError {
+    /// Which command (from 0).
+    pub index: usize,
+    pub error: CommandError,
+}
+
+/// A command with what follows every command: wires and tracks tidied, the board synced.
+fn run(command: Command, tx: &mut Transaction) -> Result<(), CommandError> {
+    let tidy = command.tidy_keep();
+    command.apply(tx)?;
+    if let Some(keep) = tidy {
+        crate::segment_tidy::tidy(tx, &keep)?;
+    }
+    sync_board(tx)
+}
+
 impl Editor {
     pub fn new(project: Project) -> Self {
         Self { project, history: History::default() }
@@ -43,25 +70,7 @@ impl Editor {
     /// [`Editor::close_group`] when the interaction ends.
     pub fn execute_grouped(&mut self, command: Command, group: Option<u64>) -> Result<ChangeSet, CommandError> {
         let label = command.label();
-        let mut tx = Transaction::new(&mut self.project);
-        let tidy = command.tidy_keep();
-        let result = command
-            .apply(&mut tx)
-            .and_then(|()| tidy.map_or(Ok(()), |keep| crate::segment_tidy::tidy(&mut tx, &keep)))
-            .and_then(|()| sync_board(&mut tx));
-        match result {
-            Ok(()) => {
-                let changes = tx.finish();
-                if !changes.is_empty() {
-                    self.history.push_grouped(label, changes.clone(), group);
-                }
-                Ok(changes)
-            }
-            Err(e) => {
-                tx.rollback();
-                Err(e)
-            }
-        }
+        self.transact(label, group, |tx| run(command, tx))
     }
 
     /// Like [`Editor::execute_grouped`], with the commands `then` makes from the project
@@ -75,20 +84,70 @@ impl Editor {
         then: impl FnOnce(&Project, &[ObjectId]) -> Result<Vec<Command>, CommandError>,
     ) -> Result<ChangeSet, CommandError> {
         let label = command.label();
+        self.transact(label, group, |tx| {
+            let tidy = command.tidy_keep();
+            command.apply(tx)?;
+            let mut ids: Vec<ObjectId> = tx.changes().iter().map(|c| c.id).collect();
+            ids.sort();
+            ids.dedup();
+            for c in then(tx.project(), &ids)? {
+                c.apply(tx)?;
+            }
+            if let Some(keep) = tidy {
+                crate::segment_tidy::tidy(tx, &keep)?;
+            }
+            sync_board(tx)
+        })
+    }
+
+    /// Run several commands as one transaction and one undo step: if one fails, nothing
+    /// changes (the history neither: no undo or redo step comes or goes). Each step makes
+    /// its command from the project as the earlier ones left it (a command naming a sheet
+    /// an earlier one added), and runs like a command of its own (tidied and synced to the
+    /// board before the next).
+    pub fn execute_all<S>(&mut self, steps: impl IntoIterator<Item = S>) -> Result<Batch, BatchError>
+    where
+        S: FnOnce(&Project) -> Result<Command, CommandError>,
+    {
+        let mut labels = Vec::new();
+        let mut failed = 0;
         let mut tx = Transaction::new(&mut self.project);
-        let tidy = command.tidy_keep();
-        let result = command
-            .apply(&mut tx)
-            .and_then(|()| {
-                let mut ids: Vec<ObjectId> = tx.changes().iter().map(|c| c.id).collect();
-                ids.sort();
-                ids.dedup();
-                then(tx.project(), &ids)
-            })
-            .and_then(|more| more.into_iter().try_for_each(|c| c.apply(&mut tx)))
-            .and_then(|()| tidy.map_or(Ok(()), |keep| crate::segment_tidy::tidy(&mut tx, &keep)))
-            .and_then(|()| sync_board(&mut tx));
+        let result = steps.into_iter().enumerate().try_for_each(|(i, step)| {
+            failed = i;
+            let command = step(tx.project())?;
+            labels.push(command.label());
+            tx.next_command();
+            run(command, &mut tx)
+        });
         match result {
+            Ok(()) => {
+                let changes = tx.finish();
+                if !changes.is_empty() {
+                    let label = match &labels[..] {
+                        [one] => one.clone(),
+                        _ => format!("{} (and {} more)", labels[0], labels.len() - 1),
+                    };
+                    self.history.push(label, changes.clone());
+                }
+                Ok(Batch { changes, labels })
+            }
+            Err(error) => {
+                tx.rollback();
+                Err(BatchError { index: failed, error })
+            }
+        }
+    }
+
+    /// Run `f` in a transaction: its changes become an undo step (merged into the open
+    /// `group`), or are rolled back when it fails.
+    fn transact(
+        &mut self,
+        label: String,
+        group: Option<u64>,
+        f: impl FnOnce(&mut Transaction) -> Result<(), CommandError>,
+    ) -> Result<ChangeSet, CommandError> {
+        let mut tx = Transaction::new(&mut self.project);
+        match f(&mut tx) {
             Ok(()) => {
                 let changes = tx.finish();
                 if !changes.is_empty() {

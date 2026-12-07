@@ -535,13 +535,10 @@ pub fn board_setup(ui: &mut egui::Ui, doc: &mut Document, message: &mut Option<S
         .add_enabled(!defaults, egui::Button::new("Reset to defaults"))
         .on_hover_text("The design rules and check severities (not the layers or net classes)");
     if reset.clicked() {
-        let group = Some(new_group());
-        for cmd in [Command::SetDesignRules { rules }, Command::SetDrcSettings { drc }] {
-            if let Err(e) = doc.execute_grouped(cmd, group) {
-                *message = Some(e.to_string());
-            }
+        let commands = [Command::SetDesignRules { rules }, Command::SetDrcSettings { drc }];
+        if let Err(e) = doc.execute_all(commands.map(|c| |_: &model::Project| Ok(c))) {
+            *message = Some(e.error.to_string());
         }
-        doc.close_group();
     }
 }
 

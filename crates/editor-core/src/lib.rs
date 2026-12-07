@@ -31,7 +31,7 @@ mod union_find;
 pub mod zones;
 
 pub use command::Command;
-pub use editor::Editor;
+pub use editor::{Batch, BatchError, Editor};
 pub use transaction::{Change, ChangeSet};
 
 use model::ObjectId;

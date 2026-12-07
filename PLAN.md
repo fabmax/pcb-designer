@@ -171,6 +171,16 @@ things to do **later**.
   instead of panicking.
   `Change::affects_connectivity`: schematic changes always; library edits only when
   pins, pads, units or variants change.
+- Several commands as one step: `Editor::execute_all` (`Document::execute_all`) runs them
+  in one transaction: one undo step, and when one fails nothing changes, the history
+  included (no redo step of the first half, the redo steps there stay). Each step makes
+  its command from the project as the earlier ones left it and runs like a command of
+  its own (`Transaction::next_command`: tidy, sync and `delete`'s "already gone" see that
+  command's changes only). MCP's `execute`, `LibraryDoc::execute_all` and the paired
+  settings commands use it. Undo groups (`execute_grouped`) are for interactions that
+  grow over frames (drags, the route preview), not for batches: undoing a half-run group
+  leaves it on the redo stack. Net class sizes in a batch come from copper built for
+  that command (`with_class_sizes`).
 - `keep_connected` on `Move` / `Rotate` / `Mirror` / `FlipSide`: a plan is made from the
   geometry *before* the move, then applied after it. `rubber_band` (wires, buses
   separately): unmoved wires at moving points follow (orthogonal ones shift sideways,

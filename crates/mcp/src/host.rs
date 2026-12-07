@@ -15,7 +15,6 @@ use render::offscreen::Offscreen;
 use render::{Camera, Scene};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
-use view::interaction::new_group;
 use view::{Document, ViewId, ViewKind};
 
 use crate::library::LibraryRequest;
@@ -970,33 +969,29 @@ fn execute_json(doc: &mut Document, commands: Vec<Value>) -> Result<Value, Strin
     run_commands(doc, commands.into_iter().map(Err).collect())
 }
 
-/// Commands, parsed (`Ok`) or still JSON (`Err`).
+/// Commands, parsed (`Ok`) or still JSON (`Err`), as one transaction and one undo step.
 fn run_commands(doc: &mut Document, commands: Vec<Result<Command, Value>>) -> Result<Value, String> {
     if commands.is_empty() {
         return Err("no commands given".into());
     }
-    let group = new_group();
-    let mut all = ChangeSet::default();
-    let mut labels = Vec::new();
     let n = commands.len();
-    for (i, cmd) in commands.into_iter().enumerate() {
-        let result = cmd.or_else(|json| resolve_sheets(doc.project(), json)).and_then(|cmd| {
-            labels.push(cmd.label());
-            doc.execute_grouped(cmd, Some(group)).map_err(|e| e.to_string())
-        });
-        match result {
-            Ok(changes) => all = all.then(changes),
-            Err(e) => {
-                doc.close_group();
-                if !all.is_empty() {
-                    doc.undo();
-                }
-                let which = if n > 1 { format!("command {} of {n} failed", i + 1) } else { "command failed".into() };
-                return Err(format!("{which}: {e}. Nothing was changed."));
-            }
+    // A command's own message, without `CommandError`'s prefix.
+    let unresolved = std::cell::RefCell::new(None);
+    let steps = commands.into_iter().map(|cmd| {
+        let unresolved = &unresolved;
+        move |project: &Project| {
+            cmd.or_else(|json| resolve_sheets(project, json)).map_err(|e| {
+                *unresolved.borrow_mut() = Some(e.clone());
+                editor_core::CommandError::Invalid(e)
+            })
         }
-    }
-    doc.close_group();
+    });
+    let batch = doc.execute_all(steps).map_err(|e| {
+        let which = if n > 1 { format!("command {} of {n} failed", e.index + 1) } else { "command failed".into() };
+        let why = unresolved.take().unwrap_or_else(|| e.error.to_string());
+        format!("{which}: {why}. Nothing was changed.")
+    })?;
+    let (all, labels) = (batch.changes, batch.labels);
     let project = doc.project();
     // Return created objects in full (agents need their ids and generated refdes).
     let created: Vec<Object> =
@@ -1224,16 +1219,13 @@ fn set_check_settings(doc: &mut Document, c: CheckSettings) -> Result<Value, Str
     for (kind, s) in c.drc {
         drc.set_severity(kind, s);
     }
-    let group = Some(new_group());
     let p = doc.project();
     let (erc_changed, drc_changed) = (erc != p.schematic.erc, drc != p.board.drc);
-    if erc_changed {
-        doc.execute_grouped(Command::SetErcSettings { erc: erc.clone() }, group).map_err(|e| e.to_string())?;
-    }
-    if drc_changed {
-        doc.execute_grouped(Command::SetDrcSettings { drc: drc.clone() }, group).map_err(|e| e.to_string())?;
-    }
-    doc.close_group();
+    let commands = [
+        erc_changed.then(|| Command::SetErcSettings { erc: erc.clone() }),
+        drc_changed.then(|| Command::SetDrcSettings { drc: drc.clone() }),
+    ];
+    doc.execute_all(commands.into_iter().flatten().map(|c| |_: &Project| Ok(c))).map_err(|e| e.error.to_string())?;
     let erc_severities: std::collections::BTreeMap<ErcRule, Severity> =
         ErcRule::ALL.iter().map(|&r| (r, erc.severity(r))).collect();
     let drc_severities: std::collections::BTreeMap<ViolationKind, Severity> =
@@ -1274,16 +1266,13 @@ fn exclude_findings(doc: &mut Document, keys: &[String], comment: &str, include:
             list.push(Exclusion { key: key.clone(), message, comment: comment.to_string() });
         }
     }
-    let group = Some(new_group());
     let p = doc.project();
     let (erc_changed, drc_changed) = (erc != p.schematic.erc, drc != p.board.drc);
-    if erc_changed {
-        doc.execute_grouped(Command::SetErcSettings { erc }, group).map_err(|e| e.to_string())?;
-    }
-    if drc_changed {
-        doc.execute_grouped(Command::SetDrcSettings { drc }, group).map_err(|e| e.to_string())?;
-    }
-    doc.close_group();
+    let commands = [
+        erc_changed.then(|| Command::SetErcSettings { erc: erc.clone() }),
+        drc_changed.then(|| Command::SetDrcSettings { drc: drc.clone() }),
+    ];
+    doc.execute_all(commands.into_iter().flatten().map(|c| |_: &Project| Ok(c))).map_err(|e| e.error.to_string())?;
     Ok(json!({ "changed": erc_changed || drc_changed, "keys": keys, "excluded": !include }))
 }
 

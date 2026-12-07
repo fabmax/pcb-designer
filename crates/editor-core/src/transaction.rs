@@ -278,6 +278,8 @@ pub(crate) fn apply_forward(project: &mut Project, set: &ChangeSet) -> ChangeSet
 pub struct Transaction<'p> {
     project: &'p mut Project,
     changes: Vec<Change>,
+    /// Where the current command's changes start in `changes` (see [`Transaction::next_command`]).
+    command_start: usize,
     /// Board setup before the first [`Transaction::set_setup`].
     setup_before: Option<Setup>,
     /// Library files before the first [`Transaction::set_libraries`].
@@ -286,16 +288,22 @@ pub struct Transaction<'p> {
 
 impl<'p> Transaction<'p> {
     pub fn new(project: &'p mut Project) -> Self {
-        Self { project, changes: Vec::new(), setup_before: None, libraries_before: None }
+        Self { project, changes: Vec::new(), command_start: 0, setup_before: None, libraries_before: None }
     }
 
     pub fn project(&self) -> &Project {
         self.project
     }
 
-    /// Changes recorded so far (not coalesced).
+    /// Changes the current command recorded so far (not coalesced).
     pub fn changes(&self) -> &[Change] {
-        &self.changes
+        &self.changes[self.command_start..]
+    }
+
+    /// Another command starts in this transaction: [`Transaction::changes`] lists its
+    /// changes only, so what follows a command (tidying, the board sync) sees its own.
+    pub(crate) fn next_command(&mut self) {
+        self.command_start = self.changes.len();
     }
 
     pub fn insert(&mut self, object: Object) -> Result<ObjectId, CommandError> {
