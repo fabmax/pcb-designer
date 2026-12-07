@@ -51,6 +51,8 @@ pub struct Document {
     pub slow: Duration,
     /// Why edits are refused (e.g. the built-in library); `None`: editable.
     pub read_only: Option<String>,
+    /// What [`Project::validate`] found when the project was opened from its files.
+    pub load_issues: Vec<String>,
     /// A text being edited in place, in a view, and the colour it's drawn in.
     text_edit: Option<(EditSite, TextEdit, render::Color)>,
     /// What the sheets show of a simulation.
@@ -124,6 +126,7 @@ impl Document {
             busy: false,
             slow: Duration::from_millis(4),
             read_only: None,
+            load_issues: Vec::new(),
             text_edit: None,
             sim: SimOverlay::default(),
             route_preview: None,
@@ -653,8 +656,11 @@ impl Document {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, FileError> {
         let dir = model::io::project_dir(path.as_ref());
         let project = load_project(&dir)?;
+        // Files edited by hand or merged may not fit together: opened all the same, and said.
+        let issues = project.validate();
         let mut doc = Document::new(project);
         doc.path = Some(dir);
+        doc.load_issues = issues;
         Ok(doc)
     }
 

@@ -1536,8 +1536,21 @@ impl PcbApp {
         match Document::open(path) {
             Ok(doc) => {
                 let dir = &doc.path.clone().unwrap_or_else(|| path.to_path_buf());
+                let issues = doc.load_issues.clone();
                 self.replace_document(doc);
-                self.set_status(format!("Opened {}", dir.display()));
+                match &issues[..] {
+                    [] => self.set_status(format!("Opened {}", dir.display())),
+                    [first, ..] => {
+                        for issue in &issues {
+                            log::warn!("{}: {issue}", dir.display());
+                        }
+                        self.set_status(format!(
+                            "Opened {} with {} inconsistencies in its files (see the log); the first: {first}",
+                            dir.display(),
+                            issues.len()
+                        ));
+                    }
+                }
                 self.remember_project(dir);
                 self.offer_recovery_of(dir);
             }

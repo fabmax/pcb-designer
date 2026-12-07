@@ -242,6 +242,21 @@ things to do **later**.
 - `UpdateParts` replaces project parts by the library version (variant kept by id, then
   name). It refuses when placed units would disappear; `check_part_still_fits` guards
   `Update` of a used `LibPart` the same way.
+- Integrity (`model::integrity`): `Project::check_object` is the one rule set an object
+  must satisfy against its project: the objects it refers to exist (sheet, component,
+  owner, image, a part's symbols and footprints), its layers are the board's (copper for
+  tracks, vias and zones) and its values are usable (via drill below its diameter, a
+  track's width, three corners for a zone or keepout, image and sheet sizes). The match is
+  exhaustive: a new object kind has to say what it needs. `Insert`, `Update`, `Paste`
+  and the adding commands that build an object (`AddVia`) check through
+  `command::check_references`, which adds the rules about a *change* (`check_sheet`: a
+  sheet keeps its parent, one root, sibling names). `Project::validate` runs it over
+  every object, plus the rules between objects (one footprint per on-board component,
+  the sheet tree, `Library::validate`): the KiCad project import refuses on issues, and
+  `Document::open` keeps them in `load_issues` (the app opens the project all the same,
+  logs them and says so in the status bar). Gotcha: `Move` and friends don't re-check,
+  so an object that broke a value rule before it existed (an old file) still moves; a
+  raw `Update` of it must fix it.
 - `Update` validates references and keeps ownership fixed: a footprint's or symbol's
   `component` can't change, and a symbol can't take a unit its component already has
   placed (checked against the project before the update, so two symbols can't swap

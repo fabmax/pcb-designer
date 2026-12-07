@@ -810,10 +810,9 @@ impl Command {
                     to,
                     locked: false,
                 };
-                if via.drill >= via.diameter {
-                    return Err(CommandError::Invalid("via drill must be smaller than its diameter".into()));
-                }
-                tx.insert(Object::Via(via)).map(drop)
+                let via = Object::Via(via);
+                check_references(tx.project(), &via)?;
+                tx.insert(via).map(drop)
             }
             Command::Move { ids, delta, keep_connected } => {
                 let t = Transform::new(delta, Angle::ZERO, false);
@@ -1959,127 +1958,20 @@ fn delete_component(tx: &mut Transaction, component: Id) -> Result<(), CommandEr
 }
 
 /// Check that a raw object only references things that exist.
+/// A new or changed object: what any object of a project must satisfy
+/// ([`Project::check_object`]), and for a sheet what it may not turn into.
 fn check_references(p: &Project, o: &Object) -> Result<(), CommandError> {
-    let missing = |id: ObjectId| Err(CommandError::NotFound(id));
-    let sheet_ok = |s: Id| p.schematic.sheets.contains(s);
-    match o {
-        Object::Sheet(s) => check_sheet(p, s),
-        Object::Component(c) => match p.library.parts.get(c.part) {
-            None => missing(ObjectId::LibPart(c.part)),
-            Some(part) if part.variant(c.variant).is_none() => {
-                Err(CommandError::Invalid("component variant does not belong to its part".into()))
-            }
-            _ => Ok(()),
-        },
-        Object::Symbol(s) => {
-            if !sheet_ok(s.sheet) {
-                return missing(ObjectId::Sheet(s.sheet));
-            }
-            match p.schematic.components.get(s.component) {
-                None => missing(ObjectId::Component(s.component)),
-                Some(c) => {
-                    let units = p.library.parts.get(c.part).map_or(0, |part| part.units.len());
-                    if s.unit as usize >= units {
-                        return Err(CommandError::Invalid("symbol unit out of range".into()));
-                    }
-                    Ok(())
-                }
-            }
-        }
-        Object::Wire(Wire { sheet, .. })
-        | Object::BusWire(BusWire { sheet, .. })
-        | Object::BusEntry(BusEntry { sheet, .. })
-        | Object::Junction(Junction { sheet, .. })
-        | Object::NoConnect(NoConnect { sheet, .. })
-        | Object::PowerFlag(PowerFlag { sheet, .. })
-        | Object::Label(NetLabel { sheet, .. })
-        | Object::SchText(SchText { sheet, .. })
-        | Object::SchGraphic(SchGraphic { sheet, .. }) => {
-            if sheet_ok(*sheet) {
-                Ok(())
-            } else {
-                missing(ObjectId::Sheet(*sheet))
-            }
-        }
-        Object::Footprint(f) => {
-            if p.schematic.components.contains(f.component) {
-                Ok(())
-            } else {
-                missing(ObjectId::Component(f.component))
-            }
-        }
-        Object::FootprintField(f) => {
-            if p.board.footprints.contains(f.footprint) {
-                Ok(())
-            } else {
-                missing(ObjectId::Footprint(f.footprint))
-            }
-        }
-        Object::SymbolField(f) => {
-            if p.schematic.symbols.contains(f.symbol) {
-                Ok(())
-            } else {
-                missing(ObjectId::Symbol(f.symbol))
-            }
-        }
-        Object::Track(t) => {
-            if t.layer.is_copper() && p.board.layers.iter().any(|l| l.id == t.layer) {
-                Ok(())
-            } else {
-                Err(CommandError::Invalid("track must be on a copper layer of the board".into()))
-            }
-        }
-        Object::Image(f) => {
-            let name = f.name.trim();
-            if name.is_empty() || name != f.name || name.contains(['/', '\\']) || name == "." || name == ".." {
-                return Err(CommandError::Invalid(format!("{:?} is no usable file name for an image", f.name)));
-            }
-            if p.images.iter().any(|o| o.id != f.id && o.name.eq_ignore_ascii_case(&f.name)) {
-                return Err(CommandError::Invalid(format!("another image is called {:?}", f.name)));
-            }
-            Ok(())
-        }
-        Object::BoardImage(i) => {
-            if !p.board.layers.iter().any(|l| l.id == i.layer) {
-                return Err(CommandError::Invalid(format!("no layer {:?} on the board", i.layer)));
-            }
-            check_image(p, i.image, &i.at)
-        }
-        Object::SchImage(i) => {
-            if !sheet_ok(i.sheet) {
-                return missing(ObjectId::Sheet(i.sheet));
-            }
-            check_image(p, i.image, &i.at)
-        }
-        Object::LibPart(part) => {
-            for u in &part.units {
-                if !p.library.symbols.contains(u.symbol) {
-                    return missing(ObjectId::LibSymbol(u.symbol));
-                }
-            }
-            for f in part.variants.iter().filter_map(|v| v.footprint) {
-                if !p.library.footprints.contains(f) {
-                    return missing(ObjectId::LibFootprint(f));
-                }
-            }
-            Ok(())
-        }
-        _ => Ok(()),
+    if let Object::Sheet(s) = o {
+        check_sheet(p, s)?;
     }
+    p.check_object(o).map_err(|issue| match issue {
+        Issue::Missing(id) => CommandError::NotFound(id),
+        Issue::Invalid(why) => CommandError::Invalid(why),
+    })
 }
 
-fn check_image(p: &Project, image: Id, at: &Placement) -> Result<(), CommandError> {
-    if !p.images.contains(image) {
-        return Err(CommandError::NotFound(ObjectId::Image(image)));
-    }
-    if at.size.w <= 0 || at.size.h <= 0 {
-        return Err(CommandError::Invalid("an image needs a width and a height".into()));
-    }
-    Ok(())
-}
-
-/// A new or changed sheet: a trimmed name without `/`, unique among its siblings; an
-/// existing parent that doesn't change; one root sheet; a symbol with a size.
+/// A new or changed sheet: a trimmed name without `/`, unique among its siblings; a
+/// parent that doesn't change; one root sheet.
 fn check_sheet(p: &Project, s: &Sheet) -> Result<(), CommandError> {
     let sch = &p.schematic;
     if let Some(issue) = sch.sheet_name_issue(s.parent, &s.name, Some(s.id)) {
@@ -2087,31 +1979,13 @@ fn check_sheet(p: &Project, s: &Sheet) -> Result<(), CommandError> {
     }
     match (sch.sheets.get(s.id), s.parent) {
         (Some(current), _) if current.parent != s.parent => {
-            return Err(CommandError::Forbidden("a sheet stays on its parent sheet".into()));
+            Err(CommandError::Forbidden("a sheet stays on its parent sheet".into()))
         }
         (None, None) if sch.root_sheet().is_some() => {
-            return Err(CommandError::Invalid("the schematic has a root sheet already".into()));
+            Err(CommandError::Invalid("the schematic has a root sheet already".into()))
         }
-        (_, Some(parent)) if !sch.sheets.contains(parent) => {
-            return Err(CommandError::NotFound(ObjectId::Sheet(parent)));
-        }
-        _ => {}
+        _ => Ok(()),
     }
-    if s.parent.is_some() && (s.size.w <= 0 || s.size.h <= 0) {
-        return Err(CommandError::Invalid("a sheet symbol needs a width and a height".into()));
-    }
-    if let PageSize::Custom { w, h } = s.page.size
-        && (w <= 0 || h <= 0)
-    {
-        return Err(CommandError::Invalid("a custom page needs a positive width and height".into()));
-    }
-    match &s.title_block {
-        Some(_) if s.parent.is_some() => {
-            return Err(CommandError::Invalid("only the root sheet has a title block".into()));
-        }
-        _ => {}
-    }
-    Ok(())
 }
 
 fn set_copper_layers(tx: &mut Transaction, count: u16) -> Result<(), CommandError> {

@@ -672,3 +672,35 @@ fn keepouts_are_checked_by_drc() {
     assert_eq!(v.len(), 1, "{v:?}");
     assert_eq!(v[0].objects[0], ObjectId::Footprint(f1));
 }
+
+/// Raw updates are held to the same rules as the commands that make the objects.
+#[test]
+fn raw_updates_are_checked_like_the_adding_commands() {
+    let mut ed = Editor::new(Project::new("t"));
+    ed.execute(Command::AddVia { pos: Point::mm(1.0, 1.0), diameter: None, drill: None, span: None }).unwrap();
+    let via = ed.project().board.vias.iter().next().unwrap().clone();
+    let update = |ed: &mut Editor, v: Via| ed.execute(Command::Update { objects: vec![Object::Via(v)] });
+    assert!(update(&mut ed, Via { drill: via.diameter, ..via.clone() }).is_err(), "drill as large as the via");
+    assert!(update(&mut ed, Via { to: LayerId(7), ..via.clone() }).is_err(), "a layer the board doesn't have");
+    assert!(update(&mut ed, Via { diameter: via.diameter + 100_000, ..via.clone() }).is_ok());
+
+    let square = vec![Point::mm(0.0, 0.0), Point::mm(5.0, 0.0), Point::mm(5.0, 5.0)];
+    let zone = Zone::new(LayerId::TOP_COPPER, "GND", square.clone());
+    let silk = ed.project().board.layers.iter().find(|l| !l.id.is_copper()).unwrap().id;
+    let insert = |ed: &mut Editor, z: Zone| ed.execute(Command::Insert { objects: vec![Object::Zone(z)] });
+    assert!(insert(&mut ed, Zone { layer: silk, ..zone.clone() }).is_err(), "a zone off copper");
+    assert!(insert(&mut ed, Zone { outline: square[..2].to_vec(), ..zone.clone() }).is_err(), "two corners");
+    assert!(insert(&mut ed, zone).is_ok());
+    assert_eq!(ed.project().validate(), Vec::<String>::new());
+}
+
+/// `validate` finds what the per-object rules find, in a project put together by hand.
+#[test]
+fn validate_checks_every_object() {
+    let mut p = Project::new("t");
+    let nowhere = Id::new();
+    p.put(Object::BusWire(BusWire { id: Id::new(), sheet: nowhere, a: Point::ZERO, b: Point::mm(1.0, 0.0) }), None);
+    p.put(Object::Track(Track::straight(LayerId(9), Point::ZERO, Point::mm(1.0, 0.0), 200_000)), None);
+    let issues = p.validate();
+    assert_eq!(issues.len(), 2, "{issues:?}");
+}
