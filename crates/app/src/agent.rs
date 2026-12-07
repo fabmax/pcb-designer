@@ -5,12 +5,11 @@ use std::sync::{Arc, Mutex};
 use web_time::Instant;
 
 use mcp::host::{KicadImport as KicadJob, Responder, render_png};
-use mcp::library::LibraryRequest;
 use mcp::{Call, Host, McpServer, Relay, Reply};
-use model::{Library, ObjectId};
+use model::ObjectId;
 use render::offscreen::Offscreen;
 use serde_json::{Value, json};
-use view::{Document, ViewId};
+use view::ViewId;
 
 use crate::app::Panes;
 use crate::kicad_import::KicadImport;
@@ -21,7 +20,6 @@ pub const DEFAULT_PORT: u16 = 7340;
 /// Requests the app answers itself after [`Agent::process`]: they open library tabs.
 pub enum Job {
     Kicad(KicadJob, Responder),
-    Library(LibraryRequest, Responder),
     /// An imported KiCad project to replace the open one (after asking about unsaved
     /// changes).
     ReplaceProject(Box<kicad::ProjectImport>, Responder),
@@ -171,9 +169,8 @@ impl Agent {
     pub fn process(
         &mut self,
         ctx: &egui::Context,
-        doc: &mut Document,
+        session: &mut session::Session,
         panes: &mut Panes,
-        libraries: &[&Library],
         kicad: &mut KicadImport,
         sim: (&mut SimPanel, sim::EngineSettings),
     ) -> Vec<Job> {
@@ -181,17 +178,17 @@ impl Agent {
         let mut jobs = Vec::new();
         let (sim, engine) = sim;
         let offscreen = &mut self.offscreen;
-        let mut host = AppHost { ctx, doc, panes, libraries, offscreen, kicad, jobs: &mut jobs, sim, engine };
+        let mut host = AppHost { ctx, session, panes, offscreen, kicad, jobs: &mut jobs, sim, engine };
         while let Ok(mut call) = rx.try_recv() {
             let (reply, relay) = Relay::new(call.reply);
             call.reply = reply;
             let description = call.request.describe();
             log::info!("MCP: {description}");
             let debug = format!("{:#?}", call.request);
-            let revision = host.doc.revision;
+            let revision = host.session.doc().revision;
             let outcome = mcp::handle(call, &mut host);
-            let undo = (host.doc.revision != revision)
-                .then(|| host.doc.editor().history().undo_label().map(str::to_string))
+            let undo = (host.session.doc().revision != revision)
+                .then(|| host.session.doc().editor().history().undo_label().map(str::to_string))
                 .flatten();
             if self.activity.len() == ACTIVITY {
                 self.activity.pop_front();
@@ -230,9 +227,8 @@ const LCSC_OFF: &str = "LCSC parts are turned off (Settings → Libraries → In
 
 struct AppHost<'a> {
     ctx: &'a egui::Context,
-    doc: &'a mut Document,
+    session: &'a mut session::Session,
     panes: &'a mut Panes,
-    libraries: &'a [&'a Library],
     offscreen: &'a mut Option<Offscreen>,
     kicad: &'a mut KicadImport,
     jobs: &'a mut Vec<Job>,
@@ -242,16 +238,12 @@ struct AppHost<'a> {
 }
 
 impl Host for AppHost<'_> {
-    fn document(&self) -> &Document {
-        self.doc
+    fn session(&self) -> &session::Session {
+        self.session
     }
 
-    fn document_mut(&mut self) -> &mut Document {
-        self.doc
-    }
-
-    fn libraries(&self) -> Vec<&Library> {
-        self.libraries.to_vec()
+    fn workspace(&mut self) -> mcp::library::Workspace<'_> {
+        mcp::library::Workspace { session: self.session, offscreen: self.offscreen }
     }
 
     fn selection(&self, view: ViewId) -> Vec<ObjectId> {
@@ -259,7 +251,7 @@ impl Host for AppHost<'_> {
     }
 
     fn set_selection(&mut self, view: ViewId, ids: Vec<ObjectId>) {
-        self.panes.get(view).it.set_selection(&mut self.doc.target(view), ids);
+        self.panes.get(view).it.set_selection(&mut self.session.doc_mut().target(view), ids);
     }
 
     fn render_view(&mut self, view: ViewId, fit: bool, width: u32, height: u32) -> Result<Vec<u8>, String> {
@@ -271,7 +263,7 @@ impl Host for AppHost<'_> {
             cam.zoom *= (width as f64 / vw.max(1.0)).min(height as f64 / vh.max(1.0));
             cam
         });
-        render_png(self.offscreen, &self.doc.view(view).scene, camera, &canvas.background, width, height)
+        render_png(self.offscreen, &self.session.doc().view(view).scene, camera, &canvas.background, width, height)
     }
 
     fn render_scene(
@@ -287,7 +279,7 @@ impl Host for AppHost<'_> {
     }
 
     fn shown_analysis(&self) -> Option<model::Id> {
-        self.sim.current(&self.doc.project().schematic.simulation).map(|a| a.id)
+        self.sim.current(&self.session.doc().project().schematic.simulation).map(|a| a.id)
     }
 
     fn sim_result(&self, analysis: model::Id) -> Option<&sim::Finished> {
@@ -295,7 +287,7 @@ impl Host for AppHost<'_> {
     }
 
     fn simulate(&mut self, job: mcp::simulation::SimJob, reply: Responder) {
-        self.sim.start_agent(self.doc, job, reply, &self.engine);
+        self.sim.start_agent(self.session.doc(), job, reply, &self.engine);
         self.ctx.request_repaint();
     }
 
@@ -309,10 +301,6 @@ impl Host for AppHost<'_> {
 
     fn kicad_import(&mut self, request: KicadJob, reply: Responder) {
         self.jobs.push(Job::Kicad(request, reply));
-    }
-
-    fn library_request(&mut self, request: LibraryRequest, reply: Responder) {
-        self.jobs.push(Job::Library(request, reply));
     }
 
     fn replace_project(&mut self, import: kicad::ProjectImport, reply: Responder) {

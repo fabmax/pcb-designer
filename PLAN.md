@@ -1909,6 +1909,13 @@ selections, tabs, panel state) or reach for egui.
   (`PcbApp::session`); `mcp::library::respond` works on a `Workspace {session,
   offscreen}`, the same code for both (the `Libraries` trait with an implementation per
   host is gone).
+- `mcp::Host` is what a shell adds to the session: `session()` and `workspace()` (the
+  session with the host's offscreen renderer) are required, and the document, the
+  libraries, their sync and the library tools are answered from them for every host.
+  The rest is the shell's: a selection, a camera, a window, runs and imports that
+  answer later. Library requests are answered at once in the app too (they change the
+  session, not tabs: the app's `sync_libraries` after `Agent::process` brings its tab
+  lists in line).
 - The app's side of a library is `library::LibTabs` (its item tabs, by key;
   `project_tabs` for the Project Library, key `PROJECT_LIB`). `LibraryEditor<'a>` and
   `LibraryRef<'a>` pair a session library with its tabs for the length of a borrow

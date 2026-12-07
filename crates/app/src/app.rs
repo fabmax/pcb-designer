@@ -7039,12 +7039,10 @@ impl eframe::App for PcbApp {
 
         // Agent requests are answered between user interactions.
         if !self.busy() {
-            let libraries: Vec<&Library> = self.session.libraries.contents();
             let jobs = self.agent.process(
                 &ctx,
-                &mut self.session.project.doc,
+                &mut self.session,
                 &mut self.panes,
-                &libraries,
                 &mut self.kicad,
                 (&mut self.sim, self.settings.engine()),
             );
@@ -7056,14 +7054,6 @@ impl eframe::App for PcbApp {
                     }
                     Job::ReplaceProject(import, reply) => {
                         self.agent_replace_project(*import, reply);
-                    }
-                    Job::Library(request, reply) => {
-                        self.sync_libraries();
-                        let mut workspace = mcp::library::Workspace {
-                            session: &mut self.session,
-                            offscreen: &mut self.agent.offscreen,
-                        };
-                        let _ = reply.send(mcp::library::respond(request, &mut workspace));
                     }
                 }
             }

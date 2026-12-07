@@ -21,7 +21,6 @@ use view::{Document, LibraryDoc, ViewId, ViewKind};
 use crate::host::{
     Host, KicadImport, Reply, Responder, kicad_download_reply, kicad_import_reply, kicad_request, render_png,
 };
-use crate::library::LibraryRequest;
 use crate::simulation::{self, SimJob};
 
 pub struct HeadlessHost {
@@ -184,16 +183,12 @@ pub fn editor_background(editor: view::style::Editor) -> Background {
 }
 
 impl Host for HeadlessHost {
-    fn document(&self) -> &Document {
-        &self.session.project.doc
+    fn session(&self) -> &session::Session {
+        &self.session
     }
 
-    fn document_mut(&mut self) -> &mut Document {
-        &mut self.session.project.doc
-    }
-
-    fn libraries(&self) -> Vec<&Library> {
-        self.session.libraries.contents()
+    fn workspace(&mut self) -> crate::library::Workspace<'_> {
+        crate::library::Workspace { session: &mut self.session, offscreen: &mut self.offscreen }
     }
 
     fn selection(&self, view: ViewId) -> Vec<ObjectId> {
@@ -252,15 +247,6 @@ impl Host for HeadlessHost {
         }
         let results = if footprints { c.search_footprints(query, limit) } else { c.search_symbols(query, limit) };
         Ok(serde_json::json!({ "results": results, "truncated": results.len() >= limit }))
-    }
-
-    fn sync_libraries(&mut self) {
-        self.session.sync_libraries();
-    }
-
-    fn library_request(&mut self, request: LibraryRequest, reply: Responder) {
-        let mut workspace = crate::library::Workspace { session: &mut self.session, offscreen: &mut self.offscreen };
-        let _ = reply.send(crate::library::respond(request, &mut workspace));
     }
 
     fn kicad_import(&mut self, request: KicadImport, reply: Responder) {

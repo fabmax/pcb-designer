@@ -312,12 +312,23 @@ pub struct Call {
     pub reply: Responder,
 }
 
-/// What [`handle`] needs from the application.
+/// What [`handle`] needs from the application: the session (the project and its
+/// libraries, the same for every host) and what only a shell has (a selection, a camera,
+/// a window, background work).
 pub trait Host {
-    fn document(&self) -> &Document;
-    fn document_mut(&mut self) -> &mut Document;
+    fn session(&self) -> &session::Session;
+    /// The session with the host's offscreen renderer, to change.
+    fn workspace(&mut self) -> crate::library::Workspace<'_>;
+    fn document(&self) -> &Document {
+        self.session().doc()
+    }
+    fn document_mut(&mut self) -> &mut Document {
+        self.workspace().session.doc_mut()
+    }
     /// Open libraries that `import_parts` / `list_library_parts` / `update_parts` use.
-    fn libraries(&self) -> Vec<&Library>;
+    fn libraries(&self) -> Vec<&Library> {
+        self.session().libraries.contents()
+    }
     fn selection(&self, view: ViewId) -> Vec<ObjectId>;
     fn set_selection(&mut self, view: ViewId, ids: Vec<ObjectId>);
     /// PNG of a view: everything (`fit`) or what the user currently sees.
@@ -372,16 +383,17 @@ pub trait Host {
     }
     /// Bring the loaded libraries in line with the project's library files (they change
     /// with undo and redo). Called before every request.
-    fn sync_libraries(&mut self) {}
-    /// Library tools (see [`crate::library`]); the host may answer later (opening a
-    /// library may need the UI). Answer with [`crate::library::respond`].
-    fn library_request(&mut self, _request: LibraryRequest, reply: Responder) {
-        let _ = reply.send(Err("libraries can't be edited in this host".into()));
+    fn sync_libraries(&mut self) {
+        self.workspace().session.sync_libraries();
+    }
+    /// Library tools (see [`crate::library`]).
+    fn library_request(&mut self, request: LibraryRequest, reply: Responder) {
+        let _ = reply.send(crate::library::respond(request, &mut self.workspace()));
     }
     /// Replace the open project by an imported one. The app asks about unsaved changes
     /// first (and may answer later); this default replaces it right away.
     fn replace_project(&mut self, import: kicad::ProjectImport, reply: Responder) {
-        *self.document_mut() = Document::new(import.project);
+        self.workspace().session.replace_project(Document::new(import.project));
         let _ = reply.send(Ok(Reply::Json(project_import_reply(&import.report))));
     }
 }
