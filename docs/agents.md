@@ -50,7 +50,7 @@ Settings path and choice).
 | `list_objects`, `get_objects`, `get_component` | Read the design |
 | `get_netlist` | Nets, buses and their members, schematic and ERC problems |
 | `get_routing` | The board's routing state |
-| `execute` | Any editor command as one undo step (e.g. `add_text` on a sheet or a board layer, `add_image` with an SVG's text, `add_sheet`, `update`, `delete`, `move_to_sheet`, `duplicate`, `add_cutout`, `SetSimulation`, `set_project_name`) |
+| `execute` | Any editor command as one undo step (e.g. `add_text` on a sheet or a board layer, `add_image` with an SVG's text, `add_sheet`, `update`, `delete`, `move_to_sheet`, `duplicate`, `add_cutout`, `add_analysis`, `set_probes`, `set_sim_circuit`, `assign_net_class`, `set_project_name`) |
 | `route` | A track laid by the router (shove, walk around or highlight); returns what it pushed |
 | `undo`, `redo` | As in the app |
 | `get_selection`, `set_selection` | The app's selection |

@@ -9,7 +9,9 @@ use editor_core::drc::{self, Violation};
 use editor_core::route_check;
 use editor_core::{Batch, BatchError, ChangeSet, Command, CommandError, Editor};
 use model::io::{FileError, load_project, save_project};
-use model::{Component, Coord, Id, LayerId, ObjectId, ObjectKind, Point, Project, Rect, Text};
+use model::{
+    Check, Component, Coord, Exclusion, Id, LayerId, ObjectId, ObjectKind, Point, Project, Rect, Simulation, Text,
+};
 
 use crate::interaction::{Edit, Target, reference_point};
 use crate::sim_overlay::SimOverlay;
@@ -785,6 +787,33 @@ impl Document {
         let batch = self.editor.execute_all(steps)?;
         self.changed(&batch.changes);
         Ok(batch)
+    }
+
+    /// Run `commands` as one undo step (nothing when there are none).
+    pub fn execute_commands(&mut self, commands: Vec<Command>) -> Result<(), CommandError> {
+        if commands.is_empty() {
+            return Ok(());
+        }
+        self.execute_all(commands.into_iter().map(|c| |_: &Project| Ok(c))).map(drop).map_err(|e| e.error)
+    }
+
+    /// Make the simulation setup `after`, changing only what differs from the current one
+    /// ([`Command::simulation_edits`]), as one undo step.
+    pub fn set_simulation(&mut self, after: Simulation) -> Result<(), CommandError> {
+        let edits = Command::simulation_edits(&self.project().schematic.simulation, &after);
+        self.execute_commands(edits)
+    }
+
+    /// Make the exclusions of a check `after`, changing only what differs
+    /// ([`Command::exclusion_edits`]), as one undo step.
+    pub fn set_exclusions(&mut self, check: Check, after: &[Exclusion]) -> Result<(), CommandError> {
+        let p = self.project();
+        let before = match check {
+            Check::Erc => &p.schematic.erc.exclusions,
+            Check::Drc => &p.board.drc.exclusions,
+        };
+        let edits = Command::exclusion_edits(check, before, after);
+        self.execute_commands(edits)
     }
 
     /// A track or via added without sizes gets those of the net class of the copper it

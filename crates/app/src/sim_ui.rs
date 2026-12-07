@@ -248,7 +248,7 @@ impl SimPanel {
         };
         let a = setup.analyses.iter_mut().find(|a| a.id == id).expect("probe analysis");
         toggle(&mut a.probes, probe, doc.connectivity());
-        doc.execute(Command::SetSimulation { simulation: setup }).map(|_| ()).map_err(|e| e.to_string())
+        doc.set_simulation(setup).map(|_| ()).map_err(|e| e.to_string())
     }
 
     /// Removes the probe at `index` of `analysis`.
@@ -259,7 +259,7 @@ impl SimPanel {
             return Ok(());
         }
         a.probes.remove(index);
-        doc.execute(Command::SetSimulation { simulation: setup }).map(|_| ()).map_err(|e| e.to_string())
+        doc.set_simulation(setup).map(|_| ()).map_err(|e| e.to_string())
     }
 
     /// Shows voltage probe `index` of `analysis` as a logic level (`on`) or a voltage.
@@ -271,7 +271,7 @@ impl SimPanel {
             return Ok(());
         }
         *logic = on;
-        doc.execute(Command::SetSimulation { simulation: setup }).map(|_| ()).map_err(|e| e.to_string())
+        doc.set_simulation(setup).map(|_| ()).map_err(|e| e.to_string())
     }
 
     /// Whether `target` is probed in the probe analysis.
@@ -735,7 +735,7 @@ impl SimPanel {
             }
         }
         if setup != before
-            && let Err(e) = doc.execute(Command::SetSimulation { simulation: setup })
+            && let Err(e) = doc.set_simulation(setup)
         {
             *message = Some(e.to_string());
         }

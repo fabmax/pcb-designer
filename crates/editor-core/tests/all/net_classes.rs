@@ -171,3 +171,31 @@ fn classes_are_validated() {
     assert!(try_with(&mut ed, vec![zero]).is_err());
     assert!(try_with(&mut ed, vec![wide(&net), named("B")]).is_ok());
 }
+
+/// Exclusions and net class members change one at a time, by command.
+#[test]
+fn exclusions_and_class_members_change_by_command() {
+    let mut ed = Editor::new(Project::new("t"));
+    let ex = |key: &str, comment: &str| Exclusion { key: key.into(), message: "m".into(), comment: comment.into() };
+    ed.execute(Command::ExcludeFindings { check: Check::Erc, exclusions: vec![ex("a", ""), ex("b", "")] }).unwrap();
+    ed.execute(Command::ExcludeFindings { check: Check::Drc, exclusions: vec![ex("c", "")] }).unwrap();
+    // The same key again replaces its comment.
+    ed.execute(Command::ExcludeFindings { check: Check::Erc, exclusions: vec![ex("a", "ok")] }).unwrap();
+    let erc = |ed: &Editor| ed.project().schematic.erc.exclusions.clone();
+    assert_eq!(erc(&ed), vec![ex("a", "ok"), ex("b", "")]);
+    ed.execute(Command::IncludeFindings { check: Check::Erc, keys: vec!["b".into()] }).unwrap();
+    assert!(ed.execute(Command::IncludeFindings { check: Check::Erc, keys: vec!["b".into()] }).is_err());
+    assert_eq!(erc(&ed), vec![ex("a", "ok")]);
+    assert_eq!(ed.project().board.drc.exclusions, vec![ex("c", "")]);
+    let edits = Command::exclusion_edits(Check::Erc, &erc(&ed), &[ex("a", "ok"), ex("d", "")]);
+    assert!(matches!(&edits[..], [Command::ExcludeFindings { exclusions, .. }] if exclusions.len() == 1));
+
+    let mut rules = ed.project().board.rules.clone();
+    rules.net_classes.push(NetClass { name: "Power".into(), ..Default::default() });
+    ed.execute(Command::SetDesignRules { rules }).unwrap();
+    ed.execute(Command::AssignNetClass { net: "+5V".into(), class: Some("Power".into()) }).unwrap();
+    assert_eq!(ed.project().board.rules.class_of("+5V").map(|c| c.name.as_str()), Some("Power"));
+    assert!(ed.execute(Command::AssignNetClass { net: "+5V".into(), class: Some("Nope".into()) }).is_err());
+    ed.execute(Command::AssignNetClass { net: "+5V".into(), class: None }).unwrap();
+    assert!(ed.project().board.rules.class_of("+5V").is_none());
+}

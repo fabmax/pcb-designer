@@ -3,7 +3,6 @@
 //! bar, with a badge of how each category is doing). Clicking a message shows its
 //! objects.
 
-use editor_core::Command;
 use editor_core::copper::{CopperItem, Flag};
 use editor_core::drc::short_key;
 use egui::RichText;
@@ -512,7 +511,7 @@ fn schematic(ui: &mut egui::Ui, doc: &mut Document) -> Option<Show> {
     }
     let mut erc = erc.clone();
     if edit_exclusions(&mut erc.exclusions, action, |k| keys.contains(k))
-        && let Err(e) = doc.execute(Command::SetErcSettings { erc })
+        && let Err(e) = doc.set_exclusions(Check::Erc, &erc.exclusions)
     {
         hint(ui, &e.to_string());
     }
@@ -605,7 +604,7 @@ fn board(ui: &mut egui::Ui, doc: &mut Document) -> Option<Show> {
     let mut drc = drc.clone();
     let keys: std::collections::HashSet<String> = keys.into_iter().map(String::from).collect();
     if edit_exclusions(&mut drc.exclusions, action, |k| keys.contains(k))
-        && let Err(e) = doc.execute(Command::SetDrcSettings { drc })
+        && let Err(e) = doc.set_exclusions(Check::Drc, &drc.exclusions)
     {
         hint(ui, &e.to_string());
     }
@@ -681,6 +680,7 @@ fn simulation(ui: &mut egui::Ui, doc: &Document, attempt: Option<&sim::Attempt>)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use editor_core::Command;
 
     #[test]
     fn ignore_checkboxes_edit_exclusions() {

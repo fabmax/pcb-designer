@@ -1225,7 +1225,7 @@ fn set_check_settings(doc: &mut Document, c: CheckSettings) -> Result<Value, Str
         erc_changed.then(|| Command::SetErcSettings { erc: erc.clone() }),
         drc_changed.then(|| Command::SetDrcSettings { drc: drc.clone() }),
     ];
-    doc.execute_all(commands.into_iter().flatten().map(|c| |_: &Project| Ok(c))).map_err(|e| e.error.to_string())?;
+    doc.execute_commands(commands.into_iter().flatten().collect()).map_err(|e| e.to_string())?;
     let erc_severities: std::collections::BTreeMap<ErcRule, Severity> =
         ErcRule::ALL.iter().map(|&r| (r, erc.severity(r))).collect();
     let drc_severities: std::collections::BTreeMap<ViolationKind, Severity> =
@@ -1267,13 +1267,11 @@ fn exclude_findings(doc: &mut Document, keys: &[String], comment: &str, include:
         }
     }
     let p = doc.project();
-    let (erc_changed, drc_changed) = (erc != p.schematic.erc, drc != p.board.drc);
-    let commands = [
-        erc_changed.then(|| Command::SetErcSettings { erc: erc.clone() }),
-        drc_changed.then(|| Command::SetDrcSettings { drc: drc.clone() }),
-    ];
-    doc.execute_all(commands.into_iter().flatten().map(|c| |_: &Project| Ok(c))).map_err(|e| e.error.to_string())?;
-    Ok(json!({ "changed": erc_changed || drc_changed, "keys": keys, "excluded": !include }))
+    let mut commands = Command::exclusion_edits(Check::Erc, &p.schematic.erc.exclusions, &erc.exclusions);
+    commands.extend(Command::exclusion_edits(Check::Drc, &p.board.drc.exclusions, &drc.exclusions));
+    let changed = !commands.is_empty();
+    doc.execute_commands(commands).map_err(|e| e.to_string())?;
+    Ok(json!({ "changed": changed, "keys": keys, "excluded": !include }))
 }
 
 fn netlist(project: &Project, c: &editor_core::connectivity::Connectivity, include_excluded: bool) -> Value {

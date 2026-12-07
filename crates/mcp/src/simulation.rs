@@ -62,7 +62,7 @@ pub fn find_analysis<'a>(
     let setup = &project.schematic.simulation;
     let names = || setup.analyses.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ");
     if setup.analyses.is_empty() {
-        return Err("the project has no analyses: add one with the set_simulation command".into());
+        return Err("the project has no analyses: add one with the add_analysis command".into());
     }
     match spec {
         Some(s) => setup

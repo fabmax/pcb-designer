@@ -536,8 +536,8 @@ pub fn board_setup(ui: &mut egui::Ui, doc: &mut Document, message: &mut Option<S
         .on_hover_text("The design rules and check severities (not the layers or net classes)");
     if reset.clicked() {
         let commands = [Command::SetDesignRules { rules }, Command::SetDrcSettings { drc }];
-        if let Err(e) = doc.execute_all(commands.map(|c| |_: &model::Project| Ok(c))) {
-            *message = Some(e.error.to_string());
+        if let Err(e) = doc.execute_commands(commands.into()) {
+            *message = Some(e.to_string());
         }
     }
 }

@@ -810,7 +810,8 @@ impl Waveform {
 // ---------------------------------------------------------------------------------------
 // Setup
 
-/// The schematic's simulation setup. Changed as a whole (`SetSimulation`).
+/// The schematic's simulation setup. Changed by `AddAnalysis`, `SetAnalysis`, `SetProbes`,
+/// `SetSimCircuit` and `SetTuneRows`, or as a whole (`SetSimulation`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Simulation {
     /// In tab order.
@@ -938,9 +939,49 @@ impl Default for Simulation {
     }
 }
 
+/// What a simulation setup says about the circuit, apart from its analyses: the settings
+/// all analyses share (`SetSimCircuit`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SimCircuit {
+    /// The net that is SPICE node 0; `None`: the nets of ground power ports.
+    #[serde(default)]
+    pub ground: Option<String>,
+    /// DC supplies for power nets that have no source drawn.
+    #[serde(default)]
+    pub supplies: Vec<Supply>,
+    /// Power nets left without their automatic supply.
+    #[serde(default)]
+    pub unsupplied: Vec<String>,
+    /// Circuit temperature in °C.
+    #[serde(default = "room")]
+    pub temperature: f64,
+    /// Extra SPICE lines (`.param`, `.options`), as typed.
+    #[serde(default)]
+    pub extra: String,
+}
+
 impl Simulation {
     pub fn is_default(&self) -> bool {
         *self == Simulation::default()
+    }
+
+    /// The settings all analyses share.
+    pub fn circuit(&self) -> SimCircuit {
+        SimCircuit {
+            ground: self.ground.clone(),
+            supplies: self.supplies.clone(),
+            unsupplied: self.unsupplied.clone(),
+            temperature: self.temperature,
+            extra: self.extra.clone(),
+        }
+    }
+
+    pub fn set_circuit(&mut self, c: SimCircuit) {
+        self.ground = c.ground;
+        self.supplies = c.supplies;
+        self.unsupplied = c.unsupplied;
+        self.temperature = c.temperature;
+        self.extra = c.extra;
     }
 
     /// An analysis by id, else by name (case-insensitive).

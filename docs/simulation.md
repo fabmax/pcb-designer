@@ -278,5 +278,6 @@ runs an analysis of the project's setup (the first, or an operating point when t
 none) and prints the values, or writes every point as CSV; `--netlist` prints the SPICE
 netlist.
 
-Agents set the simulation up with the `SetSimulation` command and run it with the
+Agents set the simulation up with the `add_analysis`, `set_analysis`, `set_probes` and
+`set_sim_circuit` commands (`set_simulation` replaces the whole setup) and run it with the
 `simulate` MCP tool: see [Agents](agents.md).

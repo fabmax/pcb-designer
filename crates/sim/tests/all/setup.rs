@@ -63,8 +63,8 @@ fn bad_setups_are_refused() {
     );
     assert!(
         refused(&mut ed, &|s| s.analyses[0].kind =
-            AnalysisKind::Dc { source: Id::new(), start: 0.0, stop: 1.0, step: 0.1 })
-        .contains("not a component")
+            AnalysisKind::Dc { source: Id::new(), start: 0.0, stop: 1.0, step: 0.0 })
+        .contains("non-zero step")
     );
     let row =
         |min: f64, max: f64| TuneRow { param: TuneParam::Value { component: Id::new() }, min, max, snap: Snap::E24 };
@@ -78,4 +78,96 @@ fn bad_setups_are_refused() {
         .contains("twice")
     );
     assert!(ed.project().schematic.simulation.is_default());
+}
+
+/// The granular commands change one thing and leave the rest as it is now.
+#[test]
+fn granular_commands_change_one_thing() {
+    let mut ed = Editor::new(Project::new("t"));
+    let setup = setup();
+    ed.execute(Command::SetSimulation { simulation: setup.clone() }).unwrap();
+    let sim = |ed: &Editor| ed.project().schematic.simulation.clone();
+    let (tran, bode) = (setup.analyses[0].id, setup.analyses[1].id);
+
+    // Probes of one analysis; the other and the circuit stay.
+    let probes = vec![Probe::voltage("OUT", None)];
+    ed.execute(Command::SetProbes { analysis: bode, probes: probes.clone() }).unwrap();
+    assert_eq!(sim(&ed).analyses[1].probes, probes);
+    assert_eq!(sim(&ed).analyses[0], setup.analyses[0]);
+    assert_eq!(sim(&ed).supplies, setup.supplies);
+
+    // An analysis as a whole, added and removed.
+    let op = Analysis::new("Operating point", AnalysisKind::Op);
+    ed.execute(Command::AddAnalysis { analysis: op.clone() }).unwrap();
+    assert_eq!(sim(&ed).analyses.len(), 3);
+    let again = Analysis::new("operating POINT", AnalysisKind::Op);
+    assert!(ed.execute(Command::AddAnalysis { analysis: again }).is_err(), "a name used twice");
+    assert!(ed.execute(Command::AddAnalysis { analysis: op.clone() }).is_err(), "an id used twice");
+    ed.execute(Command::SetAnalysis { analysis: Analysis { name: "OP".into(), ..op.clone() } }).unwrap();
+    assert_eq!(sim(&ed).analyses[2].name, "OP");
+    ed.execute(Command::RemoveAnalysis { id: tran }).unwrap();
+    assert!(ed.execute(Command::RemoveAnalysis { id: tran }).is_err());
+    assert_eq!(sim(&ed).analyses.len(), 2);
+    assert_eq!(sim(&ed).analyses[0].probes, probes, "the probes set before are still there");
+
+    // The circuit settings and the tuner.
+    let circuit = SimCircuit { temperature: 85.0, ..sim(&ed).circuit() };
+    ed.execute(Command::SetSimCircuit { circuit }).unwrap();
+    ed.execute(Command::SetTuneRows { rows: vec![] }).unwrap();
+    assert_eq!((sim(&ed).temperature, sim(&ed).tune.len(), sim(&ed).supplies.len()), (85.0, 0, 1));
+    ed.undo().unwrap();
+    assert_eq!(sim(&ed).tune, setup.tune);
+}
+
+/// A setup edited as a copy becomes the commands for what differs.
+#[test]
+fn setup_edits_are_the_difference() {
+    let before = setup();
+    assert!(Command::simulation_edits(&before, &before).is_empty());
+
+    let mut after = before.clone();
+    after.analyses[0].probes.push(Probe::voltage("OUT", None));
+    let edits = Command::simulation_edits(&before, &after);
+    assert!(matches!(&edits[..], [Command::SetProbes { analysis, .. }] if *analysis == before.analyses[0].id));
+
+    let mut after = before.clone();
+    after.analyses[1].name = "Loop gain".into();
+    after.analyses.remove(0);
+    after.analyses.push(Analysis::new("OP", AnalysisKind::Op));
+    after.temperature = 50.0;
+    let edits = Command::simulation_edits(&before, &after);
+    let kinds: Vec<&str> = edits
+        .iter()
+        .map(|c| match c {
+            Command::RemoveAnalysis { .. } => "remove",
+            Command::SetAnalysis { .. } => "set",
+            Command::AddAnalysis { .. } => "add",
+            Command::SetSimCircuit { .. } => "circuit",
+            _ => "other",
+        })
+        .collect();
+    assert_eq!(kinds, ["remove", "set", "add", "circuit"]);
+    // Applied, they give `after`.
+    let mut ed = Editor::new(Project::new("t"));
+    ed.execute(Command::SetSimulation { simulation: before.clone() }).unwrap();
+    for c in edits {
+        ed.execute(c).unwrap();
+    }
+    assert_eq!(ed.project().schematic.simulation, after);
+
+    // Another order needs the whole setup.
+    let mut after = before.clone();
+    after.analyses.swap(0, 1);
+    assert!(matches!(&Command::simulation_edits(&before, &after)[..], [Command::SetSimulation { .. }]));
+}
+
+/// Deleting what a setup refers to doesn't lock the setup: a DC sweep whose source is
+/// gone stays, and other edits still go through (the netlist reports it when run).
+#[test]
+fn a_missing_swept_source_does_not_refuse_setup_edits() {
+    let mut ed = Editor::new(Project::new("t"));
+    let dc = Analysis::new("Sweep", AnalysisKind::Dc { source: Id::new(), start: 0.0, stop: 5.0, step: 0.1 });
+    ed.execute(Command::AddAnalysis { analysis: dc }).unwrap();
+    ed.execute(Command::AddAnalysis { analysis: Analysis::new("OP", AnalysisKind::Op) }).unwrap();
+    assert_eq!(ed.project().schematic.simulation.analyses.len(), 2);
 }

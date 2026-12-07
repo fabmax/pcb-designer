@@ -181,6 +181,14 @@ things to do **later**.
   grow over frames (drags, the route preview), not for batches: undoing a half-run group
   leaves it on the redo stack. Net class sizes in a batch come from copper built for
   that command (`with_class_sizes`).
+- Settings that aren't objects (`Setup`) are replaced whole inside the transaction, but
+  commands should change one thing: besides the simulation's (see "Simulation"),
+  `ExcludeFindings` / `IncludeFindings {check: erc|drc}` edit exclusions by key
+  (`Command::exclusion_edits`, `Document::set_exclusions` for a list edited as a copy)
+  and `AssignNetClass` a net's class. A command that sends a whole blob back
+  (`SetDesignRules`, `SetErcSettings`, …) overwrites what someone else (an agent, the
+  GUI) changed since it was read: fine for a form that is the only editor of its part,
+  not for single toggles. Later: severities and net classes one at a time.
 - `keep_connected` on `Move` / `Rotate` / `Mirror` / `FlipSide`: a plan is made from the
   geometry *before* the move, then applied after it. `rubber_band` (wires, buses
   separately): unmoved wires at moving points follow (orthogonal ones shift sideways,
@@ -779,9 +787,17 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   (it takes the project, to say V or A from the part's device), so `${VALUE}` fields
   show it and no edit path can forget it.
 - **Setup:** `Schematic::simulation` (in `schematic.json`, written only when not
-  default), changed whole by `SetSimulation` through `Setup` (`simulation_changed`).
-  `check_simulation` refuses duplicate ids or names, empty names, bad ranges and DC
-  sweeps of non-components. `Probe::Voltage { net, at }` binds to an object first, the
+  default), kept in `Setup` (`simulation_changed`). Commands change one thing each,
+  from the setup as it is now: `AddAnalysis`, `SetAnalysis`, `RemoveAnalysis`,
+  `SetProbes`, `SetSimCircuit` (`SimCircuit`: ground, supplies, temperature, extra
+  lines) and `SetTuneRows`; `SetSimulation` replaces all of it. The forms edit a copy:
+  `Document::set_simulation(after)` runs `Command::simulation_edits(before, after)`,
+  the commands for what differs, as one undo step (analyses in another order: one
+  `SetSimulation`), so a probe toggle doesn't write back the rest. `check_simulation`
+  refuses duplicate ids or names, empty names and bad ranges. It doesn't look at what
+  the setup refers to (a swept source, probed pins, tuned components): those may be
+  deleted, and a hard check then refused every later setup edit; the netlist reports
+  them when the analysis runs. `Probe::Voltage { net, at }` binds to an object first, the
   net name second (`plot::Signal::of_probe(p, conn)`: a renamed net still follows its
   wire); `Probe::Current` to a pin.
 - **SI values** (`model::si`): `parse` takes `10k`, `4k7`, `2R2`, `5V1`, `µ`/`u`, `meg`,
@@ -944,7 +960,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `NodeId::Simulations` node below the PCB, a `NodeId::Analysis(id)` per analysis in
   setup order (no reordering). Add simulation is an `Entry::Sub` (on the node and the
   header's +); rename (name dialog, `Naming::Analysis`), duplicate (right after,
-  `sim_ui::duplicate`) and delete are one `SetSimulation` each. Rows show
+  `sim_ui::duplicate`) and delete are one setup edit each (`Document::set_simulation`). Rows show
   `SimPanel::tree_detail`: progress, "queued", the failed attempt's error count
   (`SimPanel::failed`, per analysis: the session keeps only the last attempt),
   "outdated". Staleness for all analyses is `check_stale`: at most once a second
@@ -979,8 +995,8 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   rows out by hand (`results_ui`'s `row`): fixed check box and value columns (the check
   box's width measured the last frame), the signal column the rest of
   `fields::form_width`, names truncated; an egui grid gave its cells more than asked and
-  ran past the panel. Every edit is one
-  `SetSimulation`; value fields (`SiFields`) keep text that doesn't parse (red, not
+  ran past the panel. Every edit is the
+  commands for what changed (`Document::set_simulation`); value fields (`SiFields`) keep text that doesn't parse (red, not
   committed). ngspice is
   looked for once (when the panel shows or on Run; `SimPanel::engine`) and again when
   a setting changes; the Settings page caches its own lookup per `EngineSettings` and
@@ -1030,7 +1046,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   late). The tab follows the panel's analysis; the first finished sweep opens it (right
   of the schematic when that tab is alone in its group, else in its group), unless the
   user closed it (`plot_closed`). Ticking a row in the panel's result table adds or
-  removes a `Probe` (one `SetSimulation`). The table's rows are the result's signals
+  removes a `Probe` (one `SetProbes`). The table's rows are the result's signals
   (`report::rows`) plus, on top, each differential probe's (`report::diff_row`: not a
   signal of the result by itself, so without it the probe looked missing), of the
   analysis' probes and the run's (`Finished::probes`), so an unticked one stays until a
@@ -1048,7 +1064,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   panel's if a sweep, else the first sweep). `probe_target` takes a wire, label or
   junction's net, else the nearest pin whose body (not its end) is within the
   tolerance; with Alt the symbol under the pointer (`ProbeTarget::Part`, power). The
-  probe toggles on release (one `SetSimulation`): a press on a net remembered in
+  probe toggles on release (one `SetProbes`): a press on a net remembered in
   `SimPanel::probe_drag` and released on another net makes `ProbeTarget::Diff` (a
   rubber band shows meanwhile). `Probe::Voltage { reference: Option<NetRef> }` is the
   differential probe, resolved like the net; `Probe::Power { component }` makes the
@@ -2732,7 +2748,7 @@ defers.
 - Per-unit models for multi-unit parts (a dual op amp as one subcircuit instance per
   unit): a model covers every unit's pins at once today.
 - Syntax highlighting in the model text field; an inline analysis for `simulate`
-  (agents add one with `SetSimulation` first).
+  (agents add one with `AddAnalysis` first).
 - Source symbols that show the selected waveform (sine, square, ramp glyph), which needs
   symbols drawn from component data.
 - `.include` / `.lib` of external model files (relative to the project), a project model

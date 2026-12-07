@@ -270,9 +270,55 @@ pub enum Command {
     SetProjectName {
         name: String,
     },
-    /// Replace the simulation setup (analyses and their probes, ground, supplies).
+    /// Replace the whole simulation setup (analyses and their probes, ground, supplies,
+    /// the tuner). To change one thing, prefer the commands below: they leave the rest
+    /// as it is now, also what someone else changed meanwhile.
     SetSimulation {
         simulation: Simulation,
+    },
+    /// Add an analysis (a simulation) at the end. Its id and name must be new.
+    AddAnalysis {
+        analysis: Analysis,
+    },
+    /// Replace the analysis with this id (name, kind, probes, parameter sweep).
+    SetAnalysis {
+        analysis: Analysis,
+    },
+    /// Remove an analysis.
+    RemoveAnalysis {
+        id: Id,
+    },
+    /// Replace the probes of an analysis (the signals its plot shows).
+    SetProbes {
+        analysis: Id,
+        probes: Vec<Probe>,
+    },
+    /// Replace the simulation's circuit settings (ground, supplies, temperature, extra
+    /// SPICE lines); the analyses stay.
+    SetSimCircuit {
+        circuit: SimCircuit,
+    },
+    /// Replace the tuner's rows.
+    SetTuneRows {
+        rows: Vec<TuneRow>,
+    },
+    /// Exclude findings of a check (accepted: listed apart, not counted). An exclusion
+    /// with a key that is excluded already replaces it (its message and comment).
+    ExcludeFindings {
+        check: Check,
+        exclusions: Vec<Exclusion>,
+    },
+    /// Take back exclusions by key: the findings count again.
+    IncludeFindings {
+        check: Check,
+        keys: Vec<String>,
+    },
+    /// Put a net into a net class by its exact name; `None`: out of the classes that
+    /// list it (the Default class, unless a pattern matches it).
+    AssignNetClass {
+        net: String,
+        #[serde(default)]
+        class: Option<String>,
     },
     AddVia {
         pos: Point,
@@ -407,6 +453,18 @@ impl Command {
             Command::SetAssemblyPreset { .. } => "Change assembly files preset".into(),
             Command::SetDrcSettings { .. } => "Edit design rules check settings".into(),
             Command::SetSimulation { .. } => "Edit simulation setup".into(),
+            Command::AddAnalysis { analysis } => format!("Add simulation {}", analysis.name),
+            Command::SetAnalysis { analysis } => format!("Edit simulation {}", analysis.name),
+            Command::RemoveAnalysis { .. } => "Remove simulation".into(),
+            Command::SetProbes { .. } => "Edit probes".into(),
+            Command::SetSimCircuit { .. } => "Edit simulation circuit".into(),
+            Command::SetTuneRows { .. } => "Edit tuner".into(),
+            Command::ExcludeFindings { exclusions, .. } => format!("Exclude {} finding(s)", exclusions.len()),
+            Command::IncludeFindings { keys, .. } => format!("Include {} finding(s)", keys.len()),
+            Command::AssignNetClass { net, class } => match class {
+                Some(c) => format!("Put net {net} into class {c}"),
+                None => format!("Take net {net} out of its class"),
+            },
             Command::SetProjectName { .. } => "Rename project".into(),
             Command::SetTitleBlock { .. } => "Edit title block".into(),
             Command::Move { ids, .. } => format!("Move {} object(s)", ids.len()),
@@ -435,6 +493,58 @@ impl Command {
     pub fn update_parts(library: &Library, ids: &[Id]) -> Result<Command, CommandError> {
         let parts = library.bundles(ids).map_err(|id| CommandError::NotFound(ObjectId::LibPart(id)))?;
         Ok(Command::UpdateParts { parts })
+    }
+
+    /// The commands that turn the simulation setup `before` into `after`, each changing
+    /// only what differs (an analysis, its probes, the circuit settings, the tuner), so
+    /// an edit of one thing doesn't write back the rest. Analyses in another order need
+    /// the whole setup ([`Command::SetSimulation`]).
+    pub fn simulation_edits(before: &Simulation, after: &Simulation) -> Vec<Command> {
+        let ids = |s: &Simulation| s.analyses.iter().map(|a| a.id).collect::<Vec<_>>();
+        let (old, new) = (ids(before), ids(after));
+        let kept: Vec<Id> = old.iter().copied().filter(|id| new.contains(id)).collect();
+        // Removals, then changes, then additions at the end: any other order is a reorder.
+        let added: Vec<Id> = new.iter().copied().filter(|id| !old.contains(id)).collect();
+        if new != [&kept[..], &added[..]].concat() {
+            return vec![Command::SetSimulation { simulation: after.clone() }];
+        }
+        let mut out = Vec::new();
+        for &id in old.iter().filter(|id| !new.contains(id)) {
+            out.push(Command::RemoveAnalysis { id });
+        }
+        for a in &after.analyses {
+            match before.analyses.iter().find(|b| b.id == a.id) {
+                None => out.push(Command::AddAnalysis { analysis: a.clone() }),
+                Some(b) if b == a => {}
+                Some(b) if (&b.name, &b.kind, &b.step) == (&a.name, &a.kind, &a.step) => {
+                    out.push(Command::SetProbes { analysis: a.id, probes: a.probes.clone() })
+                }
+                Some(_) => out.push(Command::SetAnalysis { analysis: a.clone() }),
+            }
+        }
+        if before.circuit() != after.circuit() {
+            out.push(Command::SetSimCircuit { circuit: after.circuit() });
+        }
+        if before.tune != after.tune {
+            out.push(Command::SetTuneRows { rows: after.tune.clone() });
+        }
+        out
+    }
+
+    /// The commands that turn the exclusions `before` of a check into `after`: the keys
+    /// that went are included again, new and changed ones excluded.
+    pub fn exclusion_edits(check: Check, before: &[Exclusion], after: &[Exclusion]) -> Vec<Command> {
+        let keys: Vec<String> =
+            before.iter().filter(|b| !after.iter().any(|a| a.key == b.key)).map(|b| b.key.clone()).collect();
+        let exclusions: Vec<Exclusion> = after.iter().filter(|a| !before.contains(a)).cloned().collect();
+        let mut out = Vec::new();
+        if !keys.is_empty() {
+            out.push(Command::IncludeFindings { check, keys });
+        }
+        if !exclusions.is_empty() {
+            out.push(Command::ExcludeFindings { check, exclusions });
+        }
+        out
     }
 
     /// Whether wires and tracks are tidied after this command (`segment_tidy`), and which
@@ -785,10 +895,60 @@ impl Command {
                 tx.set_setup(setup);
                 Ok(())
             }
-            Command::SetSimulation { simulation } => {
-                check_simulation(tx.project(), &simulation).map_err(CommandError::Invalid)?;
+            Command::SetSimulation { simulation } => set_simulation(tx, |sim| {
+                *sim = simulation;
+                Ok(())
+            }),
+            Command::AddAnalysis { analysis } => set_simulation(tx, |sim| {
+                sim.analyses.push(analysis);
+                Ok(())
+            }),
+            Command::SetAnalysis { analysis } => set_simulation(tx, |sim| {
+                let slot = find_analysis(sim, analysis.id)?;
+                *slot = analysis;
+                Ok(())
+            }),
+            Command::RemoveAnalysis { id } => set_simulation(tx, |sim| {
+                find_analysis(sim, id)?;
+                sim.analyses.retain(|a| a.id != id);
+                Ok(())
+            }),
+            Command::SetProbes { analysis, probes } => set_simulation(tx, |sim| {
+                find_analysis(sim, analysis)?.probes = probes;
+                Ok(())
+            }),
+            Command::SetSimCircuit { circuit } => set_simulation(tx, |sim| {
+                sim.set_circuit(circuit);
+                Ok(())
+            }),
+            Command::SetTuneRows { rows } => set_simulation(tx, |sim| {
+                sim.tune = rows;
+                Ok(())
+            }),
+            Command::ExcludeFindings { check, exclusions } => set_exclusions(tx, check, |list| {
+                for e in exclusions {
+                    match list.iter_mut().find(|x| x.key == e.key) {
+                        Some(x) => *x = e,
+                        None => list.push(e),
+                    }
+                }
+                Ok(())
+            }),
+            Command::IncludeFindings { check, keys } => set_exclusions(tx, check, |list| {
+                if let Some(key) = keys.iter().find(|k| !list.iter().any(|e| &e.key == *k)) {
+                    return Err(CommandError::Invalid(format!("no finding with key {key} is excluded")));
+                }
+                list.retain(|e| !keys.contains(&e.key));
+                Ok(())
+            }),
+            Command::AssignNetClass { net, class } => {
                 let mut setup = Setup::of(tx.project());
-                setup.simulation = simulation;
+                if let Some(c) = &class
+                    && !setup.rules.net_classes.iter().any(|x| &x.name == c)
+                {
+                    return Err(CommandError::Invalid(format!("no net class {c:?}")));
+                }
+                setup.rules.assign_net(&net, class.as_deref());
                 tx.set_setup(setup);
                 Ok(())
             }
@@ -2090,7 +2250,41 @@ fn check_kind_kept(project: &Project, c: &Component, part: &Part) -> Result<(), 
 /// Net classes need distinct names (not "Default"), positive sizes and vias larger than
 /// their drill (with the board's values filled in).
 /// Analyses have unique ids and names, sensible ranges, and DC sweeps name a component.
-fn check_simulation(project: &Project, sim: &Simulation) -> Result<(), String> {
+/// Change the simulation setup as it is now, and check the result.
+fn set_simulation(
+    tx: &mut Transaction,
+    edit: impl FnOnce(&mut Simulation) -> Result<(), CommandError>,
+) -> Result<(), CommandError> {
+    let mut setup = Setup::of(tx.project());
+    edit(&mut setup.simulation)?;
+    check_simulation(&setup.simulation).map_err(CommandError::Invalid)?;
+    tx.set_setup(setup);
+    Ok(())
+}
+
+fn find_analysis(sim: &mut Simulation, id: Id) -> Result<&mut Analysis, CommandError> {
+    sim.analyses.iter_mut().find(|a| a.id == id).ok_or_else(|| CommandError::Invalid(format!("no analysis {id}")))
+}
+
+/// Change the exclusions of one of the checks as they are now.
+fn set_exclusions(
+    tx: &mut Transaction,
+    check: Check,
+    edit: impl FnOnce(&mut Vec<Exclusion>) -> Result<(), CommandError>,
+) -> Result<(), CommandError> {
+    let mut setup = Setup::of(tx.project());
+    edit(match check {
+        Check::Erc => &mut setup.erc.exclusions,
+        Check::Drc => &mut setup.drc.exclusions,
+    })?;
+    tx.set_setup(setup);
+    Ok(())
+}
+
+/// A simulation setup's own consistency. What it refers to (a swept source, probed
+/// pins, tuned components) may be gone: deleting those is no reason to refuse later
+/// setup edits, and the netlist reports them when the analysis runs.
+fn check_simulation(sim: &Simulation) -> Result<(), String> {
     let mut ids = std::collections::HashSet::new();
     let mut names = std::collections::HashSet::new();
     for a in &sim.analyses {
@@ -2107,10 +2301,7 @@ fn check_simulation(project: &Project, sim: &Simulation) -> Result<(), String> {
         let finite = |v: f64| v.is_finite();
         match &a.kind {
             AnalysisKind::Op => {}
-            AnalysisKind::Dc { source, start, stop, step } => {
-                if !project.schematic.components.contains(*source) {
-                    return Err(format!("{}: the swept source is not a component", a.name));
-                }
+            AnalysisKind::Dc { start, stop, step, .. } => {
                 if !(finite(*start) && finite(*stop) && finite(*step)) || *step == 0.0 {
                     return Err(format!("{}: start, stop and a non-zero step are needed", a.name));
                 }

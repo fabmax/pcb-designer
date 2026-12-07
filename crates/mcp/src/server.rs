@@ -823,8 +823,8 @@ impl PcbTools {
         degrees as separate signals with phase_margin (loop gain). An analysis with a \
         parameter sweep (its step: a part's value or a source field and its values) answers \
         each signal per step (step, step_value), an operating point its values per step. \
-        Set analyses up with the set_simulation command \
-        (execute); give parts models in the library (edit_library) and sources their waveform \
+        Set analyses up with the add_analysis, set_analysis, set_probes and \
+        set_sim_circuit commands (execute; set_simulation replaces the whole setup); give parts models in the library (edit_library) and sources their waveform \
         through their component's sim field. Power ports whose name says the voltage (+5V, \
         3V3) get a DC supply by themselves unless a source or a regulator's power output \
         powers them (get_spice_netlist shows them as VSUPPLY_…); the setup's supplies power \

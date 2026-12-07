@@ -4429,7 +4429,7 @@ impl PcbApp {
                 let mut setup = self.doc().project().schematic.simulation.clone();
                 let added = self.sim.add(&mut setup, self.project.lib.doc.project(), kind);
                 match added {
-                    Ok(id) => match self.doc_mut().execute(Command::SetSimulation { simulation: setup }) {
+                    Ok(id) => match self.doc_mut().set_simulation(setup) {
                         Ok(_) => {
                             self.select_analysis(id);
                             self.dock.show(Panel::Simulation);
@@ -4461,7 +4461,7 @@ impl PcbApp {
             Act::DuplicateAnalysis(id) => {
                 let mut setup = self.doc().project().schematic.simulation.clone();
                 let Some(copy) = crate::sim_ui::duplicate(&mut setup, id) else { return };
-                match self.doc_mut().execute(Command::SetSimulation { simulation: setup }) {
+                match self.doc_mut().set_simulation(setup) {
                     Ok(_) => self.select_analysis(copy),
                     Err(e) => self.set_status(e.to_string()),
                 }
@@ -4469,7 +4469,7 @@ impl PcbApp {
             Act::DeleteAnalysis(id) => {
                 let mut setup = self.doc().project().schematic.simulation.clone();
                 setup.analyses.retain(|a| a.id != id);
-                if let Err(e) = self.doc_mut().execute(Command::SetSimulation { simulation: setup }) {
+                if let Err(e) = self.doc_mut().set_simulation(setup) {
                     self.set_status(e.to_string());
                 }
                 self.close_deleted_analyses();
@@ -4751,7 +4751,7 @@ impl PcbApp {
                 let mut setup = self.doc().project().schematic.simulation.clone();
                 let Some(a) = setup.analyses.iter_mut().find(|a| a.id == id) else { return };
                 a.name = text.trim().to_string();
-                if let Err(e) = self.doc_mut().execute(Command::SetSimulation { simulation: setup }) {
+                if let Err(e) = self.doc_mut().set_simulation(setup) {
                     self.set_status(e.to_string());
                 }
             }
@@ -5153,9 +5153,7 @@ impl PcbApp {
                 Some(NetsAct::Select(net)) => self.select_net(&net, false),
                 Some(NetsAct::Zoom(net)) => self.select_net(&net, true),
                 Some(NetsAct::SetClass(net, class)) => {
-                    let mut rules = self.doc().project().board.rules.clone();
-                    rules.assign_net(&net, class.as_deref());
-                    if let Err(e) = self.doc_mut().execute(Command::SetDesignRules { rules }) {
+                    if let Err(e) = self.doc_mut().execute(Command::AssignNetClass { net, class }) {
                         self.set_status(e.to_string());
                     }
                 }
@@ -5215,7 +5213,7 @@ impl PcbApp {
     fn set_tune_rows(&mut self, rows: Vec<TuneRow>) {
         let mut setup = self.doc().project().schematic.simulation.clone();
         setup.tune = rows;
-        if let Err(e) = self.doc_mut().execute(Command::SetSimulation { simulation: setup }) {
+        if let Err(e) = self.doc_mut().set_simulation(setup) {
             self.set_status(e.to_string());
         }
     }
@@ -5299,7 +5297,7 @@ impl PcbApp {
                 let a = Analysis::new("Operating point", AnalysisKind::Op);
                 let id = a.id;
                 setup.analyses.push(a);
-                if let Err(e) = self.doc_mut().execute(Command::SetSimulation { simulation: setup }) {
+                if let Err(e) = self.doc_mut().set_simulation(setup) {
                     return self.set_status(e.to_string());
                 }
                 self.select_analysis(id);

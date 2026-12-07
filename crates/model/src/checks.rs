@@ -221,6 +221,14 @@ impl ViolationKind {
     }
 }
 
+/// One of the two checks: the schematic's electrical rules or the board's design rules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Check {
+    Erc,
+    Drc,
+}
+
 /// A finding the user looked at and accepted. It matches the finding with the same key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Exclusion {
