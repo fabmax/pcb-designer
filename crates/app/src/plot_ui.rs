@@ -202,8 +202,8 @@ pub fn ui(ui: &mut Ui, panel: &mut SimPanel, doc: &Document, analysis: Id, keyma
 fn plot_ui(ui: &mut Ui, panel: &mut SimPanel, doc: &Document, analysis: Analysis, keymap: &Keymap) -> Option<PlotAct> {
     let mut act = None;
     let overrides = panel.overrides(doc.project(), &analysis);
-    let stale = panel.session.is_stale(doc.project(), doc.connectivity(), &analysis, &overrides, doc.revision);
-    let running = panel.session.running().is_some_and(|(id, _)| id == analysis.id);
+    let stale = panel.runner.session.is_stale(doc.project(), doc.connectivity(), &analysis, &overrides, doc.revision);
+    let running = panel.runner.session.running().is_some_and(|(id, _)| id == analysis.id);
     let ac = matches!(analysis.kind, AnalysisKind::Ac { .. });
     let tran = matches!(analysis.kind, AnalysisKind::Tran { .. });
     let mut spectrum = tran && panel.spectrum.contains(&analysis.id);
@@ -237,9 +237,9 @@ fn plot_ui(ui: &mut Ui, panel: &mut SimPanel, doc: &Document, analysis: Analysis
                     ui.add_space(12.0);
                 }
                 if running {
-                    ui.label(RichText::new(running_text(panel.session.progress())).color(theme::text_dim()));
+                    ui.label(RichText::new(running_text(panel.runner.session.progress())).color(theme::text_dim()));
                     ui.spinner();
-                } else if let Some(at) = panel.session.result(analysis.id).and_then(stopped_at) {
+                } else if let Some(at) = panel.runner.session.result(analysis.id).and_then(stopped_at) {
                     ui.label(RichText::new(format!("Stopped at {at}")).color(theme::warn()));
                 } else if stale {
                     if ui.button("Run").on_hover_text("⌘R").clicked() {
@@ -271,7 +271,7 @@ fn plot_ui(ui: &mut Ui, panel: &mut SimPanel, doc: &Document, analysis: Analysis
     let state = panel.plots.entry(analysis.id).or_default();
 
     // A run going shows its points so far (backends that stream).
-    let Some(done) = panel.session.live(analysis.id).or_else(|| panel.session.result(analysis.id)) else {
+    let Some(done) = panel.runner.session.live(analysis.id).or_else(|| panel.runner.session.result(analysis.id)) else {
         let text = if running {
             "Simulating…"
         } else if analysis.probes.is_empty() && analysis.kind != AnalysisKind::Op {
@@ -413,7 +413,7 @@ fn plot_ui(ui: &mut Ui, panel: &mut SimPanel, doc: &Document, analysis: Analysis
             ui.close();
         }
     });
-    if running && let Some(p) = panel.session.progress() {
+    if running && let Some(p) = panel.runner.session.progress() {
         // A thin bar along the top of the plot.
         let bar = Rect::from_min_size(outer.left_top(), vec2(outer.width() * p as f32, 3.0));
         ui.painter().rect_filled(bar, 0.0, theme::accent());

@@ -10,6 +10,7 @@ web-time.workspace = true
 model.workspace = true
 editor-core.workspace = true
 view.workspace = true
+session.workspace = true
 render.workspace = true
 kicad.workspace = true
 easyeda.workspace = true

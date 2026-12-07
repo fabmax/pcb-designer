@@ -45,11 +45,10 @@ pub struct HeadlessHost {
     pub lcsc_api: Option<String>,
     /// Where ngspice is and how to run it.
     pub engine: sim::EngineSettings,
-    /// ngspice as found (at the first run).
-    found: Option<sim::Engine>,
     /// The simulator (`None`: ngspice's library or executable; tests set a fake).
     pub sim_backend: Option<sim::SharedBackend>,
-    pub sim: sim::Session,
+    /// The simulation runs (the app's Simulation panel has the same).
+    pub sim: session::SimRunner,
     catalog: Option<Catalog>,
     selection: std::collections::HashMap<ViewId, Vec<ObjectId>>,
     offscreen: Option<Offscreen>,
@@ -68,9 +67,8 @@ impl HeadlessHost {
             lcsc_cache: None,
             lcsc_api: None,
             engine: sim::EngineSettings::default(),
-            found: None,
             sim_backend: None,
-            sim: sim::Session::default(),
+            sim: session::SimRunner::default(),
             catalog: None,
             selection: Default::default(),
             offscreen: None,
@@ -86,7 +84,7 @@ impl HeadlessHost {
         }
         let a = self.doc.project().schematic.simulation.analyses.iter().find(|a| a.id == analysis);
         let a = a.ok_or("no such analysis")?;
-        self.found.get_or_insert_with(|| sim::Engine::find(&self.engine)).backend(a)
+        self.sim.backend(a, &self.engine)
     }
 
     fn catalog(&mut self) -> &mut Catalog {
@@ -234,19 +232,20 @@ impl Host for HeadlessHost {
     }
 
     fn sim_result(&self, analysis: Id) -> Option<&sim::Finished> {
-        self.sim.result(analysis)
+        self.sim.session.result(analysis)
     }
 
     /// Runs to the end: nothing else happens meanwhile in a headless host.
     fn simulate(&mut self, job: SimJob, reply: Responder) {
-        let started = self.backend(job.analysis).and_then(|b| simulation::start(&mut self.sim, &self.doc, &job, b));
+        let started =
+            self.backend(job.analysis).and_then(|b| simulation::start(&mut self.sim.session, &self.doc, &job, b));
         if let Err(e) = started {
             let _ = reply.send(Err(e));
             return;
         }
         loop {
-            self.sim.poll();
-            if let Some(r) = simulation::check(&job, &mut self.sim, &self.doc) {
+            self.sim.poll(&self.doc);
+            if let Some(r) = simulation::check(&job, &mut self.sim.session, &self.doc) {
                 let _ = reply.send(r.map(Reply::Json));
                 return;
             }

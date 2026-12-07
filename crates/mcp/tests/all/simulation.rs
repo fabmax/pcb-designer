@@ -79,7 +79,7 @@ fn simulate_takes_values_for_one_run() {
     let values = vec![("R1".to_string(), "2k2".to_string()), ("V1.ac".to_string(), "0.25".to_string())];
     let req = SimulateRequest { analysis: Some("Transient".into()), values, ..Default::default() };
     ask(&mut host, Request::Simulate(req)).unwrap();
-    let netlist = host.sim.attempt().unwrap().netlist.clone();
+    let netlist = host.sim.session.attempt().unwrap().netlist.clone();
     assert!(netlist.lines().any(|l| l.starts_with("R1 ") && l.ends_with(" 2200")), "{netlist}");
     assert!(netlist.contains("AC 0.25"), "{netlist}");
     // The schematic keeps its value.
@@ -280,7 +280,7 @@ fn simulate_with_ngspice() {
     doc.update_connectivity(false);
     let a = doc.project().schematic.simulation.analyses[1].clone();
     let none = sim::tune::Overrides::default();
-    assert!(!host.sim.is_stale(host.doc.project(), host.doc.connectivity(), &a, &none, host.doc.revision));
+    assert!(!host.sim.session.is_stale(host.doc.project(), host.doc.connectivity(), &a, &none, host.doc.revision));
     // AC: magnitude and phase.
     let v = simulate(&mut host, "AC", None, &[1e3]).unwrap();
     let labels: Vec<&str> = v["signals"].as_array().unwrap().iter().map(|s| s["signal"].as_str().unwrap()).collect();

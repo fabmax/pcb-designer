@@ -6,14 +6,14 @@
 //! Runs go through [`sim::Session`] (one at a time, on a worker thread). Every setup edit
 //! is one `SetSimulation` command.
 
-use std::collections::{HashSet, VecDeque};
-use web_time::{Duration, Instant};
+use std::collections::HashSet;
+use web_time::Duration;
 
 use editor_core::Command;
 use egui::{RichText, Ui};
 use model::*;
 use rustc_hash::FxHashMap;
-use sim::{Attempt, Level, Outcome, Session};
+use sim::{Level, Outcome};
 use view::Document;
 use view::sim_overlay::{ProbeTarget, SimOverlay};
 
@@ -38,25 +38,16 @@ pub enum SimAct {
 
 #[derive(Default)]
 pub struct SimPanel {
-    pub session: Session,
+    /// The runs (ngspice, the queue, results, tuned values): GUI-free, see
+    /// [`session::SimRunner`]. The panel derefs to it.
+    pub runner: session::SimRunner,
     /// The simulation the panel shows: selected last in the project tree, or by its tab.
     pub current: Option<Id>,
     /// The simulation whose output is in the preview tab.
     pub preview: Option<Id>,
-    /// Run all: the simulations still to run, and how the batch went so far.
-    queue: VecDeque<Id>,
-    batch: Option<Batch>,
-    /// The error count of each simulation's last attempt that failed (cleared when it
-    /// runs through).
-    failed: FxHashMap<Id, usize>,
-    /// The stale simulations as last checked, and when (and at which revision) that was.
-    stale: HashSet<Id>,
-    stale_checked: Option<(Instant, u64)>,
     pub si: crate::fields::SiFields,
     filter: String,
     show_all: bool,
-    /// ngspice as found (once; again when the settings change).
-    engine: Option<sim::Engine>,
     /// The netlist window: shown, on the log tab.
     pub window: bool,
     window_log: bool,
@@ -85,29 +76,26 @@ pub struct SimPanel {
     pub probe_drag: Option<(ProbeTarget, egui::Pos2)>,
     /// An agent's run (MCP `simulate`), answered when it ends.
     agent: Option<(mcp::simulation::SimJob, mcp::host::Responder)>,
-    /// The tuner's slider values (its rows are the setup's).
-    pub tuner: sim::tune::Tuner,
     /// The tuner changed a value while a run was going: run the tab's analysis again
     /// when it ends.
     pub tune_pending: bool,
-    /// A potentiometer's slider dragged on the schematic: the component and the
-    /// position. Runs use it until the release writes it into the component.
-    pub control_drag: Option<(Id, f64)>,
     /// The components with a control (switches, potentiometers), as of a revision.
     controlled: Option<(u64, Vec<(Id, SimControl)>)>,
 }
 
-/// How a Run all went so far.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Batch {
-    ran: usize,
-    failed: usize,
-    /// The simulation it started last (a run going on that it didn't start is replaced).
-    started: Option<Id>,
+impl std::ops::Deref for SimPanel {
+    type Target = session::SimRunner;
+
+    fn deref(&self) -> &session::SimRunner {
+        &self.runner
+    }
 }
 
-/// At most this often the tree's outdated marks are checked (a netlist per simulation).
-const STALE_EVERY: Duration = Duration::from_secs(1);
+impl std::ops::DerefMut for SimPanel {
+    fn deref_mut(&mut self) -> &mut session::SimRunner {
+        &mut self.runner
+    }
+}
 
 /// What the schematic overlay depends on.
 #[derive(Clone, Debug, PartialEq)]
@@ -184,40 +172,32 @@ impl SimPanel {
     }
 
     pub fn clear(&mut self) {
-        self.session.clear();
+        self.runner.clear();
         self.current = None;
         self.preview = None;
-        self.queue.clear();
-        self.batch = None;
-        self.failed.clear();
-        self.stale.clear();
-        self.stale_checked = None;
         self.si.clear();
         self.netlist = None;
         self.plots.clear();
         self.spectra.clear();
         self.overlay = None;
         self.hover = None;
-        self.tuner.reset();
         self.tune_pending = false;
     }
 
-    /// Looks for ngspice again (the settings changed).
-    pub fn forget_ngspice(&mut self) {
-        self.engine = None;
-    }
-
-    /// ngspice, found once (the library and the executable).
-    pub fn engine(&mut self, settings: &sim::EngineSettings) -> &sim::Engine {
-        self.engine.get_or_insert_with(|| sim::Engine::find(settings))
-    }
-
-    /// Why ngspice can't run (nothing found, a configured path that doesn't work).
-    fn engine_error(&self) -> Option<String> {
-        let e = self.engine.as_ref()?;
-        e.error.clone().or_else(|| {
-            (e.library.is_none() && e.worker.is_none() && !e.browser).then(|| "ngspice is not available".to_string())
-        })
+    /// Per frame: collects a finished run: `Ok(sweep)` when it worked (a sweep: it has a
+    /// plot), else a status line. Answers an agent's run that ended.
+    pub fn poll(&mut self, doc: &Document) -> Option<Result<bool, String>> {
+        let setup = &doc.project().schematic.simulation;
+        self.plots.retain(|id, _| setup.analyses.iter().any(|a| a.id == *id));
+        self.spectra.retain(|id, _| setup.analyses.iter().any(|a| a.id == *id));
+        let outcome = self.runner.poll(doc);
+        if let Some((job, _)) = &self.agent
+            && let Some(answer) = mcp::simulation::check(job, &mut self.runner.session, doc)
+            && let Some((_, reply)) = self.agent.take()
+        {
+            let _ = reply.send(answer.map(mcp::Reply::Json));
+        }
+        outcome
     }
 
     /// The simulation shown, if it still exists.
@@ -234,10 +214,10 @@ impl SimPanel {
     /// The operating point whose values the schematic shows: the one shown, else the
     /// last one run.
     fn values_analysis<'a>(&self, setup: &'a Simulation) -> Option<&'a Analysis> {
-        let op = |a: &&Analysis| matches!(a.kind, AnalysisKind::Op) && self.session.result(a.id).is_some();
-        self.current(setup)
-            .filter(op)
-            .or_else(|| setup.analyses.iter().filter(op).max_by_key(|a| self.session.result(a.id).map(|r| r.run)))
+        let op = |a: &&Analysis| matches!(a.kind, AnalysisKind::Op) && self.runner.session.result(a.id).is_some();
+        self.current(setup).filter(op).or_else(|| {
+            setup.analyses.iter().filter(op).max_by_key(|a| self.runner.session.result(a.id).map(|r| r.run))
+        })
     }
 
     /// Adds a probe to or removes it from the probe analysis (one `SetSimulation`).
@@ -317,7 +297,7 @@ impl SimPanel {
                 let param = TuneParam::Param { component, name: kind.param().into() };
                 let value = match self.control_drag {
                     Some((c, v)) if c == component => v,
-                    _ => self.tuner.value(project, &param).unwrap_or(0.0),
+                    _ => self.runner.tuner.value(project, &param).unwrap_or(0.0),
                 };
                 view::sim_overlay::Control { component, kind, value }
             })
@@ -329,7 +309,7 @@ impl SimPanel {
     pub fn set_control(&mut self, doc: &mut Document, component: Id, kind: SimControl, v: f64) -> Result<(), String> {
         self.control_drag = None;
         let param = TuneParam::Param { component, name: kind.param().into() };
-        self.tuner.forget(&param);
+        self.runner.tuner.forget(&param);
         if sim::tune::current(doc.project(), &param) == Some(v) {
             return Ok(());
         }
@@ -351,7 +331,7 @@ impl SimPanel {
             probes,
             values: values.and_then(|a| {
                 let step = self.plots.get(&a.id).map_or(0, |p| p.sort.0.saturating_sub(1));
-                Some((a.id, self.session.result(a.id)?.run, step))
+                Some((a.id, self.runner.session.result(a.id)?.run, step))
             }),
             hover: self.hover.clone().filter(|_| shown),
             dark: view::style::theme() == view::style::Theme::Dark,
@@ -382,10 +362,10 @@ impl SimPanel {
         let mut devices = Vec::new();
         let stale = values.is_some_and(|a| {
             let overrides = self.overrides(doc.project(), a);
-            self.session.is_stale(doc.project(), conn, a, &overrides, doc.revision)
+            self.runner.session.is_stale(doc.project(), conn, a, &overrides, doc.revision)
         });
         if let Some(a) = values
-            && let Some(done) = self.session.result(a.id)
+            && let Some(done) = self.runner.session.result(a.id)
         {
             o.dim = stale;
             // A sweep: the step its table is sorted by, else the first.
@@ -426,32 +406,13 @@ impl SimPanel {
         self.overlay.as_ref()?.2.iter().find(|d| d.component == component)
     }
 
-    /// The tuned values that differ from the document's.
-    pub fn tuned(&self, project: &Project) -> Vec<(TuneParam, f64)> {
-        self.tuner.changed(project, &project.schematic.simulation.tune, None)
-    }
-
-    /// The components runs of `a` use: the tuned values put in (but the parameter it
-    /// sweeps).
-    pub fn overrides(&self, project: &Project, a: &Analysis) -> sim::tune::Overrides {
-        let swept = a.step.as_ref().map(|s| &s.param);
-        let o = self.tuner.overrides(project, &project.schematic.simulation.tune, swept);
-        match self.control_drag {
-            Some((component, v)) => {
-                let param = TuneParam::Param { component, name: SimControl::Position.param().into() };
-                o.try_with(project, &param, v).unwrap_or(o)
-            }
-            None => o,
-        }
-    }
-
     /// The tuner changed a value: runs the tab's analysis with it, or once the run going
     /// ends. Quiet when ngspice is missing (the panel says so) or the netlist has errors
     /// (the panel's problems show them).
     pub fn tune_run(&mut self, doc: &mut Document, engine: &sim::EngineSettings) {
         let setup = &doc.project().schematic.simulation;
         let Some(id) = self.current(setup).or_else(|| self.values_analysis(setup)).map(|a| a.id) else { return };
-        if self.session.running().is_some() {
+        if self.runner.session.running().is_some() {
             self.tune_pending = true;
             return;
         }
@@ -460,10 +421,10 @@ impl SimPanel {
         doc.update_connectivity(false);
         let project = doc.project();
         if let Some(a) = project.schematic.simulation.analyses.iter().find(|a| a.id == id)
-            && self.session.result(id).is_some()
+            && self.runner.session.result(id).is_some()
         {
             let overrides = self.overrides(project, a);
-            if !self.session.is_stale(project, doc.connectivity(), a, &overrides, doc.revision) {
+            if !self.runner.session.is_stale(project, doc.connectivity(), a, &overrides, doc.revision) {
                 return;
             }
         }
@@ -475,78 +436,8 @@ impl SimPanel {
         let setup = &project.schematic.simulation;
         self.current(setup)
             .or_else(|| self.values_analysis(setup))
-            .and_then(|a| self.session.result(a.id))
+            .and_then(|a| self.runner.session.result(a.id))
             .is_some_and(|f| f.duration < sim::tune::LIVE)
-    }
-
-    /// Starts `analysis` (a single run: Run all's queue is dropped). Returns an error to
-    /// show when ngspice is missing or the netlist has errors.
-    pub fn run(&mut self, doc: &mut Document, analysis: Id, engine: &sim::EngineSettings) -> Result<(), String> {
-        self.queue.clear();
-        self.batch = None;
-        self.start(doc, analysis, engine)
-    }
-
-    fn start(&mut self, doc: &mut Document, analysis: Id, engine: &sim::EngineSettings) -> Result<(), String> {
-        self.engine(engine);
-        doc.update_connectivity(false);
-        let project = doc.project();
-        let Some(a) = project.schematic.simulation.analyses.iter().find(|a| a.id == analysis) else {
-            return Err("No such analysis".into());
-        };
-        let overrides = self.overrides(project, a);
-        let backend = self.engine.as_ref().expect("found above").backend(a)?;
-        if self.session.start_with(project, doc.connectivity(), a, &[], &overrides, backend) {
-            Ok(())
-        } else {
-            self.failed.insert(a.id, error_count(self.session.attempt()));
-            Err(format!("{} not started: {}", a.name, errors_text(self.session.attempt())))
-        }
-    }
-
-    /// Run all: every simulation in order, one after the other (replacing a Run all
-    /// going on). [`next_in_queue`](Self::next_in_queue) starts them.
-    pub fn run_all(&mut self, setup: &Simulation) {
-        self.queue = setup.analyses.iter().map(|a| a.id).collect();
-        self.batch = Some(Batch::default());
-    }
-
-    /// Whether a Run all is going on.
-    pub fn running_all(&self) -> bool {
-        self.batch.is_some()
-    }
-
-    /// Stops the run going on, and Run all's queue.
-    pub fn stop(&mut self) {
-        self.queue.clear();
-        self.batch = None;
-        self.session.stop();
-    }
-
-    /// Per frame, while nothing runs: starts Run all's next simulation (skipping those
-    /// that can't start). At the end, the status line: "Ran 4 simulations, 1 failed".
-    pub fn next_in_queue(&mut self, doc: &mut Document, engine: &sim::EngineSettings) -> Option<String> {
-        let batch = self.batch?;
-        if self.session.running().is_some() && batch.started.is_some() {
-            return None;
-        }
-        while let Some(id) = self.queue.pop_front() {
-            if !doc.project().schematic.simulation.analyses.iter().any(|a| a.id == id) {
-                continue;
-            }
-            let started = self.start(doc, id, engine);
-            let batch = self.batch.as_mut().expect("going on");
-            batch.started = Some(id);
-            match started {
-                Ok(()) => return None,
-                Err(_) => {
-                    batch.ran += 1;
-                    batch.failed += 1;
-                }
-            }
-        }
-        let b = self.batch.take()?;
-        Some(batch_text(b.ran, b.failed))
     }
 
     /// Starts an agent's run; [`poll`](Self::poll) answers it when it ends.
@@ -569,104 +460,27 @@ impl SimPanel {
                     return;
                 }
             };
-        self.queue.clear();
-        self.batch = None;
-        match mcp::simulation::start(&mut self.session, doc, &job, backend) {
+        self.runner.drop_queue();
+        match mcp::simulation::start(&mut self.runner.session, doc, &job, backend) {
             Ok(()) => self.agent = Some((job, reply)),
             Err(e) => _ = reply.send(Err(e)),
-        }
-    }
-
-    /// Per frame: collects a finished run: `Ok(sweep)` when it worked (a sweep: it has a
-    /// plot), else a status line. Answers an agent's run that ended.
-    pub fn poll(&mut self, doc: &Document) -> Option<Result<bool, String>> {
-        let setup = &doc.project().schematic.simulation;
-        self.session.retain(|id| setup.analyses.iter().any(|a| a.id == id));
-        self.plots.retain(|id, _| setup.analyses.iter().any(|a| a.id == *id));
-        self.spectra.retain(|id, _| setup.analyses.iter().any(|a| a.id == *id));
-        self.tuner.retain(&setup.tune);
-        let outcome = self.session.poll();
-        if let Some((job, _)) = &self.agent
-            && let Some(answer) = mcp::simulation::check(job, &mut self.session, doc)
-            && let Some((_, reply)) = self.agent.take()
-        {
-            let _ = reply.send(answer.map(mcp::Reply::Json));
-        }
-        let outcome = outcome?;
-        let attempt = self.session.attempt()?;
-        let id = attempt.analysis;
-        match &outcome {
-            Outcome::Failed(_) => _ = self.failed.insert(id, error_count(Some(attempt))),
-            Outcome::Done => {
-                self.failed.remove(&id);
-                self.stale.remove(&id);
-            }
-            _ => {}
-        }
-        if let Some(b) = &mut self.batch
-            && b.started == Some(id)
-        {
-            b.ran += 1;
-            b.failed += usize::from(matches!(outcome, Outcome::Failed(_)));
-            // Run all says how it went at its end (`next_in_queue`).
-            return None;
-        }
-        match outcome {
-            Outcome::Failed(_) => {
-                Some(Err(format!("Simulation of {} failed: {}", attempt.name, errors_text(self.session.attempt()))))
-            }
-            Outcome::Done => {
-                let sweep = self.session.result(id).is_some_and(|f| f.result.scale().is_some());
-                Some(Ok(sweep))
-            }
-            _ => None,
-        }
-    }
-
-    /// Checks which simulations are stale, at most once a second and only after an edit
-    /// or a run (a netlist per simulation).
-    pub fn check_stale(&mut self, doc: &Document) {
-        let now = Instant::now();
-        let runs: u64 = doc
-            .project()
-            .schematic
-            .simulation
-            .analyses
-            .iter()
-            .filter_map(|a| self.session.result(a.id).map(|f| f.run))
-            .sum();
-        let key = doc.revision.wrapping_add(runs.wrapping_mul(0x9e37_79b9));
-        if self.stale_checked.is_some_and(|(at, k)| k == key || now - at < STALE_EVERY) {
-            return;
-        }
-        self.stale_checked = Some((now, key));
-        let project = doc.project();
-        self.stale.clear();
-        for a in &project.schematic.simulation.analyses {
-            if self.session.result(a.id).is_none() {
-                continue;
-            }
-            let overrides = self.overrides(project, a);
-            if self.session.is_stale(project, doc.connectivity(), a, &overrides, doc.revision) {
-                self.stale.insert(a.id);
-            }
         }
     }
 
     /// A simulation's state in the project tree (outdated as of [`check_stale`](Self::check_stale)).
     pub fn tree_detail(&self, a: &Analysis) -> crate::project_panel::AnalysisDetail {
         use crate::project_panel::{AnalysisDetail, OUTDATED};
-        if self.session.running().is_some_and(|(id, _)| id == a.id) {
-            let text = self.session.progress().map_or("running".into(), |p| format!("{:.0} %", p * 100.0));
+        if self.runner.session.running().is_some_and(|(id, _)| id == a.id) {
+            let text = self.runner.session.progress().map_or("running".into(), |p| format!("{:.0} %", p * 100.0));
             return AnalysisDetail { text, warn: false };
         }
-        if self.queue.contains(&a.id) {
+        if self.runner.is_queued(a.id) {
             return AnalysisDetail { text: "queued".into(), warn: false };
         }
-        if let Some(&n) = self.failed.get(&a.id) {
+        if let Some(n) = self.runner.failed(a.id) {
             return AnalysisDetail { text: plural(n.max(1), "error"), warn: true };
         }
-        if self.stale.contains(&a.id) {
+        if self.runner.is_stale(a.id) {
             return AnalysisDetail { text: OUTDATED.into(), warn: true };
         }
         AnalysisDetail::default()
@@ -674,9 +488,9 @@ impl SimPanel {
 
     /// The status bar's text while running: "Simulating Transient… 3.2 s".
     pub fn running_text(&self) -> Option<String> {
-        let (_, elapsed) = self.session.running()?;
-        let name = self.session.attempt().map_or("", |a| a.name.as_str());
-        let percent = self.session.progress().map(|p| format!(" {:.0} %", p * 100.0)).unwrap_or_default();
+        let (_, elapsed) = self.runner.session.running()?;
+        let name = self.runner.session.attempt().map_or("", |a| a.name.as_str());
+        let percent = self.runner.session.progress().map(|p| format!(" {:.0} %", p * 100.0)).unwrap_or_default();
         Some(format!("Simulating {name}…{percent} {:.1} s", elapsed.as_secs_f64()))
     }
 
@@ -755,7 +569,7 @@ impl SimPanel {
     /// Run or Stop, and how the last run went.
     fn run_row(&mut self, ui: &mut Ui, a: &Analysis, act: &mut Option<SimAct>) {
         ui.horizontal(|ui| {
-            let running = self.session.running();
+            let running = self.runner.session.running();
             if let Some((_, elapsed)) = running {
                 if icon_button(ui, Icon::Stop, "Stop", theme::error())
                     .on_hover_text("Stop the simulation (⌘.)")
@@ -764,9 +578,10 @@ impl SimPanel {
                     *act = Some(SimAct::Stop);
                 }
                 ui.spinner();
-                let name = self.session.attempt().map_or("", |a| a.name.as_str());
+                let name = self.runner.session.attempt().map_or("", |a| a.name.as_str());
                 let name = if self.running_all() { format!("Run all: {name}") } else { name.to_string() };
-                let percent = self.session.progress().map(|p| format!(" {:.0} %", p * 100.0)).unwrap_or_default();
+                let percent =
+                    self.runner.session.progress().map(|p| format!(" {:.0} %", p * 100.0)).unwrap_or_default();
                 ui.label(format!("{name}…{percent} {:.1} s", elapsed.as_secs_f64()));
                 ui.ctx().request_repaint_after(Duration::from_millis(100));
                 return;
@@ -778,15 +593,15 @@ impl SimPanel {
             if ui.button("Run all").on_hover_text("Run every simulation (⇧⌘R)").clicked() {
                 *act = Some(SimAct::RunAll);
             }
-            if self.session.result(a.id).is_some()
+            if self.runner.session.result(a.id).is_some()
                 && ui.button("Show").on_hover_text("Show its output in a tab").clicked()
             {
                 *act = Some(SimAct::ShowPlot(a.id));
             }
-            let Some(attempt) = self.session.attempt().filter(|t| t.analysis == a.id) else { return };
+            let Some(attempt) = self.runner.session.attempt().filter(|t| t.analysis == a.id) else { return };
             let errors = attempt.problems.iter().filter(|p| p.level == Level::Error).count();
             let warnings = attempt.problems.iter().filter(|p| p.level == Level::Warning).count();
-            let stopped = self.session.result(a.id).and_then(crate::plot_ui::stopped_at);
+            let stopped = self.runner.session.result(a.id).and_then(crate::plot_ui::stopped_at);
             let (text, color) = match &attempt.outcome {
                 Outcome::Cancelled => ("Stopped".to_string(), theme::text_dim()),
                 Outcome::Done if let Some(at) = stopped => (format!("Stopped at {at}"), theme::text_dim()),
@@ -988,12 +803,16 @@ impl SimPanel {
     /// takes what the others leave, its names truncated.
     fn results_ui(&mut self, ui: &mut Ui, doc: &Document, a: &Analysis, act: &mut Option<SimAct>) -> Option<RowEdit> {
         let overrides = self.overrides(doc.project(), a);
-        let stale = self.session.is_stale(doc.project(), doc.connectivity(), a, &overrides, doc.revision);
+        let stale = self.runner.session.is_stale(doc.project(), doc.connectivity(), a, &overrides, doc.revision);
         // A run going shows its points so far (backends that stream).
-        let Some(done) = self.session.live(a.id).or_else(|| self.session.result(a.id)) else {
+        let Some(done) = self.runner.session.live(a.id).or_else(|| self.runner.session.result(a.id)) else {
             hint(
                 ui,
-                if self.session.running().is_some_and(|(id, _)| id == a.id) { "Running…" } else { "Not run yet." },
+                if self.runner.session.running().is_some_and(|(id, _)| id == a.id) {
+                    "Running…"
+                } else {
+                    "Not run yet."
+                },
             );
             return None;
         };
@@ -1417,7 +1236,7 @@ impl SimPanel {
         let mut open = self.window;
         let log = &mut self.window_log;
         let netlist = analysis.as_ref().and(self.netlist.as_ref()).map(|n| n.2.as_str());
-        let attempt = self.session.attempt();
+        let attempt = self.runner.session.attempt();
         theme::window(ctx, "SPICE netlist and log", &mut open, [640.0, 560.0], |ui| {
             ui.horizontal(|ui| {
                 ui.selectable_value(log, false, "Netlist");
@@ -1507,32 +1326,6 @@ pub fn probe_label(project: &Project, sig: &sim::plot::Signal) -> String {
             format!("P({})", project.schematic.components.get(*c).map_or("?", |c| c.refdes.as_str()))
         }
     }
-}
-
-/// The errors of an attempt, one per line.
-fn errors_text(attempt: Option<&Attempt>) -> String {
-    let errors: Vec<&str> = attempt
-        .iter()
-        .flat_map(|a| &a.problems)
-        .filter(|p| p.level == Level::Error)
-        .map(|p| p.message.as_str())
-        .collect();
-    match errors.as_slice() {
-        [] => "unknown error".into(),
-        [one] => one.to_string(),
-        [first, rest @ ..] => format!("{first} (and {} more)", rest.len()),
-    }
-}
-
-/// The number of errors of an attempt (at least one: it failed).
-fn error_count(attempt: Option<&Attempt>) -> usize {
-    attempt.map_or(0, |a| a.problems.iter().filter(|p| p.level == Level::Error).count()).max(1)
-}
-
-/// Run all's status line: "Ran 4 simulations, 1 failed".
-fn batch_text(ran: usize, failed: usize) -> String {
-    let ran = if ran == 1 { "Ran 1 simulation".to_string() } else { format!("Ran {ran} simulations") };
-    if failed == 0 { ran } else { format!("{ran}, {failed} failed") }
 }
 
 /// A new simulation of `kind` ([`KINDS`]) with its defaults and a name no other has. A DC
@@ -1665,8 +1458,8 @@ mod tests {
         let b = Analysis::new("AC", AnalysisKind::Op);
         setup.analyses = vec![a.clone(), b.clone()];
         assert_eq!(panel.tree_detail(&a).text, "", "never run");
-        panel.failed.insert(a.id, 2);
-        panel.stale.insert(b.id);
+        panel.set_failed(a.id, 2);
+        panel.set_stale(b.id);
         assert_eq!(panel.tree_detail(&a), crate::project_panel::AnalysisDetail { text: "2 errors".into(), warn: true });
         assert_eq!(panel.tree_detail(&b).text, crate::project_panel::OUTDATED);
         panel.run_all(&setup);
@@ -1679,8 +1472,8 @@ mod tests {
 
     #[test]
     fn run_all_says_how_it_went() {
-        assert_eq!(batch_text(1, 0), "Ran 1 simulation");
-        assert_eq!(batch_text(4, 1), "Ran 4 simulations, 1 failed");
+        assert_eq!(session::sim_runner::batch_text(1, 0), "Ran 1 simulation");
+        assert_eq!(session::sim_runner::batch_text(4, 1), "Ran 4 simulations, 1 failed");
     }
 
     #[test]

@@ -1,0 +1,17 @@
+[package]
+name = "session"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+web-time.workspace = true
+model.workspace = true
+editor-core.workspace = true
+view.workspace = true
+sim.workspace = true
+kicad.workspace = true
+easyeda.workspace = true
+rustc-hash.workspace = true
+serde_json.workspace = true
+log.workspace = true

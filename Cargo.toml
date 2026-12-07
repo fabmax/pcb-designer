@@ -12,6 +12,7 @@ render = { path = "crates/render" }
 model = { path = "crates/model" }
 editor-core = { path = "crates/editor-core" }
 view = { path = "crates/view" }
+session = { path = "crates/session" }
 mcp = { path = "crates/mcp" }
 kicad = { path = "crates/kicad" }
 easyeda = { path = "crates/easyeda" }

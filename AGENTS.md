@@ -49,9 +49,9 @@ don't rename those. Keymaps and MCP tools may still change; update tests and doc
 
 ## Crates
 
-Dependency direction: `model` → `editor-core` → `view` → `mcp` → `app`. `render` is
+Dependency direction: `model` → `editor-core` → `view` → `session` → `mcp` → `app`. `render` is
 standalone, `gerber` sits on `editor-core` and `render` (under `view`), `sim` on
-`editor-core` (under `mcp`), `kicad` sits on `model` and `view`, and `easyeda` on `model`.
+`editor-core` (under `mcp`), `kicad` sits on `model` and `editor-core`, and `easyeda` on `model`.
 
 - `model`: pure data. Lengths are integer nanometres (`Coord`), every object has a UUID,
   and `Store` keeps insertion order so saved files diff well.
@@ -61,6 +61,9 @@ standalone, `gerber` sits on `editor-core` and `render` (under `view`), `sim` on
 - `view`: draws the model into scenes incrementally. It also holds `Document` (editor
   plus both views), `Interaction` (select, drag, box, keys), the placing tools, and
   palettes (`style.rs`). It's GUI-toolkit independent.
+- `session`: one open project without a GUI: what the app and the headless MCP host
+  share (the simulation runs, the open libraries, the import services). Nothing per
+  window, no egui.
 - `mcp`: MCP tools (`server.rs`), and their execution against a `Host` (`host.rs`, with
   `describe` and `respond`). It also has the headless host and stdio mode.
 - `gerber`: Gerber X2 and Excellon export of the board (and the zip and manifest).

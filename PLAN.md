@@ -1892,6 +1892,23 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   convert step. Tests fill a cache with `easyeda::samples` (hand-made documents) and point
   the API at an unreachable address.
 
+## Session (`session`)
+
+What one open project is, without a GUI: a crate on `view`, `sim`, `kicad` and `easyeda`,
+below `mcp` and `app`. The shells (the app's window, the MCP host without one) each used
+to hold a copy of this state; it moves here piece by piece, so both drive the same code
+and it is tested without a window. Several windows of a project will share one session,
+several projects are several sessions: nothing in here may be per window (cameras,
+selections, tabs, panel state) or reach for egui.
+
+- `SimRunner`: the simulation runs. ngspice as found (once per settings), the
+  `sim::Session` (the run going on, results), Run all's queue and how the batch went,
+  failed attempts, which results are out of date (`check_stale`, at most once a second)
+  and the tuned values runs use (`Tuner`, a dragged control; `overrides`). The app's
+  `SimPanel` holds one (`runner`, and derefs to it) next to its widget state; the
+  headless host holds one too. An agent's run (`mcp::simulation`) stays above: it
+  starts on the runner's `session` and is checked after the runner's `poll`.
+
 ## MCP (`mcp`)
 
 - rmcp Streamable HTTP on its own tokio thread, loopback only, browser Origins refused.
