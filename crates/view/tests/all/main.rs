@@ -25,3 +25,4 @@ mod sch_tools;
 mod sheets;
 mod sim_overlay;
 mod text_edit;
+mod view_set;

@@ -61,7 +61,7 @@ fn main() {
         println!("wrote {out}");
         return;
     }
-    let scene = &mut host.session.project.doc.board.scene;
+    let scene = &mut host.session.project.doc.views.board.scene;
     for i in 0..scene.layer_count() as u16 {
         if shown.contains(&scene.layer(i).name) {
             scene.layer_mut(i).visible = true;

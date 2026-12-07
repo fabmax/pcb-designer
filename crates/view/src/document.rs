@@ -3,12 +3,13 @@
 use std::path::{Path, PathBuf};
 use web_time::{Duration, Instant};
 
+pub use editor_core::DrcReport;
 use editor_core::connectivity::Connectivity;
 use editor_core::copper::BoardConnectivity;
-use editor_core::drc::{self, Violation};
+use editor_core::drc::Violation;
 use editor_core::route_check;
-use editor_core::{Batch, BatchError, ChangeSet, Command, CommandError, Editor};
-use model::io::{FileError, load_project, save_project};
+use editor_core::{Batch, BatchError, ChangeSet, Command, CommandError, DocCore};
+use model::io::FileError;
 use model::{
     Check, Component, Coord, Exclusion, Id, LayerId, ObjectId, ObjectKind, Point, Project, Rect, Simulation, Text,
 };
@@ -19,77 +20,54 @@ use crate::text_edit::{EditGeometry, EditKey, EditSite, Mods, Outcome, TextEdit,
 use crate::view::{View, ViewId, ViewKind};
 
 pub struct Document {
-    editor: Editor,
-    /// Project folder; `None` until saved.
-    pub path: Option<PathBuf>,
+    /// The project, its history and what is derived from it: what the views show. The
+    /// document derefs to it for reading; what changes it goes through the document's
+    /// own methods, which bring the views up to date afterwards.
+    pub core: DocCore,
+    /// The views of it (this window's).
+    pub views: ViewSet,
+}
+
+/// The views of a document: one per schematic sheet and one of the board, with what is
+/// shown in them that isn't the project's (a text being edited in place, a simulation's
+/// values). They follow a [`DocCore`] by its change log ([`ViewSet::sync`]); several sets
+/// can follow the same core (a set per window).
+pub struct ViewSet {
     /// One view per schematic sheet (in the project's sheet order).
     sheets: Vec<View>,
     pub board: View,
     /// Stands in for a sheet that doesn't exist (any more): draws nothing.
     no_sheet: View,
-    /// Bumped on every model change, so UI caches can tell when to refresh.
-    pub revision: u64,
-    connectivity: Connectivity,
-    /// The schematic changed since `connectivity` was computed.
-    connectivity_stale: bool,
-    connectivity_time: Duration,
-    copper: BoardConnectivity,
-    /// The board (or the schematic) changed since `copper` was computed.
-    copper_stale: bool,
-    copper_time: Duration,
-    drc: Option<DrcReport>,
     /// Library objects whose placed symbols and footprints still show the old version (see
-    /// [`update_connectivity`](Self::update_connectivity)).
+    /// [`Document::update_connectivity`]).
     stale_library: Vec<ObjectId>,
-    /// The DRC settings changed: the last check is redone with them.
-    drc_settings_changed: bool,
-    /// The board changed since the last DRC: check which of its findings are fixed.
-    drc_recheck: bool,
     /// How long redrawing the users of a library edit took last time.
     library_time: Duration,
     /// An interaction is in progress, as of the last `update_connectivity`.
     busy: bool,
-    /// Updates that took longer than this wait while dragging (4 ms).
-    pub slow: Duration,
-    /// Why edits are refused (e.g. the built-in library); `None`: editable.
-    pub read_only: Option<String>,
-    /// What [`Project::validate`] found when the project was opened from its files.
-    pub load_issues: Vec<String>,
     /// A text being edited in place, in a view, and the colour it's drawn in.
     text_edit: Option<(EditSite, TextEdit, render::Color)>,
     /// What the sheets show of a simulation.
     sim: SimOverlay,
-    /// Tracks the router pushed aside for the leg being routed.
-    route_preview: Option<RoutePreview>,
-    /// Dragging tracks and vias on the board pushes aside what's in the way (the Route
-    /// tool in Shove mode; the app sets it).
-    pub drag_shove: bool,
-    /// The copper before the drag (its undo group) that shoves.
-    drag_base: Option<(u64, BoardConnectivity)>,
+    /// How far the views have followed the core: its change log, and the generations of
+    /// the connectivity, the copper and the design rule check they show.
+    seen: Seen,
 }
 
-/// A route leg's pushed tracks, shown as real edits in an undo group of their own: retracted
-/// before the next step (the router works on the board as it was) and kept by a click.
-struct RoutePreview {
-    group: u64,
-    /// The copper before the edits (what the router works with).
-    base: BoardConnectivity,
-    /// The revision `base` was taken at.
-    base_revision: u64,
-    /// The revision after our last own step: anything else changing the document since
-    /// makes this state stale.
-    revision: u64,
-    /// The edits are in the project now.
-    applied: bool,
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Seen {
+    log: u64,
+    connectivity: u64,
+    copper: u64,
+    drc: u64,
 }
 
-/// Result of the last design rule check.
-#[derive(Clone, Debug)]
-pub struct DrcReport {
-    pub violations: Vec<Violation>,
-    /// [`Document::revision`] it was run at.
-    pub revision: u64,
-    pub time: Duration,
+impl std::ops::Deref for Document {
+    type Target = DocCore;
+
+    fn deref(&self) -> &DocCore {
+        &self.core
+    }
 }
 
 /// Result of [`Document::export_gerber`].
@@ -102,79 +80,307 @@ pub struct GerberExport {
     pub warnings: Vec<Violation>,
 }
 
-impl Document {
-    pub fn new(project: Project) -> Self {
-        let sheets = project.schematic.sheets.ids().map(|s| View::new(ViewId::Sheet(s), &project)).collect();
-        let board = View::new(ViewId::Board, &project);
-        let no_sheet = View::new(ViewId::Sheet(Id::from_u128(0)), &project);
-        let mut doc = Document {
-            editor: Editor::new(project),
-            path: None,
-            sheets,
-            board,
-            no_sheet,
-            revision: 0,
-            connectivity: Connectivity::default(),
-            connectivity_stale: true,
-            connectivity_time: Duration::ZERO,
-            copper: BoardConnectivity::default(),
-            copper_stale: true,
-            copper_time: Duration::ZERO,
-            drc: None,
+impl ViewSet {
+    /// Views of `core`, drawn from the project as it is.
+    pub fn new(core: &DocCore) -> Self {
+        let project = core.project();
+        let mut views = ViewSet {
+            sheets: project.schematic.sheets.ids().map(|s| View::new(ViewId::Sheet(s), project)).collect(),
+            board: View::new(ViewId::Board, project),
+            no_sheet: View::new(ViewId::Sheet(Id::from_u128(0)), project),
             stale_library: Vec::new(),
-            drc_settings_changed: false,
-            drc_recheck: false,
             library_time: Duration::ZERO,
             busy: false,
-            slow: Duration::from_millis(4),
-            read_only: None,
-            load_issues: Vec::new(),
             text_edit: None,
             sim: SimOverlay::default(),
-            route_preview: None,
-            drag_shove: false,
-            drag_base: None,
+            seen: Seen { log: core.log_end(), ..Default::default() },
         };
-        doc.update_connectivity(false);
-        doc
+        views.sync(core);
+        views
     }
 
-    /// Schematic connectivity as of the last [`update_connectivity`](Self::update_connectivity).
-    pub fn connectivity(&self) -> &Connectivity {
-        &self.connectivity
+    /// Bring the views up to date with the core: the change sets since they last looked
+    /// (all of it anew when the log no longer goes back that far), then the connectivity,
+    /// the copper and the design rule check's markers where those were recomputed.
+    /// Returns true if anything was redrawn.
+    pub fn sync(&mut self, core: &DocCore) -> bool {
+        let before = self.seen;
+        let project = core.project();
+        let mut redrawn = false;
+        match core.changes_since(self.seen.log) {
+            Some(sets) => {
+                for changes in sets {
+                    // Sheets that came or went (also by undo) get or lose their view.
+                    for c in changes.changes.iter().filter(|c| c.id.kind() == ObjectKind::Sheet) {
+                        let id = ViewId::Sheet(c.id.raw());
+                        let exists = project.schematic.sheets.contains(c.id.raw());
+                        let has_view = self.sheets.iter().any(|v| v.id == id);
+                        if exists && !has_view {
+                            let mut view = View::new(id, project);
+                            view.set_connectivity(core.connectivity());
+                            view.set_sim(project, core.connectivity(), &self.sim);
+                            self.sheets.push(view);
+                        } else if !exists {
+                            self.sheets.retain(|v| v.id != id);
+                        }
+                    }
+                    for view in self.sheets.iter_mut().chain([&mut self.board]) {
+                        view.apply_objects(project, changes);
+                    }
+                    for id in crate::view::drawn_library_changes(changes) {
+                        if !self.stale_library.contains(&id) {
+                            self.stale_library.push(id);
+                        }
+                    }
+                }
+            }
+            None => {
+                self.sheets = project.schematic.sheets.ids().map(|s| View::new(ViewId::Sheet(s), project)).collect();
+                self.board = View::new(ViewId::Board, project);
+                self.stale_library.clear();
+                self.seen = Seen::default();
+                redrawn = true;
+            }
+        }
+        self.seen.log = core.log_end();
+        // The placed parts of an edited library object: later, while a drag is busy and
+        // redrawing them takes long.
+        if !self.stale_library.is_empty() && !(self.busy && self.library_time > core.slow) {
+            let stale = std::mem::take(&mut self.stale_library);
+            let t = Instant::now();
+            for view in self.sheets.iter_mut().chain([&mut self.board]) {
+                view.redraw_users(project, &stale);
+            }
+            self.library_time = t.elapsed();
+            redrawn = true;
+        }
+        if self.seen.connectivity != core.connectivity_gen() {
+            self.seen.connectivity = core.connectivity_gen();
+            for view in &mut self.sheets {
+                view.set_connectivity(core.connectivity());
+            }
+            if !self.sim.is_empty() {
+                for view in &mut self.sheets {
+                    view.set_sim(project, core.connectivity(), &self.sim);
+                }
+            }
+        }
+        if self.seen.copper != core.copper_gen() {
+            self.seen.copper = core.copper_gen();
+            self.board.set_copper(project, core.copper());
+        }
+        if self.seen.drc != core.drc_gen() {
+            self.seen.drc = core.drc_gen();
+            self.board.set_drc(core.drc().map_or(&[], |r| &r.violations));
+        }
+        redrawn || self.seen != before
     }
 
-    /// Whether [`connectivity`](Self::connectivity) is up to date with the schematic.
-    pub fn is_connectivity_current(&self) -> bool {
-        !self.connectivity_stale
+    /// A sheet's view or the board. A sheet that doesn't exist gets an empty view.
+    pub fn view(&self, id: ViewId) -> &View {
+        match id {
+            ViewId::Board => &self.board,
+            ViewId::Sheet(_) => self.sheets.iter().find(|v| v.id == id).unwrap_or(&self.no_sheet),
+        }
+    }
+}
+
+impl Document {
+    pub fn new(project: Project) -> Self {
+        Document::of(DocCore::new(project))
+    }
+
+    /// `core` with views of it, drawn from the project as it is.
+    pub fn of(core: DocCore) -> Self {
+        let views = ViewSet::new(&core);
+        Document { core, views }
+    }
+
+    /// Open a project folder, or the folder of the `project.pcbproj` `path` names.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, FileError> {
+        Ok(Document::of(DocCore::open(path)?))
+    }
+
+    /// Bring the views up to date with the core ([`ViewSet::sync`]). Returns true if
+    /// anything was redrawn.
+    pub fn sync_views(&mut self) -> bool {
+        self.views.sync(&self.core)
+    }
+
+    /// Recompute schematic and board connectivity where they changed, and show junction
+    /// dots, unconnected pins and the ratsnest. While `busy` (dragging), large projects
+    /// whose connectivity takes long are only updated afterwards. The same goes for
+    /// redrawing the placed parts of an edited library object: a drag in the Project
+    /// Library's symbol editor redraws every placed symbol, and with thousands of them the
+    /// views catch up when the drag ends. Call it every frame. Returns true if anything was
+    /// recomputed or redrawn.
+    pub fn update_connectivity(&mut self, busy: bool) -> bool {
+        self.views.busy = busy;
+        let recomputed = self.core.update_connectivity(busy);
+        let redrawn = self.sync_views();
+        recomputed || redrawn
     }
 
     /// Up-to-date connectivity (recomputed if the schematic changed).
     pub fn current_connectivity(&mut self) -> &Connectivity {
         self.update_connectivity(false);
-        &self.connectivity
-    }
-
-    /// Board connectivity (islands, nets of copper, ratsnest) as of the last
-    /// [`update_connectivity`](Self::update_connectivity).
-    pub fn copper(&self) -> &BoardConnectivity {
-        &self.copper
+        self.core.connectivity()
     }
 
     /// Up-to-date board connectivity.
     pub fn current_copper(&mut self) -> &BoardConnectivity {
         self.update_connectivity(false);
-        &self.copper
+        self.core.copper()
+    }
+
+    /// Run `f` on the core and bring the views up to date with what it did.
+    fn edit<R>(&mut self, f: impl FnOnce(&mut DocCore) -> R) -> R {
+        let r = f(&mut self.core);
+        self.sync_views();
+        r
+    }
+
+    pub fn execute(&mut self, command: Command) -> Result<ChangeSet, CommandError> {
+        self.edit(|c| c.execute(command))
+    }
+
+    pub fn execute_grouped(&mut self, command: Command, group: Option<u64>) -> Result<ChangeSet, CommandError> {
+        self.edit(|c| c.execute_grouped(command, group))
+    }
+
+    /// See [`DocCore::execute_all`].
+    pub fn execute_all<S>(&mut self, steps: impl IntoIterator<Item = S>) -> Result<Batch, BatchError>
+    where
+        S: FnOnce(&Project) -> Result<Command, CommandError>,
+    {
+        self.edit(|c| c.execute_all(steps))
+    }
+
+    /// Run `commands` as one undo step (nothing when there are none).
+    pub fn execute_commands(&mut self, commands: Vec<Command>) -> Result<(), CommandError> {
+        self.edit(|c| c.execute_commands(commands))
+    }
+
+    /// See [`DocCore::set_simulation`].
+    pub fn set_simulation(&mut self, after: Simulation) -> Result<(), CommandError> {
+        self.edit(|c| c.set_simulation(after))
+    }
+
+    /// See [`DocCore::set_exclusions`].
+    pub fn set_exclusions(&mut self, check: Check, after: &[Exclusion]) -> Result<(), CommandError> {
+        self.edit(|c| c.set_exclusions(check, after))
+    }
+
+    pub fn undo(&mut self) -> Option<ChangeSet> {
+        self.edit(|c| c.undo())
+    }
+
+    pub fn redo(&mut self) -> Option<ChangeSet> {
+        self.edit(|c| c.redo())
+    }
+
+    /// See [`DocCore::retract`].
+    pub fn retract(&mut self, group: u64) -> Option<ChangeSet> {
+        self.edit(|c| c.retract(group))
+    }
+
+    pub fn close_group(&mut self) {
+        self.core.close_group();
+    }
+
+    /// See [`DocCore::set_library_name`].
+    pub fn set_library_name(&mut self, name: String) {
+        self.core.set_library_name(name);
+    }
+
+    /// Mark the current state as saved (for documents saved by other means).
+    pub fn mark_saved(&mut self) {
+        self.core.mark_saved();
+    }
+
+    /// Unsaved changes from the start (a project restored from a recovery copy).
+    pub fn mark_unsaved(&mut self) {
+        self.core.mark_unsaved();
+    }
+
+    /// Save to the current path. Fails if the document has none yet.
+    pub fn save(&mut self) -> Result<(), FileError> {
+        self.edit(|c| c.save())
+    }
+
+    pub fn save_as(&mut self, dir: impl AsRef<Path>) -> Result<(), FileError> {
+        self.edit(|c| c.save_as(dir))
+    }
+
+    /// See [`DocCore::route_clash`].
+    pub fn route_clash(
+        &mut self,
+        probes: &[route_check::Probe],
+        net: Option<&str>,
+        ends: &[(LayerId, Point)],
+    ) -> Option<route_check::Clash> {
+        self.edit(|c| c.route_clash(probes, net, ends))
+    }
+
+    /// See [`DocCore::route_copper`].
+    pub fn route_copper(&mut self) -> &BoardConnectivity {
+        self.edit(|c| {
+            c.route_copper();
+        });
+        self.core.route_base().1
+    }
+
+    /// See [`DocCore::route_revision`].
+    pub fn route_revision(&mut self) -> u64 {
+        self.core.route_revision()
+    }
+
+    /// See [`DocCore::clear_route_preview`].
+    pub fn clear_route_preview(&mut self) {
+        self.edit(|c| c.clear_route_preview())
+    }
+
+    /// See [`DocCore::set_route_preview`].
+    pub fn set_route_preview(&mut self, commands: Vec<Command>) -> Result<(), String> {
+        self.edit(|c| c.set_route_preview(commands))
+    }
+
+    /// See [`DocCore::commit_route`].
+    pub fn commit_route(&mut self, commands: Vec<Command>) -> Result<(), CommandError> {
+        self.edit(|c| c.commit_route(commands))
+    }
+
+    /// See [`DocCore::move_shoving`].
+    pub fn move_shoving(&mut self, ids: Vec<ObjectId>, delta: Point, group: u64) -> Result<(), String> {
+        self.edit(|c| c.move_shoving(ids, delta, group))
+    }
+
+    /// End a route preview, taking its edits out.
+    pub fn drop_route_preview(&mut self) {
+        self.edit(|c| c.drop_route_preview())
+    }
+
+    /// Run the design rule check on the current board and mark the violations.
+    pub fn run_drc(&mut self) -> &DrcReport {
+        self.edit(|c| {
+            c.run_drc();
+        });
+        self.core.drc().expect("just run")
+    }
+
+    /// Forget the design rule check and its markers.
+    pub fn clear_drc(&mut self) {
+        self.edit(|c| c.clear_drc())
     }
 
     /// The text being edited in place, and where.
     pub fn text_edit(&self) -> Option<(EditSite, &TextEdit)> {
-        self.text_edit.as_ref().map(|(v, e, _)| (*v, e))
+        self.views.text_edit.as_ref().map(|(v, e, _)| (*v, e))
     }
 
     /// The text being edited in the editor of `item`, to draw.
     pub fn item_text_edit(&self, item: crate::item::Item) -> Option<(EditGeometry, render::Color)> {
-        let (site, e, color) = self.text_edit.as_ref()?;
+        let (site, e, color) = self.views.text_edit.as_ref()?;
         (*site == EditSite::Item(item)).then(|| (e.geometry(), *color))
     }
 
@@ -184,7 +390,7 @@ impl Document {
         let index = text;
         use crate::item::Content;
         self.commit_text_edit().ok();
-        let (text, color) = match Content::get(self.editor.project(), item) {
+        let (text, color) = match Content::get(self.core.project(), item) {
             Some(Content::Symbol(s)) => match s.texts.get(index) {
                 Some(t) => (
                     t.text.clone(),
@@ -204,7 +410,7 @@ impl Document {
             None => return false,
         };
         let edit = TextEdit::new(TextTarget::ItemText { item, index }, text.text.clone(), text);
-        self.text_edit = Some((EditSite::Item(item), edit, color));
+        self.views.text_edit = Some((EditSite::Item(item), edit, color));
         true
     }
 
@@ -212,7 +418,7 @@ impl Document {
     /// only when `at` is on it). Returns false if it has no editable text.
     pub fn begin_text_edit(&mut self, view: ViewId, id: ObjectId, at: Point) -> bool {
         self.commit_text_edit().ok();
-        let project = self.editor.project();
+        let project = self.core.project();
         let Some((shape, color)) = self.view(view).object_text(project, id) else { return false };
         let s = &project.schematic;
         let (target, text) = match id {
@@ -241,7 +447,7 @@ impl Document {
         if matches!(id, ObjectId::Sheet(_)) && !edit.contains(at) {
             return false;
         }
-        self.text_edit = Some((EditSite::View(view), edit, color));
+        self.views.text_edit = Some((EditSite::View(view), edit, color));
         self.show_text_edit();
         self.hide_text_of(view, Some(id));
         true
@@ -256,13 +462,13 @@ impl Document {
     /// Start editing a new text (placed by a text tool), drawn like `shape`.
     pub fn begin_new_text(&mut self, view: ViewId, target: TextTarget, shape: Text, color: render::Color) {
         self.commit_text_edit().ok();
-        self.text_edit = Some((EditSite::View(view), TextEdit::new(target, String::new(), shape), color));
+        self.views.text_edit = Some((EditSite::View(view), TextEdit::new(target, String::new(), shape), color));
         self.show_text_edit();
     }
 
     /// Change the text being edited (keys, typing, pointer); it is redrawn.
     pub fn with_text_edit<R>(&mut self, f: impl FnOnce(&mut TextEdit) -> R) -> Option<R> {
-        let r = f(&mut self.text_edit.as_mut()?.1);
+        let r = f(&mut self.views.text_edit.as_mut()?.1);
         self.show_text_edit();
         Some(r)
     }
@@ -282,12 +488,12 @@ impl Document {
     /// Apply the text being edited (one undo step) and stop editing. On an error the
     /// edit ends too, with the old text kept.
     pub fn commit_text_edit(&mut self) -> Result<(), String> {
-        let Some((site, edit, _)) = self.text_edit.take() else { return Ok(()) };
+        let Some((site, edit, _)) = self.views.text_edit.take() else { return Ok(()) };
         if let EditSite::View(view) = site {
             self.view_mut(view).set_text_edit(None);
             self.hide_text_of(view, None);
         }
-        let command = edit.commit(self.editor.project())?;
+        let command = edit.commit(self.core.project())?;
         if let Some(c) = command {
             self.execute(c).map_err(|e| e.to_string())?;
         }
@@ -295,201 +501,16 @@ impl Document {
     }
 
     pub fn cancel_text_edit(&mut self) {
-        if let Some((EditSite::View(view), _, _)) = self.text_edit.take() {
+        if let Some((EditSite::View(view), _, _)) = self.views.text_edit.take() {
             self.view_mut(view).set_text_edit(None);
             self.hide_text_of(view, None);
         }
     }
 
     fn show_text_edit(&mut self) {
-        let Some((EditSite::View(view), edit, color)) = &self.text_edit else { return };
+        let Some((EditSite::View(view), edit, color)) = &self.views.text_edit else { return };
         let (view, g, color) = (*view, edit.geometry(), *color);
         self.view_mut(view).set_text_edit(Some((&g, color)));
-    }
-
-    /// The rule copper about to be added breaks (see [`route_check::check`]).
-    pub fn route_clash(
-        &mut self,
-        probes: &[route_check::Probe],
-        net: Option<&str>,
-        ends: &[(LayerId, Point)],
-    ) -> Option<route_check::Clash> {
-        self.update_connectivity(false);
-        route_check::check(self.editor.project(), &self.copper, probes, net, ends)
-    }
-
-    /// The route preview, if nothing but its own steps changed the document since.
-    fn live_preview(&mut self) -> Option<&mut RoutePreview> {
-        let revision = self.revision;
-        if self.route_preview.as_ref().is_some_and(|p| p.revision != revision) {
-            self.route_preview = None;
-        }
-        self.route_preview.as_mut()
-    }
-
-    /// The board connectivity the router works with: before a route preview's edits.
-    pub fn route_copper(&mut self) -> &BoardConnectivity {
-        if self.live_preview().is_some() {
-            return &self.route_preview.as_ref().expect("live").base;
-        }
-        self.current_copper()
-    }
-
-    /// The project and the router's board connectivity (call
-    /// [`route_copper`](Self::route_copper) first to bring it up to date).
-    pub fn route_base(&self) -> (&Project, &BoardConnectivity) {
-        let copper = self.route_preview.as_ref().map_or(&self.copper, |p| &p.base);
-        (self.editor.project(), copper)
-    }
-
-    /// The revision the router's board is at (a route preview's own steps don't count).
-    pub fn route_revision(&mut self) -> u64 {
-        match self.live_preview() {
-            Some(p) => p.base_revision,
-            None => self.revision,
-        }
-    }
-
-    /// Take a route preview's edits out of the project (the router works on the board as
-    /// it was); the preview's base stays for the next step.
-    pub fn clear_route_preview(&mut self) {
-        let Some(p) = self.live_preview() else { return };
-        if !p.applied {
-            return;
-        }
-        p.applied = false;
-        let group = p.group;
-        if self.editor.history().open_group() == Some(group) {
-            self.retract(group);
-        }
-        if let Some(p) = self.route_preview.as_mut() {
-            p.revision = self.revision;
-        }
-    }
-
-    /// Show `commands` (the router's pushes) as a route preview, replacing the last one.
-    pub fn set_route_preview(&mut self, commands: Vec<Command>) -> Result<(), String> {
-        self.clear_route_preview();
-        if self.live_preview().is_none() {
-            let base = self.current_copper().clone();
-            let revision = self.revision;
-            self.route_preview = Some(RoutePreview {
-                group: crate::interaction::new_group(),
-                base,
-                base_revision: revision,
-                revision,
-                applied: false,
-            });
-        }
-        let group = self.route_preview.as_ref().expect("made above").group;
-        for (i, c) in commands.into_iter().enumerate() {
-            if let Err(e) = self.execute_grouped(c, Some(group)) {
-                if i > 0 {
-                    self.retract(group);
-                }
-                if let Some(p) = self.route_preview.as_mut() {
-                    p.revision = self.revision;
-                }
-                return Err(e.to_string());
-            }
-            if let Some(p) = self.route_preview.as_mut() {
-                p.applied = true;
-            }
-        }
-        if let Some(p) = self.route_preview.as_mut() {
-            p.revision = self.revision;
-        }
-        Ok(())
-    }
-
-    /// Run `commands` (the leg, a via at its end) with the route preview's edits as one
-    /// undo step, and end the preview.
-    pub fn commit_route(&mut self, commands: Vec<Command>) -> Result<(), CommandError> {
-        let group = match self.live_preview().filter(|p| p.applied).map(|p| p.group) {
-            Some(g) => g,
-            None => crate::interaction::new_group(),
-        };
-        let mut result = Ok(());
-        for c in commands {
-            if let Err(e) = self.execute_grouped(c, Some(group)) {
-                result = Err(e);
-                break;
-            }
-        }
-        if result.is_err() && self.editor.history().open_group() == Some(group) {
-            // Nothing of it stays, the preview's pushes included.
-            self.retract(group);
-        }
-        self.close_group();
-        self.route_preview = None;
-        result
-    }
-
-    /// Move board `ids` by `delta` as a step of the drag with undo group `group`, pushing
-    /// aside the copper in the way of the tracks and vias moved. `Err`: something can't
-    /// give way (the step is taken back).
-    pub fn move_shoving(&mut self, ids: Vec<ObjectId>, delta: Point, group: u64) -> Result<(), String> {
-        // Each step starts from the board before the drag (the last step is retracted).
-        if self.drag_base.as_ref().is_none_or(|b| b.0 != group) {
-            let base = self.current_copper().clone();
-            self.drag_base = Some((group, base));
-        }
-        if self.route_preview.is_some() {
-            self.drop_route_preview();
-        }
-        if let Some(why) = &self.read_only {
-            return Err(why.clone());
-        }
-        // The move and its pushes are one transaction: wires and tracks are tidied after
-        // the pushes (tidied before, a track dragged onto another would merge with it).
-        let base = &self.drag_base.as_ref().expect("set above").1;
-        let result = self.editor.execute_then(
-            Command::Move { ids, delta, keep_connected: true },
-            Some(group),
-            |project, moved| match editor_core::router::shove_moved(project, base, moved) {
-                Ok(s) => Ok(s.commands(project)),
-                Err(c) => Err(CommandError::Invalid(format!("Can't push aside: {}", c.message))),
-            },
-        );
-        match result {
-            Ok(changes) => {
-                self.changed(&changes);
-                Ok(())
-            }
-            Err(CommandError::Invalid(m)) => Err(m),
-            Err(e) => Err(e.to_string()),
-        }
-    }
-
-    /// End a route preview, taking its edits out.
-    pub fn drop_route_preview(&mut self) {
-        self.clear_route_preview();
-        self.route_preview = None;
-    }
-
-    /// Run the design rule check on the current board and mark the violations.
-    pub fn run_drc(&mut self) -> &DrcReport {
-        self.update_connectivity(false);
-        let t = Instant::now();
-        let violations = drc::run(self.editor.project(), &self.copper);
-        let report = DrcReport { violations, revision: self.revision, time: t.elapsed() };
-        self.board.set_drc(&report.violations);
-        self.drc_recheck = false;
-        self.drc.insert(report)
-    }
-
-    /// Drop the last DRC's findings that edits since have fixed (and move the markers of
-    /// the others), without adding new ones: those wait for the next [`Self::run_drc`],
-    /// so work in progress doesn't collect markers. The report keeps its revision (it
-    /// is still outdated) and time. Runs the whole check; the copper must be current.
-    fn recheck_drc(&mut self) {
-        self.drc_recheck = false;
-        let Some(report) = &mut self.drc else { return };
-        let violations = drc::remaining(&report.violations, drc::run(self.editor.project(), &self.copper));
-        if violations != report.violations {
-            report.violations = violations;
-            self.board.set_drc(&report.violations);
-        }
     }
 
     /// Export the Gerber and drill files into the project folder (see [`gerber::export`]),
@@ -498,7 +519,7 @@ impl Document {
     pub fn export_gerber(&mut self) -> Result<GerberExport, gerber::ExportError> {
         let dir = self.path.clone().ok_or(gerber::ExportError::NotSaved)?;
         let warnings = self.run_drc().violations.clone();
-        let manifest = gerber::export(self.editor.project(), &self.copper, &dir)?;
+        let manifest = gerber::export(self.core.project(), self.core.copper(), &dir)?;
         Ok(GerberExport { dir: gerber::gerber_dir(&dir), manifest, warnings })
     }
 
@@ -508,23 +529,12 @@ impl Document {
     pub fn export_schematic_pdf(&mut self) -> Result<std::path::PathBuf, String> {
         let dir = self.path.clone().ok_or("save the project first: the PDF goes into its output folder")?;
         self.update_connectivity(false);
-        let pdf = crate::print::schematic_pdf(self.editor.project(), &self.connectivity);
+        let pdf = crate::print::schematic_pdf(self.core.project(), self.core.connectivity());
         let out = dir.join("output");
         model::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
-        let file = out.join(format!("{}-schematic.pdf", gerber::stem(self.editor.project())));
+        let file = out.join(format!("{}-schematic.pdf", gerber::stem(self.core.project())));
         model::fs::write(&file, pdf).map_err(|e| e.to_string())?;
         Ok(file)
-    }
-
-    /// The last design rule check (it may be outdated: compare the revision).
-    pub fn drc(&self) -> Option<&DrcReport> {
-        self.drc.as_ref()
-    }
-
-    /// Forget the design rule check and its markers.
-    pub fn clear_drc(&mut self) {
-        self.drc = None;
-        self.board.set_drc(&[]);
     }
 
     /// Redraw both views and their overlays in their editors' palettes (after
@@ -533,24 +543,24 @@ impl Document {
         self.restyle_editor(crate::style::Editor::Schematic);
         self.restyle_editor(crate::style::Editor::Pcb);
         // Every view is redrawn: library changes waiting for theirs are in.
-        self.stale_library.clear();
+        self.views.stale_library.clear();
     }
 
     /// Redraw the views of one editor (the sheets, or the board) with their overlays
     /// (after [`crate::style::set_editor_theme`]).
     pub fn restyle_editor(&mut self, editor: crate::style::Editor) {
-        let project = self.editor.project();
-        for view in self.sheets.iter_mut().chain([&mut self.board]).filter(|v| v.editor() == editor) {
+        let project = self.core.project();
+        for view in self.views.sheets.iter_mut().chain([&mut self.views.board]).filter(|v| v.editor() == editor) {
             view.rebuild(project);
         }
         match editor {
             crate::style::Editor::Schematic => {
-                for view in &mut self.sheets {
-                    view.set_connectivity(&self.connectivity);
+                for view in &mut self.views.sheets {
+                    view.set_connectivity(self.core.connectivity());
                 }
                 self.draw_sim();
             }
-            crate::style::Editor::Pcb => self.board.set_copper(project, &self.copper),
+            crate::style::Editor::Pcb => self.views.board.set_copper(project, self.core.copper()),
             crate::style::Editor::Simulation => {}
         }
     }
@@ -558,138 +568,47 @@ impl Document {
     /// Show a simulation's probes and values on the sheets (redrawn when it changes and
     /// with the connectivity).
     pub fn set_sim_overlay(&mut self, o: SimOverlay) {
-        if o == self.sim {
+        if o == self.views.sim {
             return;
         }
-        self.sim = o;
+        self.views.sim = o;
         self.draw_sim();
     }
 
     pub fn sim_overlay(&self) -> &SimOverlay {
-        &self.sim
+        &self.views.sim
     }
 
     fn draw_sim(&mut self) {
-        let project = self.editor.project();
-        for view in &mut self.sheets {
-            view.set_sim(project, &self.connectivity, &self.sim);
+        let project = self.core.project();
+        for view in &mut self.views.sheets {
+            view.set_sim(project, self.core.connectivity(), &self.views.sim);
         }
     }
 
     /// Net names on the board near `visible` (the viewport) at `zoom` (pixels per mm);
     /// see [`View::update_net_labels`]. Returns true if they were redrawn.
     pub fn update_net_labels(&mut self, visible: Rect, zoom: f64) -> bool {
-        self.board.update_net_labels(self.editor.project(), &self.copper, visible, zoom)
+        self.views.board.update_net_labels(self.core.project(), self.core.copper(), visible, zoom)
     }
 
     /// Highlight the copper of these nets on the board (empty clears).
     pub fn highlight_nets(&mut self, nets: &[String]) {
-        self.board.set_nets(&self.copper, nets);
+        self.views.board.set_nets(self.core.copper(), nets);
     }
 
     /// Show the board's layers other than the active copper layer `layer` and its side as
     /// `focus` says. Returns true if changed.
     pub fn set_layer_focus(&mut self, layer: LayerId, focus: crate::view::LayerFocus) -> bool {
-        if !self.board.set_layer_focus(layer, focus) {
+        let board = &mut self.views.board;
+        if !board.set_layer_focus(layer, focus) {
             return false;
         }
-        if !self.board.highlighted_nets().is_empty() {
-            let nets = self.board.highlighted_nets().to_vec();
-            self.board.set_nets(&self.copper, &nets);
+        if !board.highlighted_nets().is_empty() {
+            let nets = board.highlighted_nets().to_vec();
+            board.set_nets(self.core.copper(), &nets);
         }
         true
-    }
-
-    /// Recompute schematic and board connectivity where they changed, and show junction
-    /// dots, unconnected pins and the ratsnest. While `busy` (dragging), large projects
-    /// whose connectivity takes long are only updated afterwards. The same goes for
-    /// redrawing the placed parts of an edited library object: a drag in the Project
-    /// Library's symbol editor redraws every placed symbol, and with thousands of them the
-    /// views catch up when the drag ends. Call it every frame. Returns true if anything was
-    /// recomputed or redrawn.
-    pub fn update_connectivity(&mut self, busy: bool) -> bool {
-        self.busy = busy;
-        let limit = self.slow;
-        let slow = |t: Duration| busy && t > limit;
-        let mut done = false;
-        if !self.stale_library.is_empty() && !slow(self.library_time) {
-            let stale = std::mem::take(&mut self.stale_library);
-            self.redraw_library_users(&stale);
-            done = true;
-        }
-        if self.connectivity_stale && !slow(self.connectivity_time) {
-            let t = Instant::now();
-            self.connectivity = Connectivity::build(self.editor.project());
-            self.connectivity_time = t.elapsed();
-            self.connectivity_stale = false;
-            self.copper_stale = true;
-            for view in &mut self.sheets {
-                view.set_connectivity(&self.connectivity);
-            }
-            if !self.sim.is_empty() {
-                self.draw_sim();
-            }
-            done = true;
-        }
-        if self.copper_stale && !self.connectivity_stale && !slow(self.copper_time) {
-            let t = Instant::now();
-            self.copper = BoardConnectivity::build(self.editor.project(), &self.connectivity);
-            self.copper_time = t.elapsed();
-            self.copper_stale = false;
-            self.board.set_copper(self.editor.project(), &self.copper);
-            self.drc_recheck = self.drc.is_some();
-            done = true;
-        }
-        if self.drc_settings_changed && !self.copper_stale {
-            self.drc_settings_changed = false;
-            if self.drc.is_some() {
-                self.run_drc();
-                done = true;
-            }
-        }
-        // Not while a route is previewed: its tracks aren't the board's yet.
-        if self.drc_recheck && !self.copper_stale && !busy && self.route_preview.is_none() {
-            self.recheck_drc();
-            done = true;
-        }
-        done
-    }
-
-    /// Open a project folder, or the folder of the `project.pcbproj` `path` names.
-    pub fn open(path: impl AsRef<Path>) -> Result<Self, FileError> {
-        let dir = model::io::project_dir(path.as_ref());
-        let project = load_project(&dir)?;
-        // Files edited by hand or merged may not fit together: opened all the same, and said.
-        let issues = project.validate();
-        let mut doc = Document::new(project);
-        doc.path = Some(dir);
-        doc.load_issues = issues;
-        Ok(doc)
-    }
-
-    /// Save to the current path. Fails if the document has none yet.
-    pub fn save(&mut self) -> Result<(), FileError> {
-        let path = self.path.clone().ok_or_else(|| FileError::Io {
-            path: PathBuf::new(),
-            source: std::io::Error::new(std::io::ErrorKind::NotFound, "document has no path"),
-        })?;
-        self.save_as(path)
-    }
-
-    pub fn save_as(&mut self, dir: impl AsRef<Path>) -> Result<(), FileError> {
-        self.drop_route_preview();
-        save_project(self.editor.project(), dir.as_ref())?;
-        self.path = Some(dir.as_ref().to_path_buf());
-        self.editor.mark_saved();
-        Ok(())
-    }
-
-    pub fn project(&self) -> &Project {
-        self.editor.project()
-    }
-
-    pub fn editor(&self) -> &Editor {
-        &self.editor
     }
 
     /// The view of the root sheet.
@@ -704,220 +623,36 @@ impl Document {
 
     /// The views of all sheets.
     pub fn sheet_views(&self) -> impl Iterator<Item = &View> {
-        self.sheets.iter()
+        self.views.sheets.iter()
     }
 
     /// A sheet's view or the board. A sheet that doesn't exist gets an empty view.
     pub fn view(&self, id: ViewId) -> &View {
         match id {
-            ViewId::Board => &self.board,
-            ViewId::Sheet(_) => self.sheets.iter().find(|v| v.id == id).unwrap_or(&self.no_sheet),
+            ViewId::Board => &self.views.board,
+            ViewId::Sheet(_) => self.views.sheets.iter().find(|v| v.id == id).unwrap_or(&self.views.no_sheet),
         }
     }
 
     pub fn view_mut(&mut self, id: ViewId) -> &mut View {
         match id {
-            ViewId::Board => &mut self.board,
-            ViewId::Sheet(_) => self.sheets.iter_mut().find(|v| v.id == id).unwrap_or(&mut self.no_sheet),
+            ViewId::Board => &mut self.views.board,
+            ViewId::Sheet(_) => self.views.sheets.iter_mut().find(|v| v.id == id).unwrap_or(&mut self.views.no_sheet),
         }
     }
 
     /// The project and one view, borrowed together.
     pub fn project_and_view(&mut self, id: ViewId) -> (&Project, &mut View) {
         let view = match id {
-            ViewId::Board => &mut self.board,
-            ViewId::Sheet(_) => self.sheets.iter_mut().find(|v| v.id == id).unwrap_or(&mut self.no_sheet),
+            ViewId::Board => &mut self.views.board,
+            ViewId::Sheet(_) => self.views.sheets.iter_mut().find(|v| v.id == id).unwrap_or(&mut self.views.no_sheet),
         };
-        (self.editor.project(), view)
+        (self.core.project(), view)
     }
 
     /// Every view (all sheets, then the board) with the project.
     pub fn project_and_views(&mut self) -> (&Project, impl Iterator<Item = &mut View>) {
-        (self.editor.project(), self.sheets.iter_mut().chain([&mut self.board]))
-    }
-
-    pub fn is_modified(&self) -> bool {
-        self.editor.is_modified()
-    }
-
-    pub fn title(&self) -> String {
-        let name = &self.project().name;
-        if self.is_modified() { format!("{name} •") } else { name.clone() }
-    }
-
-    pub fn execute(&mut self, command: Command) -> Result<ChangeSet, CommandError> {
-        self.execute_grouped(command, None)
-    }
-
-    pub fn execute_grouped(&mut self, command: Command, group: Option<u64>) -> Result<ChangeSet, CommandError> {
-        if self.route_preview.as_ref().is_some_and(|p| Some(p.group) != group) {
-            self.drop_route_preview();
-        }
-        if let Some(why) = &self.read_only {
-            return Err(CommandError::Forbidden(why.clone()));
-        }
-        let command = self.with_class_sizes(command);
-        let changes = self.editor.execute_grouped(command, group)?;
-        self.changed(&changes);
-        Ok(changes)
-    }
-
-    /// Run several commands as one transaction and one undo step; if one fails, nothing
-    /// changes (see [`Editor::execute_all`]). Each step makes its command from the project
-    /// as the earlier ones left it.
-    pub fn execute_all<S>(&mut self, steps: impl IntoIterator<Item = S>) -> Result<Batch, BatchError>
-    where
-        S: FnOnce(&Project) -> Result<Command, CommandError>,
-    {
-        self.drop_route_preview();
-        if let Some(why) = &self.read_only {
-            return Err(BatchError { index: 0, error: CommandError::Forbidden(why.clone()) });
-        }
-        // Net class sizes need the copper as the earlier commands left it: computed for
-        // the commands that ask for it only.
-        let steps = steps.into_iter().map(|step| {
-            |project: &Project| {
-                let command = step(project)?;
-                if !wants_class_sizes(project, &command) {
-                    return Ok(command);
-                }
-                let copper = BoardConnectivity::build(project, &Connectivity::build(project));
-                Ok(with_class_sizes(project, &copper, command))
-            }
-        });
-        let batch = self.editor.execute_all(steps)?;
-        self.changed(&batch.changes);
-        Ok(batch)
-    }
-
-    /// Run `commands` as one undo step (nothing when there are none).
-    pub fn execute_commands(&mut self, commands: Vec<Command>) -> Result<(), CommandError> {
-        if commands.is_empty() {
-            return Ok(());
-        }
-        self.execute_all(commands.into_iter().map(|c| |_: &Project| Ok(c))).map(drop).map_err(|e| e.error)
-    }
-
-    /// Make the simulation setup `after`, changing only what differs from the current one
-    /// ([`Command::simulation_edits`]), as one undo step.
-    pub fn set_simulation(&mut self, after: Simulation) -> Result<(), CommandError> {
-        let edits = Command::simulation_edits(&self.project().schematic.simulation, &after);
-        self.execute_commands(edits)
-    }
-
-    /// Make the exclusions of a check `after`, changing only what differs
-    /// ([`Command::exclusion_edits`]), as one undo step.
-    pub fn set_exclusions(&mut self, check: Check, after: &[Exclusion]) -> Result<(), CommandError> {
-        let p = self.project();
-        let before = match check {
-            Check::Erc => &p.schematic.erc.exclusions,
-            Check::Drc => &p.board.drc.exclusions,
-        };
-        let edits = Command::exclusion_edits(check, before, after);
-        self.execute_commands(edits)
-    }
-
-    /// A track or via added without sizes gets those of the net class of the copper it
-    /// starts on (the command alone would take the board's: it doesn't know the nets).
-    fn with_class_sizes(&mut self, command: Command) -> Command {
-        if !wants_class_sizes(self.editor.project(), &command) {
-            return command;
-        }
-        self.update_connectivity(false);
-        with_class_sizes(self.editor.project(), &self.copper, command)
-    }
-
-    /// See [`Editor::set_library_name`].
-    pub fn set_library_name(&mut self, name: String) {
-        self.editor.set_library_name(name);
-    }
-
-    /// Mark the current state as saved (for documents saved by other means).
-    pub fn mark_saved(&mut self) {
-        self.editor.mark_saved();
-    }
-
-    /// Unsaved changes from the start (a project restored from a recovery copy).
-    pub fn mark_unsaved(&mut self) {
-        self.editor.mark_unsaved();
-    }
-
-    pub fn close_group(&mut self) {
-        self.editor.close_group();
-    }
-
-    pub fn undo(&mut self) -> Option<ChangeSet> {
-        self.drop_route_preview();
-        let changes = self.editor.undo()?;
-        self.changed(&changes);
-        Some(changes)
-    }
-
-    /// See [`Editor::retract`].
-    pub fn retract(&mut self, group: u64) -> Option<ChangeSet> {
-        let changes = self.editor.retract(group)?;
-        self.changed(&changes);
-        Some(changes)
-    }
-
-    pub fn redo(&mut self) -> Option<ChangeSet> {
-        self.drop_route_preview();
-        let changes = self.editor.redo()?;
-        self.changed(&changes);
-        Some(changes)
-    }
-
-    fn changed(&mut self, changes: &ChangeSet) {
-        if changes.is_empty() {
-            return;
-        }
-        self.revision += 1;
-        if changes.changes.iter().any(|c| c.affects_connectivity()) || changes.erc_changed() {
-            self.connectivity_stale = true;
-        }
-        if changes.drc_changed() {
-            self.drc_settings_changed = true;
-        }
-        if changes.touches_board() || self.connectivity_stale {
-            self.copper_stale = true;
-        }
-        // Sheets that came or went (also by undo) get or lose their view.
-        let project = self.editor.project();
-        for c in changes.changes.iter().filter(|c| c.id.kind() == ObjectKind::Sheet) {
-            let id = ViewId::Sheet(c.id.raw());
-            let exists = project.schematic.sheets.contains(c.id.raw());
-            let has_view = self.sheets.iter().any(|v| v.id == id);
-            if exists && !has_view {
-                let mut view = View::new(id, project);
-                view.set_connectivity(&self.connectivity);
-                view.set_sim(project, &self.connectivity, &self.sim);
-                self.sheets.push(view);
-            } else if !exists {
-                self.sheets.retain(|v| v.id != id);
-            }
-        }
-        for view in self.sheets.iter_mut().chain([&mut self.board]) {
-            view.apply_objects(project, changes);
-        }
-        let library = crate::view::drawn_library_changes(changes);
-        if self.busy && self.library_time > self.slow {
-            for id in library {
-                if !self.stale_library.contains(&id) {
-                    self.stale_library.push(id);
-                }
-            }
-        } else if !library.is_empty() {
-            self.redraw_library_users(&library);
-        }
-    }
-
-    fn redraw_library_users(&mut self, library: &[ObjectId]) {
-        let t = Instant::now();
-        let project = self.editor.project();
-        for view in self.sheets.iter_mut().chain([&mut self.board]) {
-            view.redraw_users(project, library);
-        }
-        self.library_time = t.elapsed();
+        (self.core.project(), self.views.sheets.iter_mut().chain([&mut self.views.board]))
     }
 }
 
@@ -1105,41 +840,4 @@ fn field_target(template: Option<&str>, c: Option<&Component>) -> (TextTarget, O
         (_, Some(c)) => (TextTarget::Reference(c.id), Some(c.refdes.clone())),
         _ => (TextTarget::Reference(Id::from_u128(0)), None),
     }
-}
-
-/// Whether `command` adds a track or via whose sizes a net class may give.
-fn wants_class_sizes(project: &Project, command: &Command) -> bool {
-    !project.board.rules.net_classes.is_empty()
-        && match command {
-            Command::AddTrack { width, .. } => width.is_none(),
-            Command::AddVia { diameter, drill, .. } => diameter.is_none() || drill.is_none(),
-            _ => false,
-        }
-}
-
-/// `command` with the sizes of the net class of the copper it starts on (see
-/// [`wants_class_sizes`]); `copper` is the board's as it is now.
-fn with_class_sizes(project: &Project, copper: &BoardConnectivity, mut command: Command) -> Command {
-    let rules = &project.board.rules;
-    let net_at = |points: &[(LayerId, Point)]| {
-        points.iter().find_map(|&(l, p)| copper.net_of(copper.at(p, l)?.item).map(|n| rules.for_net(Some(n))))
-    };
-    match &mut command {
-        Command::AddTrack { layer, points, width: width @ None, .. } => {
-            let ends: Vec<_> = points.first().into_iter().chain(points.last()).map(|&p| (*layer, p)).collect();
-            *width = net_at(&ends).map(|r| r.track_width);
-        }
-        Command::AddVia { pos, diameter, drill, span } => {
-            let [from, to] = span.unwrap_or([LayerId::TOP_COPPER, LayerId::BOTTOM_COPPER]);
-            let (lo, hi) = (from.0.min(to.0), from.0.max(to.0));
-            let layers: Vec<(LayerId, Point)> =
-                project.board.copper_layers().filter(|l| (lo..=hi).contains(&l.id.0)).map(|l| (l.id, *pos)).collect();
-            if let Some(r) = net_at(&layers) {
-                diameter.get_or_insert(r.via_diameter);
-                drill.get_or_insert(r.via_drill);
-            }
-        }
-        _ => {}
-    }
-    command
 }

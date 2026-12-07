@@ -12,6 +12,7 @@ pub mod clip;
 pub mod command;
 pub mod connectivity;
 pub mod copper;
+pub mod doc;
 pub mod drc;
 pub mod editor;
 pub mod elements;
@@ -32,6 +33,7 @@ mod union_find;
 pub mod zones;
 
 pub use command::Command;
+pub use doc::{DocCore, DrcReport, new_group};
 pub use editor::{Batch, BatchError, Editor};
 pub use transaction::{Change, ChangeSet};
 

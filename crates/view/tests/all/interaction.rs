@@ -531,17 +531,20 @@ fn library_edits_redraw_their_users() {
     let users = doc.view(ViewId::Sheet(r1.sheet)).users_of(doc.project(), &[ObjectId::LibFootprint(fp_id)]);
     assert!(users.contains(&ObjectId::Symbol(r1.id)));
     assert!(
-        doc.board.users_of(doc.project(), &[ObjectId::LibFootprint(fp_id)]).contains(&ObjectId::Footprint(fp_inst))
+        doc.views
+            .board
+            .users_of(doc.project(), &[ObjectId::LibFootprint(fp_id)])
+            .contains(&ObjectId::Footprint(fp_inst))
     );
     let sym_id = doc.project().library.parts.get(c_part).unwrap().units[0].symbol;
-    assert!(doc.board.users_of(doc.project(), &[ObjectId::LibSymbol(sym_id)]).is_empty());
+    assert!(doc.views.board.users_of(doc.project(), &[ObjectId::LibSymbol(sym_id)]).is_empty());
 }
 
 /// While dragging, slow library redraws wait for the drag to end.
 #[test]
 fn slow_library_redraws_wait_for_the_drag() {
     let mut doc = Document::new(demo_project());
-    doc.slow = std::time::Duration::ZERO;
+    doc.core.slow = std::time::Duration::ZERO;
     let r1 = symbol(&doc, "R1");
     let c = doc.project().schematic.components.get(r1.component).unwrap();
     let part = doc.project().library.parts.get(c.part).unwrap();
@@ -611,7 +614,7 @@ fn shove_board(locked: bool) -> (Document, Vec<Track>, Id) {
     let middle = leg[1].id;
     let objects = std::iter::once(&wall).chain(&leg).cloned().map(Object::Track).collect();
     doc.execute(Command::Insert { objects }).unwrap();
-    doc.drag_shove = true;
+    doc.core.drag_shove = true;
     let before = doc.project().board.tracks.iter().cloned().collect();
     (doc, before, middle)
 }

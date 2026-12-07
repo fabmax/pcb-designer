@@ -1823,7 +1823,7 @@ impl PcbApp {
             Err(err) => return self.set_status(format!("Could not restore: {err}")),
         };
         let mut doc = Document::new(project);
-        doc.path = e.meta.project.clone().filter(|p| model::fs::exists(p.join(model::io::PROJECT_FILE)));
+        doc.core.path = e.meta.project.clone().filter(|p| model::fs::exists(p.join(model::io::PROJECT_FILE)));
         doc.mark_unsaved();
         self.replace_document(doc);
         e.discard();
@@ -6190,7 +6190,7 @@ impl<'a> TreeBehavior<'a> {
             doc.drop_route_preview();
         }
         // Dragging tracks and vias follows the Route tool's mode.
-        doc.drag_shove = self.pcb.settings.route_mode == view::pcb_tools::RouteMode::Shove;
+        doc.core.drag_shove = self.pcb.settings.route_mode == view::pcb_tools::RouteMode::Shove;
         let pane = self.panes.get(view);
         // The text being edited takes presses on it; a press elsewhere commits it.
         let pointer = response.hover_pos().map(|p| {
@@ -7578,7 +7578,7 @@ mod tests {
         assert!(is_blank(&Document::new(Project::new(UNTITLED))));
         assert!(!is_blank(&example_document(view::demo::Example::Led)));
         let mut named = Document::new(Project::new(UNTITLED));
-        named.path = Some("/tmp/somewhere".into());
+        named.core.path = Some("/tmp/somewhere".into());
         assert!(!is_blank(&named));
     }
 

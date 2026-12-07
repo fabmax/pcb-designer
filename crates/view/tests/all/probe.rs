@@ -62,7 +62,7 @@ fn nets_probe_between_wires_and_tracks() {
     assert!(p.objects.iter().all(|o| matches!(o, ObjectId::Wire(_) | ObjectId::Label(_) | ObjectId::Junction(_))));
     // Highlights reach the board.
     doc.highlight_nets(&p.nets);
-    assert_eq!(doc.board.highlighted_nets(), p.nets.as_slice());
+    assert_eq!(doc.views.board.highlighted_nets(), p.nets.as_slice());
 }
 
 #[test]
@@ -106,8 +106,8 @@ fn board_view_stays_consistent_through_schematic_edits() {
     doc.update_connectivity(false);
     let mut fresh = view::View::new(ViewId::Board, doc.project());
     fresh.set_copper(doc.project(), doc.copper());
-    assert_eq!(doc.board.scene.instance_count(), fresh.scene.instance_count());
-    assert_eq!(doc.board.index.len(), fresh.index.len());
+    assert_eq!(doc.views.board.scene.instance_count(), fresh.scene.instance_count());
+    assert_eq!(doc.views.board.index.len(), fresh.index.len());
     // R2's routed copper is still there, flagged where it lost its pads.
     assert!(!doc.project().board.tracks.is_empty());
 }

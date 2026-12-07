@@ -361,7 +361,7 @@ fn run_stdio(startup: Startup, kicad_paths: Vec<std::path::PathBuf>) -> Result<(
         Startup::Open(path) => {
             let name = path.file_stem().map_or("Untitled".into(), |n| n.to_string_lossy().into_owned());
             let mut doc = Document::new(Project::new(&name));
-            doc.path = Some(path);
+            doc.core.path = Some(path);
             doc
         }
         Startup::ImportKicad(path) => {

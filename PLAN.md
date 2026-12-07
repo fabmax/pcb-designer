@@ -253,7 +253,30 @@ things to do **later**.
   A changed symbol's pins come from its before and after objects; a deleted one's
   component is gone from the project, so `points_of` finds it among the removed
   objects. Wires saved before pins cut them stay whole until an edit nearby.
-- `Document::read_only` (Built-in Library) makes every command fail with a reason.
+- `editor_core::DocCore` is an open project without anything to draw it: the `Editor`,
+  the path, `revision`, `read_only` (the Built-in Library: every command fails with a
+  reason), `load_issues`, and what is derived and kept up to date: `Connectivity`,
+  `BoardConnectivity` (`update_connectivity(busy)`, deferred while a drag is busy and
+  they take long), the last `DrcReport` (rechecked after board changes), the route
+  preview's edits and the shove drag's base, net class sizes for `AddTrack` / `AddVia`.
+  Commands run through it (`execute`, `execute_grouped`, `execute_all`, `undo`, …), not
+  through the `Editor` alone: that skips read-only and the class sizes.
+- What shows a `DocCore` follows it by its **change log**: every change set in order
+  with a running number (`log_end`, `changes_since(seen)`; the last 256, a follower
+  further behind starts over from the project as it is) and a generation per derived
+  value that goes up when it is recomputed (`connectivity_gen`, `copper_gen`,
+  `drc_gen`). `view::ViewSet` (the views of the sheets and the board, the text being
+  edited in place, the simulation overlay) is such a follower: `ViewSet::sync(&core)`
+  applies the sets it hasn't seen, then the connectivity, copper and DRC markers whose
+  generation moved. Several sets can follow one core (a set per window:
+  `view_set.rs`). Gotchas: a set is applied against the project as it is *now* (several
+  may have piled up: `apply_objects` redraws by id from the current state, so that is
+  fine, but don't read "the object after this change" from the project while applying);
+  `view::Document` is a core with one set (`core`, `views`; it derefs to the core for
+  reading) and syncs after every method that changes the core, so code holding a
+  `Document` sees the old behaviour; changing `doc.core` directly is allowed, the views
+  catch up at the next sync (`update_connectivity` every frame).
+
 - Sync (`sync.rs`): a component is on the board exactly when its variant has a footprint.
   It checks changed components *and* the components of changed parts (a part edit can
   take a variant's footprint away), then adds placements in the staging area or removes
@@ -2918,13 +2941,13 @@ defers.
 - The rest of the GUI-free session layer ("Session (`session`)" has what is there),
   before the two entries above (several windows, several projects). In the order it
   pays off:
-  - `Document` without scenes. Today it owns a `View` per sheet and the board, the
-    in-place text edit and the sim overlay, so a headless session and every open library
-    build scenes nobody looks at, and a second window couldn't have views of its own.
-    Split it into the session's part (editor, path, revision, read-only, connectivity,
-    copper, DRC, the route preview, net class sizes) and a set of views that follows it
-    by `ChangeSet` (one set per window, made when shown). This is the piece several
-    windows need.
+  - The session holds the project as a `DocCore` and each window its `ViewSet` (the
+    split is there: "Commands, undo and sync"). Today `Session::project` is still a
+    `Document` (core plus one set), so the headless host builds scenes it may never
+    render and a second window has nowhere to put its own. What `Document` does beyond
+    core and set moves with it: the in-place text edit's commit, `ProjectTarget`, the
+    Gerber and PDF exports. Library documents (`LibraryDoc`) need only a core:
+    `ItemView` is their view.
   - The import services: the KiCad catalog with its background scan and downloads
     (`kicad_import::KicadImport`, which is also the import window) and LCSC
     (`lcsc_import`) hold MCP `Responder`s in window structs; the headless host has

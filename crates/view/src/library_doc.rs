@@ -30,7 +30,7 @@ impl LibraryDoc {
     /// ([`crate::project_libs::copy_for`]) to change its parts.
     pub fn builtin() -> Self {
         let mut lib = LibraryDoc::new(builtin::builtin_library());
-        lib.doc.read_only = Some("the built-in library is read-only; save a copy to change its parts".into());
+        lib.doc.core.read_only = Some("the built-in library is read-only; save a copy to change its parts".into());
         lib
     }
 

@@ -2,8 +2,6 @@
 //! selection, hover, dragging with grid snapping (one undo step per drag), rotate, mirror,
 //! flip, delete.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use model::*;
 
 /// Pointer state for one frame, in world coordinates.
@@ -181,12 +179,7 @@ struct Drag<I> {
     carry: bool,
 }
 
-static NEXT_GROUP: AtomicU64 = AtomicU64::new(1);
-
-/// A fresh undo group id (see [`Document::execute_grouped`](crate::Document::execute_grouped)).
-pub fn new_group() -> u64 {
-    NEXT_GROUP.fetch_add(1, Ordering::Relaxed)
-}
+pub use editor_core::new_group;
 
 /// The modifier keys that change snapping while placing, drawing or dragging (held
 /// keys, set by the app every frame).

@@ -2,7 +2,8 @@
 //!
 //! * [`View`]: draws the schematic or the board into a [`render::Scene`] and keeps it up
 //!   to date incrementally from [`editor_core::ChangeSet`]s; spatial index for hit testing.
-//! * [`Document`]: an [`editor_core::Editor`] plus both views, kept in sync.
+//! * [`Document`]: an [`editor_core::DocCore`] (the project, its history and what is
+//!   derived from it) with a [`ViewSet`] that follows it.
 //! * [`Interaction`]: selection, hover, box selection, dragging with grid snapping,
 //!   rotate/mirror/flip/delete. Independent of egui, so it is unit-testable.
 
@@ -41,7 +42,7 @@ pub mod tools;
 pub mod tree;
 pub mod view;
 
-pub use document::{Document, DrcReport, GerberExport, ProjectTarget};
+pub use document::{Document, DrcReport, GerberExport, ProjectTarget, ViewSet};
 pub use gerber;
 pub use gerber_view::GerberView;
 pub use interaction::{Edit, Interaction, KeyAction, PointerInput, SnapKeys, Target};
