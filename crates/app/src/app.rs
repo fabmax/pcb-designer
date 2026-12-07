@@ -353,6 +353,26 @@ fn open_of_ref(item: ItemRef) -> Open {
 /// export, closing, opening another project).
 type Then = Box<dyn FnOnce(&mut PcbApp)>;
 
+/// Runs when a modal [`crate::ask::Prompt`] is answered.
+type OnAsk = Box<dyn FnOnce(&mut PcbApp, crate::ask::Answer)>;
+
+/// Result of a save attempt: saved synchronously, opened a Save As file dialog (which
+/// runs `then` when answered), or failed / blocked by another open file dialog.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SaveOutcome {
+    Saved,
+    DialogOpened,
+    Failed,
+}
+
+/// Which unsaved items the user has already discarded during an in-progress window close,
+/// so saving a later library via a file dialog doesn't re-ask about earlier ones.
+#[derive(Default)]
+struct CloseFlow {
+    discarded_project: bool,
+    discarded_libs: Vec<u64>,
+}
+
 /// What to do with the path a file dialog answers.
 enum Chosen {
     OpenProject,
@@ -468,6 +488,10 @@ pub struct PcbApp {
     revision: u64,
     screenshot: Option<(String, u32)>,
     allow_close: bool,
+    /// In-progress window close sequence (asking about unsaved project/libraries).
+    closing: Option<CloseFlow>,
+    /// Open modal question dialog (save, confirm, where to open).
+    ask: Option<crate::ask::Prompt<OnAsk>>,
     keymap: Keymap,
     settings: Settings,
     /// The settings as this app last loaded or saved them: a save writes only what
@@ -672,6 +696,8 @@ impl PcbApp {
             revision: u64::MAX,
             screenshot: opts.screenshot.map(|p| (p, opts.screenshot_frames)),
             allow_close: false,
+            closing: None,
+            ask: None,
             keymap,
             settings,
             settings_base,
@@ -1384,24 +1410,55 @@ impl PcbApp {
         self.follow_visible_tabs();
     }
 
-    /// Ask to save unsaved changes. Returns whether to go on now: false if the user
-    /// cancelled, or when the project is saved through a file dialog first (`retry`
-    /// runs once it is).
-    fn confirm_discard(&mut self, retry: impl FnOnce(&mut Self) + 'static) -> bool {
+    /// Show a modal question dialog, cancelling any open one first so its callback can
+    /// clean up (e.g. an agent reply or close flow).
+    fn show_ask(&mut self, prompt: crate::ask::Prompt<OnAsk>) {
+        if let Some(prev) = self.ask.take() {
+            (prev.into_callback())(self, crate::ask::Answer::Cancel);
+        }
+        self.ask = Some(prompt);
+    }
+
+    fn ask_confirm(
+        &mut self,
+        title: impl Into<String>,
+        description: impl Into<String>,
+        ok: impl Into<String>,
+        then: impl FnOnce(&mut Self) + 'static,
+    ) {
+        self.show_ask(crate::ask::Prompt::confirm(
+            title,
+            description,
+            ok,
+            Box::new(move |a, answer| {
+                if answer == crate::ask::Answer::Primary {
+                    then(a);
+                }
+            }),
+        ));
+    }
+
+    /// Ask to save unsaved project changes, then run `then` once saved or discarded
+    /// (does nothing if cancelled or saving fails).
+    fn confirm_discard(&mut self, then: impl FnOnce(&mut Self) + 'static) {
         if !self.doc().is_modified() {
-            return true;
+            return then(self);
         }
-        match ask_save(&format!("Save changes to \"{}\"?", self.doc().project().name)) {
-            rfd::MessageDialogResult::Yes => self.save(false, Some(Box::new(retry))),
-            rfd::MessageDialogResult::No => true,
-            _ => false,
-        }
+        let question = format!("Save changes to \"{}\"?", self.doc().project().name);
+        self.show_ask(crate::ask::Prompt::save(
+            question,
+            Box::new(move |a, answer| match answer {
+                crate::ask::Answer::Primary => {
+                    a.save(false, Some(Box::new(then)));
+                }
+                crate::ask::Answer::Secondary => then(a),
+                crate::ask::Answer::Cancel => {}
+            }),
+        ));
     }
 
     fn new_document(&mut self) {
-        if self.confirm_discard(Self::new_document) {
-            self.replace_document(Document::new(Project::new(UNTITLED)));
-        }
+        self.confirm_discard(|a| a.replace_document(Document::new(Project::new(UNTITLED))));
     }
 
     /// Another instance of the app, with a new project.
@@ -1426,13 +1483,20 @@ impl PcbApp {
         let _ = args;
     }
 
-    /// Where to open `name`: `Some(true)` a new window, `Some(false)` this one, `None`
-    /// cancelled. A blank window (a new project nothing was done to) is simply reused.
-    fn open_where(&self, name: &str) -> Option<bool> {
+    /// Ask where to open `name`: runs `then(self, new_window)` unless cancelled. A blank
+    /// window (a new project nothing was done to) or the browser simply reuses this one.
+    fn ask_open_where(&mut self, name: &str, then: impl FnOnce(&mut Self, bool) + 'static) {
         if cfg!(target_arch = "wasm32") || self.is_blank() {
-            return Some(false);
+            return then(self, false);
         }
-        crate::ask::open_where(name)
+        self.show_ask(crate::ask::Prompt::open_where(
+            name,
+            Box::new(move |a, answer| match answer {
+                crate::ask::Answer::Primary => then(a, false),
+                crate::ask::Answer::Secondary => then(a, true),
+                crate::ask::Answer::Cancel => {}
+            }),
+        ));
     }
 
     fn is_blank(&self) -> bool {
@@ -1446,16 +1510,14 @@ impl PcbApp {
             return self.set_status("The project is open in this window");
         }
         let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
-        match self.open_where(&name) {
-            Some(true) => self.spawn_window(&[path.as_os_str().to_owned()]),
-            Some(false) => {
-                let retry = path.to_path_buf();
-                if self.confirm_discard(move |a| a.open_path(&retry)) {
-                    self.open_path(path);
-                }
+        let path = path.to_path_buf();
+        self.ask_open_where(&name, move |a, new_window| {
+            if new_window {
+                a.spawn_window(&[path.as_os_str().to_owned()]);
+            } else {
+                a.confirm_discard(move |a| a.open_path(&path));
             }
-            None => {}
-        }
+        });
     }
 
     fn open(&mut self) {
@@ -1480,13 +1542,12 @@ impl PcbApp {
 
     /// File → Import KiCad project: the result opens as a new, unsaved project.
     fn import_kicad_project(&mut self) {
-        if !self.confirm_discard(Self::import_kicad_project) {
-            return;
-        }
-        let dialog = crate::file_dialog::FileDialog::new()
-            .set_title("Import KiCad project")
-            .add_filter("KiCad project", &["kicad_pro"]);
-        self.show_file_dialog(dialog, Kind::PickFile, Chosen::ImportKicadProject);
+        self.confirm_discard(|a| {
+            let dialog = crate::file_dialog::FileDialog::new()
+                .set_title("Import KiCad project")
+                .add_filter("KiCad project", &["kicad_pro"]);
+            a.show_file_dialog(dialog, Kind::PickFile, Chosen::ImportKicadProject);
+        });
     }
 
     fn import_kicad_file(&mut self, path: &std::path::Path) {
@@ -1559,14 +1620,28 @@ impl PcbApp {
     }
 
     /// An agent's project import: replaces the project unless the user cancels.
-    fn agent_replace_project(&mut self, import: kicad::ProjectImport) -> Result<serde_json::Value, String> {
-        if !self.confirm_discard(|_| {}) {
-            return Err("the user kept the open project (it has unsaved changes, or saves it first)".into());
+    fn agent_replace_project(&mut self, import: kicad::ProjectImport, reply: mcp::host::Responder) {
+        let apply = |a: &mut Self, import: kicad::ProjectImport, reply: mcp::host::Responder| {
+            let out = mcp::host::project_import_reply(&import.report);
+            let name = import.project.name.clone();
+            a.open_import(std::path::Path::new(&name), import);
+            let _ = reply.send(Ok(mcp::Reply::Json(out)));
+        };
+        if !self.doc().is_modified() {
+            return apply(self, import, reply);
         }
-        let reply = mcp::host::project_import_reply(&import.report);
-        let name = import.project.name.clone();
-        self.open_import(std::path::Path::new(&name), import);
-        Ok(reply)
+        let question = format!("Save changes to \"{}\"?", self.doc().project().name);
+        self.show_ask(crate::ask::Prompt::save(
+            question,
+            Box::new(move |a, answer| match answer {
+                crate::ask::Answer::Primary if a.save(false, None) == SaveOutcome::Saved => apply(a, import, reply),
+                crate::ask::Answer::Secondary => apply(a, import, reply),
+                _ => {
+                    let _ = reply
+                        .send(Err("the user kept the open project (it has unsaved changes, or saves it first)".into()));
+                }
+            }),
+        ));
     }
 
     /// The report of the last KiCad project or parts import.
@@ -1675,14 +1750,7 @@ impl PcbApp {
         let Some(answer) = answer else { return };
         let e = self.recover.remove(0);
         match answer {
-            0 => {
-                if self.confirm_discard({
-                    let e = e.clone();
-                    move |a| a.restore(e)
-                }) {
-                    self.restore(e);
-                }
-            }
+            0 => self.confirm_discard(move |a| a.restore(e)),
             1 => e.discard(),
             _ => {}
         }
@@ -1758,20 +1826,29 @@ impl PcbApp {
         self.probe_key = None;
     }
 
-    /// Save (or Save As when `choose` or the document has no folder yet). Returns
-    /// whether it saved right away. Save As asks for the folder in a file dialog and
-    /// saves once it's answered, then runs `then` (what the save interrupted).
-    fn save(&mut self, choose: bool, then: Option<Then>) -> bool {
+    /// Save (or Save As when `choose` or the document has no folder yet). Runs `then`
+    /// once saved (right away, or after the Save As file dialog succeeds).
+    fn save(&mut self, choose: bool, then: Option<Then>) -> SaveOutcome {
         match (&self.doc().path, choose) {
             (Some(p), false) => {
                 let path = p.clone();
-                self.save_to(&path)
+                if self.save_to(&path) {
+                    if let Some(then) = then {
+                        then(self);
+                    }
+                    SaveOutcome::Saved
+                } else {
+                    SaveOutcome::Failed
+                }
             }
             _ => {
                 let name = self.doc().project().name.clone();
                 let dialog = crate::file_dialog::FileDialog::new().set_title("Save project folder").set_file_name(name);
-                self.show_file_dialog(dialog, Kind::Save, Chosen::SaveProject(then));
-                false
+                if self.show_file_dialog(dialog, Kind::Save, Chosen::SaveProject(then)) {
+                    SaveOutcome::DialogOpened
+                } else {
+                    SaveOutcome::Failed
+                }
             }
         }
     }
@@ -1800,7 +1877,8 @@ impl PcbApp {
     /// Export the Gerber and drill files into the project folder (saving a new project
     /// first). Design rule violations are reported in Messages but don't stop it.
     fn export_gerber(&mut self) {
-        if self.doc().path.is_none() && !self.save(false, Some(Box::new(Self::export_gerber))) {
+        if self.doc().path.is_none() {
+            self.save(false, Some(Box::new(Self::export_gerber)));
             return;
         }
         match self.doc_mut().export_gerber() {
@@ -1822,7 +1900,8 @@ impl PcbApp {
     /// Write the schematic as a PDF into the project's output folder (saving a new
     /// project first).
     fn export_schematic_pdf(&mut self) {
-        if self.doc().path.is_none() && !self.save(false, Some(Box::new(Self::export_schematic_pdf))) {
+        if self.doc().path.is_none() {
+            self.save(false, Some(Box::new(Self::export_schematic_pdf)));
             return;
         }
         match self.doc_mut().export_schematic_pdf() {
@@ -1834,7 +1913,7 @@ impl PcbApp {
         }
     }
 
-    fn show_file_dialog(&mut self, dialog: crate::file_dialog::FileDialog, kind: Kind, then: Chosen) {
+    fn show_file_dialog(&mut self, dialog: crate::file_dialog::FileDialog, kind: Kind, then: Chosen) -> bool {
         // A script's `dialog` step answers it.
         let shown = match self.script.as_mut().and_then(Script::take_dialog) {
             Some(path) => self.file_dialog.answered(&self.egui_ctx, path, then),
@@ -1843,19 +1922,25 @@ impl PcbApp {
         if !shown {
             self.set_status("Another file dialog is still open");
         }
+        shown
     }
 
     /// Carry out what a file dialog was for, once it is answered (and not cancelled).
     fn file_dialog_answer(&mut self) {
         let Some((chosen, path)) = self.file_dialog.poll() else { return };
         let Some(path) = path else {
-            // No image to place: the Image tool ends.
-            if let Chosen::Image { board } = chosen {
-                self.image_tool_done(board);
+            match chosen {
+                // No image to place: the Image tool ends.
+                Chosen::Image { board } => self.image_tool_done(board),
+                // Cancelling a Save As aborts any pending window close.
+                Chosen::SaveProject(_) | Chosen::SaveLibrary(_, _) | Chosen::SaveBuiltinCopy(_, _) => {
+                    self.closing = None;
+                }
+                _ => {}
             }
             return;
         };
-        let then = match chosen {
+        let saved_then = match chosen {
             Chosen::Image { board } => return self.load_image(board, &path),
             Chosen::OpenProject => return self.open_project(&path),
             Chosen::ImportKicadProject => return self.import_kicad_file(&path),
@@ -1866,12 +1951,15 @@ impl PcbApp {
             Chosen::LocateLibrary(from) => return self.relink_library(from, &path),
             // Save, then (if it worked) what was waiting for it. (Not `then.filter(…)`:
             // that skips the save when nothing waits.)
-            Chosen::SaveProject(then) => self.save_to(&path).then_some(then).flatten(),
-            Chosen::SaveLibrary(key, then) => self.save_library_to(key, &path).then_some(then).flatten(),
-            Chosen::SaveBuiltinCopy(key, then) => self.save_builtin_copy(key, &path).then_some(then).flatten(),
+            Chosen::SaveProject(then) => self.save_to(&path).then_some(then),
+            Chosen::SaveLibrary(key, then) => self.save_library_to(key, &path).then_some(then),
+            Chosen::SaveBuiltinCopy(key, then) => self.save_builtin_copy(key, &path).then_some(then),
         };
-        if let Some(then) = then {
-            then(self);
+        match saved_then {
+            Some(Some(then)) => then(self),
+            Some(None) => {}
+            // Save failed: abort any pending window close.
+            None => self.closing = None,
         }
     }
 
@@ -1985,22 +2073,21 @@ impl PcbApp {
         let dirs = self.outputs.dirs();
         let names: Vec<String> = dirs.iter().map(|d| d.display().to_string()).collect();
         let question = format!("Delete {} and the Gerber zip?", names.join(" and "));
-        if !crate::ask::confirm("Delete outputs", &question, "Delete") {
-            return;
-        }
-        if let Some(zip) = self.outputs.manifest.as_ref().and_then(|m| dir.parent().map(|p| p.join(&m.zip))) {
-            let _ = model::fs::remove_file(zip);
-        }
-        for d in dirs {
-            if let Err(e) = model::fs::remove_dir_all(&d) {
-                self.set_status(format!("Could not delete {}: {e}", d.display()));
+        self.ask_confirm("Delete outputs", question, "Delete", move |a| {
+            if let Some(zip) = a.outputs.manifest.as_ref().and_then(|m| dir.parent().map(|p| p.join(&m.zip))) {
+                let _ = model::fs::remove_file(zip);
             }
-        }
-        if let Some(tile) = self.tree.tiles.find_pane(&Tab::Gerber) {
-            self.tree.remove_recursively(tile);
-        }
-        self.gerber.view = None;
-        self.refresh_outputs();
+            for d in dirs {
+                if let Err(e) = model::fs::remove_dir_all(&d) {
+                    a.set_status(format!("Could not delete {}: {e}", d.display()));
+                }
+            }
+            if let Some(tile) = a.tree.tiles.find_pane(&Tab::Gerber) {
+                a.tree.remove_recursively(tile);
+            }
+            a.gerber.view = None;
+            a.refresh_outputs();
+        });
     }
 
     // ------------------------------------------------------------------------------------
@@ -2369,26 +2456,40 @@ impl PcbApp {
         self.show_file_dialog(dialog, Kind::PickFile, Chosen::AddLibrary);
     }
 
-    /// Save a library (Save As when `choose` or it has no file yet). Returns whether it
-    /// saved right away; otherwise it saves once the file dialog is answered, and runs
-    /// `then` after that.
-    fn save_library(&mut self, key: u64, choose: bool, then: Option<Then>) -> bool {
+    /// Save a library (Save As when `choose` or it has no file yet). Runs `then` once
+    /// saved (right away, or after the Save As file dialog succeeds).
+    fn save_library(&mut self, key: u64, choose: bool, then: Option<Then>) -> SaveOutcome {
         if key == PROJECT_LIB {
             return self.save(choose, then);
         }
-        let Some(l) = self.libraries.by_key(key) else { return false };
+        let Some(l) = self.libraries.by_key(key) else { return SaveOutcome::Failed };
         if l.is_builtin() {
             let dialog = self.library_dialog("Save a copy of the built-in library").set_file_name("Parts.pcblib");
-            self.show_file_dialog(dialog, Kind::Save, Chosen::SaveBuiltinCopy(key, then));
-            return false;
+            return if self.show_file_dialog(dialog, Kind::Save, Chosen::SaveBuiltinCopy(key, then)) {
+                SaveOutcome::DialogOpened
+            } else {
+                SaveOutcome::Failed
+            };
         }
         match (l.lib.path.clone(), choose) {
-            (Some(path), false) => self.save_library_to(key, &path),
+            (Some(path), false) => {
+                if self.save_library_to(key, &path) {
+                    if let Some(then) = then {
+                        then(self);
+                    }
+                    SaveOutcome::Saved
+                } else {
+                    SaveOutcome::Failed
+                }
+            }
             _ => {
                 let name = format!("{}.pcblib", l.lib.name());
                 let dialog = self.library_dialog("Save library").set_file_name(name);
-                self.show_file_dialog(dialog, Kind::Save, Chosen::SaveLibrary(key, then));
-                false
+                if self.show_file_dialog(dialog, Kind::Save, Chosen::SaveLibrary(key, then)) {
+                    SaveOutcome::DialogOpened
+                } else {
+                    SaveOutcome::Failed
+                }
             }
         }
     }
@@ -2424,51 +2525,58 @@ impl PcbApp {
     }
 
     /// Ask to save a library's changes; like [`Self::confirm_discard`].
-    fn confirm_discard_library(&mut self, key: u64, retry: impl FnOnce(&mut Self) + 'static) -> bool {
+    fn confirm_discard_library(&mut self, key: u64, then: impl FnOnce(&mut Self) + 'static) {
         if key == PROJECT_LIB {
-            return true;
+            return then(self);
         }
-        let Some(l) = self.lib(key) else { return true };
+        let Some(l) = self.lib(key) else { return then(self) };
         if !l.lib.is_modified() {
-            return true;
+            return then(self);
         }
-        match ask_save(&format!("Save changes to library \"{}\"?", l.lib.name())) {
-            rfd::MessageDialogResult::Yes => self.save_library(key, false, Some(Box::new(retry))),
-            rfd::MessageDialogResult::No => true,
-            _ => false,
-        }
+        let question = format!("Save changes to library \"{}\"?", l.lib.name());
+        self.show_ask(crate::ask::Prompt::save(
+            question,
+            Box::new(move |a, answer| match answer {
+                crate::ask::Answer::Primary => {
+                    a.save_library(key, false, Some(Box::new(then)));
+                }
+                crate::ask::Answer::Secondary => then(a),
+                crate::ask::Answer::Cancel => {}
+            }),
+        ));
     }
 
     /// Close a library outside the project (Project panel), asking about its changes:
     /// its tabs close and it is unloaded.
     fn close_library(&mut self, key: u64) {
-        if key == PROJECT_LIB || !self.confirm_discard_library(key, move |a| a.close_library(key)) {
+        if key == PROJECT_LIB {
             return;
         }
-        self.close_lib_tabs(key);
-        let Some(l) = self.libraries.by_key(key) else { return };
-        let (builtin, listed, discarded) = (l.is_builtin(), self.is_listed(&l.lib), l.lib.is_modified());
-        if !builtin && (discarded || !listed) {
-            self.libraries.remove(key);
-            self.libraries.resync();
-        }
+        self.confirm_discard_library(key, move |a| {
+            a.close_lib_tabs(key);
+            let Some(l) = a.libraries.by_key(key) else { return };
+            let (builtin, listed, discarded) = (l.is_builtin(), a.is_listed(&l.lib), l.lib.is_modified());
+            if !builtin && (discarded || !listed) {
+                a.libraries.remove(key);
+                a.libraries.resync();
+            }
+        });
     }
 
     /// Remove a library from the project (asking about unsaved changes first).
     fn remove_library(&mut self, key: u64) {
-        if !self.confirm_discard_library(key, move |a| a.remove_library(key)) {
-            return;
-        }
-        let Some(l) = self.libraries.by_key(key) else { return };
-        let path = l.lib.path.as_deref().map(project_libs::absolute);
-        let name = l.lib.name().to_string();
-        if let Some(path) = path.filter(|p| self.doc().project().libraries.contains(p))
-            && let Err(e) = self.doc_mut().execute(Command::RemoveLibrary { path })
-        {
-            return self.set_status(e.to_string());
-        }
-        self.unload_library(key);
-        self.set_status(format!("Removed library {name} from the project"));
+        self.confirm_discard_library(key, move |a| {
+            let Some(l) = a.libraries.by_key(key) else { return };
+            let path = l.lib.path.as_deref().map(project_libs::absolute);
+            let name = l.lib.name().to_string();
+            if let Some(path) = path.filter(|p| a.doc().project().libraries.contains(p))
+                && let Err(e) = a.doc_mut().execute(Command::RemoveLibrary { path })
+            {
+                return a.set_status(e.to_string());
+            }
+            a.unload_library(key);
+            a.set_status(format!("Removed library {name} from the project"));
+        });
     }
 
     /// Remove a library file that could not be loaded from the project.
@@ -3563,24 +3671,29 @@ impl PcbApp {
             | Action::ToggleCrosshair => return,
         };
         let view = self.active;
-        if key_action == KeyAction::Delete && !self.confirm_sheet_delete(&self.panes.selection(view)) {
+        if key_action == KeyAction::Delete {
+            let sel = self.panes.selection(view);
+            self.confirm_sheet_delete(&sel, move |a| {
+                let pane = a.panes.get(view);
+                pane.it.key(&mut a.project.lib.doc.target(view), KeyAction::Delete);
+            });
             return;
         }
         let pane = self.panes.get(view);
         pane.it.key(&mut self.project.lib.doc.target(view), key_action);
     }
 
-    /// Ask before deleting sheets that have contents (they go along). True: go ahead.
-    fn confirm_sheet_delete(&self, ids: &[ObjectId]) -> bool {
+    /// Ask before deleting sheets that have contents (they go along), then run `then`.
+    fn confirm_sheet_delete(&mut self, ids: &[ObjectId], then: impl FnOnce(&mut Self) + 'static) {
         let s = &self.doc().project().schematic;
-        let full: Vec<&str> = ids
+        let full: Vec<String> = ids
             .iter()
             .filter_map(|&id| if let ObjectId::Sheet(sh) = id { s.sheets.get(sh) } else { None })
             .filter(|sh| !s.objects_on(sh.id).is_empty())
-            .map(|sh| sh.name.as_str())
+            .map(|sh| sh.name.clone())
             .collect();
         if full.is_empty() {
-            return true;
+            return then(self);
         }
         let what = match &full[..] {
             [one] => format!("Sheet \"{one}\" is not empty."),
@@ -3590,7 +3703,7 @@ impl PcbApp {
             ),
         };
         let question = format!("{what} Deleting removes everything on it and its sub-sheets (undo brings it back).");
-        crate::ask::confirm("Delete sheet", &question, "Delete")
+        self.ask_confirm("Delete sheet", question, "Delete", then);
     }
 
     /// Handle an action for the focused item tab `tab`. Returns false for project-level
@@ -3814,13 +3927,15 @@ impl PcbApp {
                 self.settings.recent.clear();
                 self.save_settings();
             }
-            Cmd::OpenExample(example) => match self.open_where(example.label()) {
-                Some(true) => self.spawn_window(&["--example".into(), example.name().into()]),
-                Some(false) if self.confirm_discard(move |a| a.replace_document(example_document(example))) => {
-                    self.replace_document(example_document(example));
-                }
-                _ => {}
-            },
+            Cmd::OpenExample(example) => {
+                self.ask_open_where(example.label(), move |a, new_window| {
+                    if new_window {
+                        a.spawn_window(&["--example".into(), example.name().into()]);
+                    } else {
+                        a.confirm_discard(move |a| a.replace_document(example_document(example)));
+                    }
+                });
+            }
             Cmd::NewLibrary => self.new_library(),
             Cmd::AddLibrary => self.open_library(),
             Cmd::ImportKicad => self.kicad.open_on(Origin::Kicad),
@@ -4213,18 +4328,8 @@ impl PcbApp {
         use crate::files_panel::Act;
         let name = |p: &std::path::Path| p.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
         match act {
-            Act::OpenProject(dir) => {
-                let again = dir.clone();
-                if self.confirm_discard(move |a| a.open_path(&again)) {
-                    self.open_path(&dir);
-                }
-            }
-            Act::ImportKicad(file) => {
-                let again = file.clone();
-                if self.confirm_discard(move |a| a.import_kicad_file(&again)) {
-                    self.import_kicad_file(&file);
-                }
-            }
+            Act::OpenProject(dir) => self.confirm_discard(move |a| a.open_path(&dir)),
+            Act::ImportKicad(file) => self.confirm_discard(move |a| a.import_kicad_file(&file)),
             Act::NewFolder(dir) => {
                 let text = crate::file_browser::unused(&dir.join("New folder"))
                     .file_name()
@@ -4246,12 +4351,12 @@ impl PcbApp {
                 if open {
                     question.push_str(" The open project is in it: it stays open, and saving writes it again.");
                 }
-                if crate::ask::confirm("Delete", &question, "Delete") {
+                self.ask_confirm("Delete", question, "Delete", move |a| {
                     let removed = if folder { model::fs::remove_dir_all(&path) } else { model::fs::remove_file(&path) };
                     if let Err(e) = removed {
-                        self.set_status(format!("Delete failed: {e}"));
+                        a.set_status(format!("Delete failed: {e}"));
                     }
-                }
+                });
             }
             Act::Upload(dir, folder) => self.files.upload(dir, folder),
             Act::Download(path) => self.files.download(&path),
@@ -4291,12 +4396,11 @@ impl PcbApp {
                 }
             }
             Act::DeleteSheet(sheet) => {
-                let ids = vec![ObjectId::Sheet(sheet)];
-                if self.confirm_sheet_delete(&ids)
-                    && let Err(e) = self.doc_mut().execute(Command::Delete { ids })
-                {
-                    self.set_status(e.to_string());
-                }
+                self.confirm_sheet_delete(&[ObjectId::Sheet(sheet)], move |a| {
+                    if let Err(e) = a.doc_mut().execute(Command::Delete { ids: vec![ObjectId::Sheet(sheet)] }) {
+                        a.set_status(e.to_string());
+                    }
+                });
             }
             Act::SaveProject => {
                 self.save(false, None);
@@ -4456,17 +4560,16 @@ impl PcbApp {
                     Some(p) => s.part == p && matches!(s.state, PartState::LibraryChanged | PartState::BothChanged),
                 };
                 let chosen: Vec<_> = statuses.into_iter().filter(wanted).collect();
+                let parts: Vec<(usize, Id)> = chosen.iter().filter_map(|s| Some((s.library?, s.part))).collect();
                 if chosen.iter().any(|s| s.state == PartState::BothChanged) {
                     let question = format!(
                         "\"{}\" was also changed in this project. Updating replaces those changes with the library's version.",
                         chosen[0].name
                     );
-                    if !crate::ask::confirm("Update from library", &question, "Update") {
-                        return;
-                    }
+                    self.ask_confirm("Update from library", question, "Update", move |a| a.update_parts(&parts));
+                } else {
+                    self.update_parts(&parts);
                 }
-                let parts: Vec<(usize, Id)> = chosen.iter().filter_map(|s| Some((s.library?, s.part))).collect();
-                self.update_parts(&parts);
             }
             Act::RemoveUnused => {
                 let ids = editor_core::query::unused_library_objects(self.doc().project());
@@ -5460,23 +5563,86 @@ impl PcbApp {
         if !ctx.input(|i| i.viewport().close_requested()) || self.allow_close {
             return;
         }
-        let modified_libs: Vec<u64> = self.libraries.iter().filter(|l| l.lib.is_modified()).map(|l| l.key).collect();
-        if !self.doc().is_modified() && modified_libs.is_empty() {
+        let has_modified_lib = self.libraries.iter().any(|l| l.lib.is_modified());
+        if !self.doc().is_modified() && !has_modified_lib {
             return;
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-        // After a save through a file dialog, closing starts over.
-        let close = |a: &mut Self| a.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        if !self.confirm_discard(close) {
+        // If the window was minimized or unfocused when closed, surface it so the user
+        // sees the unsaved-changes dialog.
+        if ctx.input(|i| i.viewport().minimized == Some(true)) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        }
+        if !ctx.input(|i| i.focused) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+        if self.closing.is_some() && (self.ask.is_some() || self.file_dialog.is_open()) {
             return;
         }
-        for key in modified_libs {
-            if !self.confirm_discard_library(key, close) {
-                return;
-            }
+        self.closing = Some(CloseFlow::default());
+        self.continue_close();
+    }
+
+    /// Advance an in-progress window close: ask about the next unsaved project or
+    /// library, or finish closing once every unsaved item was saved or discarded.
+    fn continue_close(&mut self) {
+        let Some(flow) = self.closing.as_ref() else { return };
+        if self.doc().is_modified() && !flow.discarded_project {
+            let question = format!("Save changes to \"{}\"?", self.doc().project().name);
+            self.show_ask(crate::ask::Prompt::save(
+                question,
+                Box::new(|a, answer| match answer {
+                    crate::ask::Answer::Primary => {
+                        if a.save(false, Some(Box::new(Self::continue_close))) == SaveOutcome::Failed {
+                            a.closing = None;
+                        }
+                    }
+                    crate::ask::Answer::Secondary => {
+                        if let Some(flow) = &mut a.closing {
+                            flow.discarded_project = true;
+                        }
+                        a.continue_close();
+                    }
+                    crate::ask::Answer::Cancel => a.closing = None,
+                }),
+            ));
+            return;
         }
+        let next_lib = self
+            .libraries
+            .iter()
+            .find(|l| l.lib.is_modified() && !flow.discarded_libs.contains(&l.key))
+            .map(|l| (l.key, l.lib.name().to_string()));
+        if let Some((key, name)) = next_lib {
+            let question = format!("Save changes to library \"{name}\"?");
+            self.show_ask(crate::ask::Prompt::save(
+                question,
+                Box::new(move |a, answer| match answer {
+                    crate::ask::Answer::Primary => {
+                        if a.save_library(key, false, Some(Box::new(Self::continue_close))) == SaveOutcome::Failed {
+                            a.closing = None;
+                        }
+                    }
+                    crate::ask::Answer::Secondary => {
+                        if let Some(flow) = &mut a.closing {
+                            flow.discarded_libs.push(key);
+                        }
+                        a.continue_close();
+                    }
+                    crate::ask::Answer::Cancel => a.closing = None,
+                }),
+            ));
+            return;
+        }
+        self.closing = None;
         self.allow_close = true;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        self.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    fn ask_ui(&mut self, ctx: &egui::Context) {
+        let Some(answer) = self.ask.as_mut().and_then(|p| p.ui(ctx)) else { return };
+        let prompt = self.ask.take().unwrap();
+        (prompt.into_callback())(self, answer);
     }
 
     fn screenshot_tick(&mut self, ctx: &egui::Context) {
@@ -5537,10 +5703,6 @@ fn key_msg(l: &mut ItemEditor, action: KeyAction) -> Option<String> {
 fn tool_msg(l: &mut ItemEditor, tool: Tool) -> Option<String> {
     l.set_tool(tool);
     None
-}
-
-fn ask_save(question: &str) -> rfd::MessageDialogResult {
-    crate::ask::save(question)
 }
 
 /// Width of the panel button bars (points).
@@ -6608,6 +6770,10 @@ impl eframe::App for PcbApp {
         }
     }
 
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.handle_close(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         // What the last frame changed, stored (the browser has no quitting app).
@@ -6622,14 +6788,14 @@ impl eframe::App for PcbApp {
         canvas::set_crosshair(self.settings.crosshair);
         self.sync_tool_memory();
         self.sync_libraries();
-        self.handle_close(&ctx);
         self.file_dialog_answer();
         self.keep_recovery_copy(&ctx);
         // The name dialog takes the keys while it is open.
         self.paste_text = ctx.input(|i| {
             i.events.iter().find_map(|e| if let egui::Event::Paste(t) = e { Some(t.clone()) } else { None })
         });
-        let modal = self.name_prompt.is_some() || self.sheet_picker.is_some() || self.about.is_some();
+        let modal =
+            self.name_prompt.is_some() || self.sheet_picker.is_some() || self.about.is_some() || self.ask.is_some();
         if !modal && !ctx.egui_wants_keyboard_input() && self.editing_doc().is_some() {
             self.text_edit_input(&ctx);
         }
@@ -6820,8 +6986,7 @@ impl eframe::App for PcbApp {
                         let _ = reply.send(result);
                     }
                     Job::ReplaceProject(import, reply) => {
-                        let result = self.agent_replace_project(*import).map(mcp::Reply::Json);
-                        let _ = reply.send(result);
+                        self.agent_replace_project(*import, reply);
                     }
                     Job::Library(request, reply) => {
                         self.sync_libraries();
@@ -6900,6 +7065,7 @@ impl eframe::App for PcbApp {
         self.settings_window(&ctx);
         self.import_report_ui(&ctx);
         self.recovery_ui(&ctx);
+        self.ask_ui(&ctx);
         if let Some(about) = &mut self.about
             && !about.ui(&ctx)
         {

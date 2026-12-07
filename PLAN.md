@@ -2323,9 +2323,15 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   opening another project, quitting) runs again once it saved (gotcha: save first,
   then run the `Then` if it worked; `then.filter(|_| save())` never saved when nothing
   waited). A script's `dialog PATH` / `dialog cancel` step answers the next dialog
-  (`Dialog::answered`) instead of showing it, so saves can be tested headlessly. Alerts
-  (`rfd::MessageDialog`) stay blocking: they run in the modal panel run loop mode,
-  which winit's queued events don't run in.
+  (`Dialog::answered`) instead of showing it, so saves can be tested headlessly.
+- **Question dialogs** (`ask.rs`) are in-app modals (`theme::dialog`, `Prompt<T>`),
+  never `rfd::MessageDialog`. Gotcha: `rfd`'s Linux portal backend shells out to `zenity`
+  for message boxes and silently returns `Cancel` when `zenity` isn't installed, which
+  blocked closing the app whenever anything was modified. Window close (`handle_close`
+  in `eframe::App::logic`, so occluded/minimized closes are caught too) cancels the close
+  and walks through the modified project and libraries via `CloseFlow` (recording
+  discarded items so a later library's Save As doesn't re-ask about earlier ones;
+  cancelling or failing a Save As aborts `CloseFlow`).
 - **GPU canvases** (`canvas.rs`): each `Canvas` takes a unique id and its own `GpuScene`
   in `CanvasResources`; dropping the canvas queues the id and the next `prepare` frees
   the scene. Gotcha: a new canvas only receives the scene's incremental uploads, so it
@@ -2421,9 +2427,8 @@ files come in and go out through the file dialog's Upload and Download.
 - **Reveal / open:** in the browser `project_panel::reveal` and `open_file` download
   (labelled "Download"; "Open" of output files isn't offered twice); the Gerber folder
   downloads the manufacturer's zip next to it.
-- **Message boxes (`ask.rs`):** rfd shows `window.confirm` in the browser (OK/Cancel,
-  answering `Ok` rather than a custom button): `ask::confirm` answers the same on both,
-  `ask::save` asks twice there (save? else discard?).
+- **Message boxes (`ask.rs`):** in-app modal dialogs (`theme::dialog`), identical in the
+  browser and on the desktop (no `window.confirm` workarounds).
 
 - **Entry:** `main.rs` picks `desktop::main` (command line, window, headless commands)
   or `web::start` (eframe's `WebRunner` on the page's canvas). `Options::new` is shared.

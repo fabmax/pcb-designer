@@ -9,8 +9,8 @@
 //! the window, elsewhere a dialog on another thread. The frame goes on, and the answer
 //! arrives in a later frame through [`Dialog::poll`], together with what to do with it.
 //!
-//! Message dialogs (`rfd::MessageDialog`) stay blocking: an alert runs in the modal
-//! panel run loop mode, which winit's queued events don't run in.
+//! Message dialogs (`ask.rs`) are in-app modals drawn with `theme::dialog`, so they never
+//! block the frame or depend on an external helper binary (`zenity` on Linux).
 
 use std::future::Future;
 use std::path::PathBuf;
