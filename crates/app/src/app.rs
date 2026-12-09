@@ -460,6 +460,12 @@ enum Deferred {
     PickImage {
         board: bool,
     },
+    /// The Straighten tool's box covered `count` segments, too many to preview: ask before
+    /// straightening them all.
+    StraightenMany {
+        view: ViewId,
+        count: usize,
+    },
 }
 
 /// The editor an action goes to ([`WindowCtx::focused_editor`]).
@@ -4045,6 +4051,48 @@ impl WindowCtx<'_> {
         }
     }
 
+    /// The Straighten tool's box covered too many runs to preview: straighten them all
+    /// anyway (one undo step) or drop the box.
+    fn ask_straighten_many(&mut self, view: ViewId, count: usize) {
+        let prompt = crate::ask::Prompt::confirm(
+            "Straighten many runs",
+            format!(
+                "The box covers {count} segments, too many to preview. Straighten all of them? \
+                 Undo brings everything back."
+            ),
+            "Straighten",
+            Box::new(move |a: &mut WindowCtx<'_>, answer| {
+                a.straighten_many(view, answer == crate::ask::Answer::Primary)
+            }) as OnAsk,
+        );
+        self.show_ask(prompt);
+    }
+
+    fn straighten_many(&mut self, view: ViewId, go: bool) {
+        let options = match view.kind() {
+            ViewKind::Board => self.win.pcb.settings.straighten,
+            ViewKind::Schematic => self.win.sch.settings.straighten,
+        };
+        let tool = match view.kind() {
+            ViewKind::Board => self.win.pcb.straighten(),
+            ViewKind::Schematic => Some(&mut self.win.sch.straighten),
+        };
+        let Some(tool) = tool else { return };
+        if !go {
+            tool.cancel();
+            return;
+        }
+        let doc = &mut self.proj.session.project.doc;
+        match tool.confirm(doc, &mut self.win.views, view, options) {
+            Ok(Some(outcome)) => {
+                self.win.panes.get(view).it.refresh(&mut self.win.views.target(doc, view));
+                self.set_status(straighten_status(&outcome));
+            }
+            Ok(None) => {}
+            Err(e) => self.set_status(e),
+        }
+    }
+
     fn straighten_selected(&mut self) {
         let view = self.win.active;
         let ids: Vec<ObjectId> = self
@@ -6791,7 +6839,7 @@ fn straighten_ui(
     view: ViewId,
     response: &egui::Response,
     on_edit: bool,
-) {
+) -> Option<usize> {
     let engaged = tool.is_engaged();
     let hovering = tool.is_hovering();
     // Enter takes the reviewed proposal of a drag box (unless a field has the keyboard).
@@ -6834,6 +6882,7 @@ fn straighten_ui(
             &format!("Enter: straighten {taken} of {all} · click a run to leave it out or take it in · Esc: cancel"),
         );
     }
+    tool.take_large()
 }
 
 impl<'a> TreeBehavior<'a> {
@@ -7020,8 +7069,8 @@ impl<'a> TreeBehavior<'a> {
                 probe_ui(ui, doc, views, pane, &mut self.sim, self.status, view, &response, on_edit);
             }
         } else if sheet.is_some() && self.sch.tool() == SchTool::Straighten {
-            if tools_here {
-                straighten_ui(
+            if tools_here
+                && let Some(count) = straighten_ui(
                     ui,
                     doc,
                     views,
@@ -7032,7 +7081,9 @@ impl<'a> TreeBehavior<'a> {
                     view,
                     &response,
                     on_edit,
-                );
+                )
+            {
+                self.deferred.push(Deferred::StraightenMany { view, count });
             }
         } else if sheet.is_some() && self.sch.is_placing() {
             if tools_here {
@@ -7065,8 +7116,11 @@ impl<'a> TreeBehavior<'a> {
             }
         } else if kind == ViewKind::Board && self.pcb.tool() == PcbTool::Straighten {
             let options = self.pcb.settings.straighten;
-            if let Some(tool) = self.pcb.straighten() {
-                straighten_ui(ui, doc, views, pane, tool, options, self.status, view, &response, on_edit);
+            if let Some(tool) = self.pcb.straighten()
+                && let Some(count) =
+                    straighten_ui(ui, doc, views, pane, tool, options, self.status, view, &response, on_edit)
+            {
+                self.deferred.push(Deferred::StraightenMany { view, count });
             }
         } else if kind == ViewKind::Board && self.pcb.is_placing() {
             let steps = pane.canvas.take_command_wheel();
@@ -8612,6 +8666,7 @@ impl WindowCtx<'_> {
         for d in std::mem::take(&mut self.win.deferred) {
             match d {
                 Deferred::EnterSheet(sheet) => self.show_view(ViewId::Sheet(sheet)),
+                Deferred::StraightenMany { view, count } => self.ask_straighten_many(view, count),
                 Deferred::Close(Tab::Item(id)) => self.close_item_tab(id),
                 Deferred::MoveTab(tab, to) => self.move_tab(Some(tab), to),
                 Deferred::TearOff(tab, drop) => self.tear_off(tab, drop),

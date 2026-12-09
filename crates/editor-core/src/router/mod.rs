@@ -414,7 +414,7 @@ impl<'a> Obstacles<'a> {
         }
         let hole_clearance = self.net_clearance.max(self.clearances.default);
         let hole_region = region.grow(hole_clearance + self.half + SLACK);
-        for hole in &self.copper.npth_holes {
+        for hole in self.copper.npth_holes.iter().map(|h| &h.geo) {
             if hole.bounds().intersects(&hole_region) {
                 out.extend(Hull::around(hole, hole_clearance + self.half + SLACK));
             }

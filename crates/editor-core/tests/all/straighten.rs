@@ -1,9 +1,29 @@
 //! Tests for local PCB track and schematic wire straightening.
 
+use editor_core::command::{TrackPath, WirePath};
 use editor_core::connectivity::Connectivity;
 use editor_core::copper::BoardConnectivity;
 use editor_core::drc;
-use editor_core::straighten::{plan_tracks, plan_wires, straighten_track_path, straighten_tracks, straighten_wires};
+use editor_core::straighten::{
+    StraightenOptions, TrackPlan, WirePlan, plan_tracks_with, plan_wires_with, straighten_track_path,
+};
+
+// Everything on, deleting stubs and loops included (the tool's default deletes nothing).
+fn plan_tracks(project: &Project, copper: &BoardConnectivity, ids: &[Id]) -> TrackPlan {
+    plan_tracks_with(project, copper, ids, StraightenOptions::ALL)
+}
+
+fn straighten_tracks(project: &Project, copper: &BoardConnectivity, ids: &[Id]) -> Vec<TrackPath> {
+    plan_tracks(project, copper, ids).paths
+}
+
+fn plan_wires(project: &Project, ids: &[ObjectId]) -> WirePlan {
+    plan_wires_with(project, ids, StraightenOptions::ALL)
+}
+
+fn straighten_wires(project: &Project, ids: &[ObjectId]) -> Vec<WirePath> {
+    plan_wires(project, ids).paths
+}
 use editor_core::{Command, Editor};
 use model::*;
 
@@ -834,46 +854,44 @@ fn set_wire_paths_undoes_cleanly() {
 
 #[test]
 fn options_disable_stub_loop_and_chamfer_individually() {
-    use editor_core::straighten::{StraightenOptions, plan_tracks_with, plan_wires_with};
-
     // Board: dangling stub is kept when remove_stubs = false, deleted when true.
     let mut ed = Editor::new(Project::new("T"));
     add_track(&mut ed, &[p(0.0, 5.0), p(5.0, 5.0), p(10.0, 0.0)]);
     let stub = add_track(&mut ed, &[p(5.0, 5.0), p(9.0, 5.0)]);
     let copper = conn(ed.project());
-    let keep_stubs = StraightenOptions { remove_stubs: false, ..Default::default() };
+    let keep_stubs = StraightenOptions { remove_stubs: false, ..StraightenOptions::ALL };
     assert!(plan_tracks_with(ed.project(), &copper, &stub, keep_stubs).remove.is_empty());
-    assert_eq!(plan_tracks_with(ed.project(), &copper, &stub, StraightenOptions::default()).remove.len(), 1);
+    assert_eq!(plan_tracks_with(ed.project(), &copper, &stub, StraightenOptions::ALL).remove.len(), 1);
 
     // Board: redundant parallel bypass loop is kept when remove_loops = false.
     let mut ed = Editor::new(Project::new("T"));
     add_track(&mut ed, &[p(0.0, 8.0), p(5.0, 8.0), p(8.0, 5.0), p(8.0, 0.0)]);
     let loop_t = add_track(&mut ed, &[p(5.0, 8.0), p(8.0, 8.0), p(8.0, 5.0)]);
     let copper = conn(ed.project());
-    let keep_loops = StraightenOptions { remove_loops: false, ..Default::default() };
+    let keep_loops = StraightenOptions { remove_loops: false, ..StraightenOptions::ALL };
     assert!(plan_tracks_with(ed.project(), &copper, &loop_t, keep_loops).remove.is_empty());
-    assert_eq!(plan_tracks_with(ed.project(), &copper, &loop_t, StraightenOptions::default()).remove.len(), 2);
+    assert_eq!(plan_tracks_with(ed.project(), &copper, &loop_t, StraightenOptions::ALL).remove.len(), 2);
 
     // Board: chamfer_corners = false leaves a clean 90° corner unchamfered.
     let mut ed = Editor::new(Project::new("T"));
     let corner = add_track(&mut ed, &[p(0.0, 10.0), p(10.0, 10.0), p(10.0, 0.0)]);
     let copper = conn(ed.project());
-    let no_chamfer = StraightenOptions { chamfer_corners: false, ..Default::default() };
+    let no_chamfer = StraightenOptions { chamfer_corners: false, ..StraightenOptions::ALL };
     assert!(plan_tracks_with(ed.project(), &copper, &corner, no_chamfer).paths.is_empty());
-    assert_eq!(plan_tracks_with(ed.project(), &copper, &corner, StraightenOptions::default()).paths.len(), 1);
+    assert_eq!(plan_tracks_with(ed.project(), &copper, &corner, StraightenOptions::ALL).paths.len(), 1);
 
     // Schematic: dangling stub and redundant loop respect remove_stubs / remove_loops.
     let mut ed = Editor::new(Project::new("T"));
     add_wire(&mut ed, &[p(0.0, 0.0), p(10.16, 0.0)]);
     let wstub = add_wire(&mut ed, &[p(5.08, 0.0), p(5.08, 5.08)]);
     assert!(plan_wires_with(ed.project(), &[wstub[0]], keep_stubs).remove.is_empty());
-    assert_eq!(plan_wires_with(ed.project(), &[wstub[0]], StraightenOptions::default()).remove, vec![wstub[0]]);
+    assert_eq!(plan_wires_with(ed.project(), &[wstub[0]], StraightenOptions::ALL).remove, vec![wstub[0]]);
 
     let mut ed = Editor::new(Project::new("T"));
     add_wire(&mut ed, &[p(0.0, 0.0), p(10.16, 0.0)]);
     let wloop = add_wire(&mut ed, &[p(2.54, 0.0), p(2.54, 2.54), p(7.62, 2.54), p(7.62, 0.0)]);
     assert!(plan_wires_with(ed.project(), &[wloop[0]], keep_loops).remove.is_empty());
-    assert_eq!(plan_wires_with(ed.project(), &[wloop[0]], StraightenOptions::default()).remove.len(), 3);
+    assert_eq!(plan_wires_with(ed.project(), &[wloop[0]], StraightenOptions::ALL).remove.len(), 3);
 }
 
 #[test]

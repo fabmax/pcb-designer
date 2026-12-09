@@ -283,7 +283,7 @@ pub struct BoardConnectivity {
     pub fills: Vec<crate::zones::ZoneFill>,
     /// Non-plated drill holes (mounting holes, alignment pegs, mechanical slots), which
     /// have no copper layers but pass through every copper layer.
-    pub npth_holes: Vec<Geo>,
+    pub npth_holes: Vec<NpthHole>,
     index: HashMap<CopperItem, usize>,
     net_index: HashMap<String, u32>,
     /// Bounding boxes of `items`, built on the first [`BoardConnectivity::query`].
@@ -348,7 +348,8 @@ impl BoardConnectivity {
             for pad in fp.pads.iter() {
                 let Some(layers) = pad_layers(board, f, pad) else {
                     if let Some(h) = crate::fab::pad_hole(pad, &t) {
-                        bc.npth_holes.push(Geo::Capsule { a: h.a, b: h.b, r: h.diameter / 2 });
+                        let geo = Geo::Capsule { a: h.a, b: h.b, r: h.diameter / 2 };
+                        bc.npth_holes.push(NpthHole { footprint: f.id, geo });
                     }
                     continue;
                 };
@@ -798,6 +799,14 @@ pub fn pad_layers(board: &Board, f: &FootprintInstance, pad: &Pad) -> Option<Lay
 pub fn via_layers(board: &Board, v: &Via) -> LayerMask {
     let (lo, hi) = (v.from.0.min(v.to.0), v.from.0.max(v.to.0));
     board.copper_layers().filter(|l| (lo..=hi).contains(&l.id.0)).fold(0, |a, l| a | layer_bit(l.id))
+}
+
+/// A non-plated drill hole ([`BoardConnectivity::npth_holes`]).
+#[derive(Clone, Debug)]
+pub struct NpthHole {
+    /// The placed footprint it belongs to.
+    pub footprint: Id,
+    pub geo: Geo,
 }
 
 /// Copper of a via.

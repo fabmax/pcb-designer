@@ -230,3 +230,47 @@ fn a_zone_follows_its_renamed_net() {
     assert_eq!(stored(&doc).anchor, None);
     assert!(!kinds(&doc.run_drc().violations).contains(&K::ZoneNet));
 }
+
+#[test]
+fn copper_near_a_non_plated_hole_is_flagged() {
+    let (mut ed, _) = board();
+    ed.execute(Command::import_parts(&builtin::builtin_library(), &[builtin::PART_MOUNTING_HOLE]).unwrap()).unwrap();
+    let part = ed.project().library.parts.get(builtin::PART_MOUNTING_HOLE).unwrap();
+    let plain = part.variants.iter().find(|v| v.name == "Plain hole").unwrap().id;
+    ed.execute(Command::PlaceBoardPart {
+        part: builtin::PART_MOUNTING_HOLE,
+        variant: Some(plain),
+        pos: Point::mm(5.0, 15.0),
+        rotation: Angle::ZERO,
+        side: Side::Top,
+        refdes: None,
+        value: None,
+    })
+    .unwrap();
+    let clearance = |ed: &Editor| -> Vec<String> {
+        check(ed).into_iter().filter(|v| v.kind == K::Clearance).map(|v| v.message).collect()
+    };
+    assert_eq!(clearance(&ed), Vec::<String>::new(), "the hole alone is fine");
+
+    // Ø3.2 mm: a 0.2 mm track 1.8 mm from its centre (0.1 mm from the hole's edge) is too
+    // close, one through it crosses it.
+    let track = |ed: &mut Editor, y: f64| {
+        let cs = ed
+            .execute(Command::AddTrack {
+                layer: LayerId::BOTTOM_COPPER,
+                points: vec![Point::mm(1.0, y), Point::mm(9.0, y)],
+                width: Some(mm(0.2)),
+                mids: Vec::new(),
+            })
+            .unwrap();
+        cs.ids().find(|id| matches!(id, ObjectId::Track(_))).unwrap()
+    };
+    let near = track(&mut ed, 15.0 + 1.8);
+    let found = clearance(&ed);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("from a non-plated hole of H1"), "{found:?}");
+    ed.execute(Command::Delete { ids: vec![near] }).unwrap();
+    track(&mut ed, 15.0);
+    let found = clearance(&ed);
+    assert!(found.len() == 1 && found[0].contains("crosses a non-plated hole"), "{found:?}");
+}

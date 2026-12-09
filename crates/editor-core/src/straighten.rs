@@ -63,9 +63,16 @@ pub struct StraightenOptions {
     pub chamfer_corners: bool,
 }
 
+impl StraightenOptions {
+    /// Everything on, deleting stubs and loops included.
+    pub const ALL: StraightenOptions =
+        StraightenOptions { remove_stubs: true, remove_loops: true, chamfer_corners: true };
+}
+
+/// Nothing is deleted unless asked for: stubs and loops are kept, corners are chamfered.
 impl Default for StraightenOptions {
     fn default() -> Self {
-        StraightenOptions { remove_stubs: true, remove_loops: true, chamfer_corners: true }
+        StraightenOptions { remove_stubs: false, remove_loops: false, chamfer_corners: true }
     }
 }
 
@@ -98,16 +105,11 @@ struct PlacedChain {
     path: Vec<Point>,
 }
 
-/// Compute straightened paths (and dangling branch stubs / redundant bypass loops to trim)
-/// for the PCB track chains containing `ids`, using the default [`StraightenOptions`].
+/// Compute straightened paths (and, as `options` ask, dangling branch stubs / redundant
+/// bypass loops to trim) for the PCB track chains containing `ids`.
 ///
 /// Locked chains, arc tracks, closed loops without joints, and chains that are already
 /// clean (or where no rule-clean improvement exists) are omitted.
-pub fn plan_tracks(project: &Project, copper: &BoardConnectivity, ids: &[Id]) -> TrackPlan {
-    plan_tracks_with(project, copper, ids, StraightenOptions::default())
-}
-
-/// Like [`plan_tracks`], controlled by `options`.
 pub fn plan_tracks_with(
     project: &Project,
     copper: &BoardConnectivity,
@@ -420,7 +422,7 @@ fn straighten_one_line(
                     }
                 }
             }
-            for hole in &copper.npth_holes {
+            for hole in copper.npth_holes.iter().map(|h| &h.geo) {
                 if !hole.bounds().intersects(&reach) {
                     continue;
                 }
@@ -473,7 +475,7 @@ fn straighten_one_line(
                     }
                 }
             }
-            for hole in &copper.npth_holes {
+            for hole in copper.npth_holes.iter().map(|h| &h.geo) {
                 if hole.bounds().intersects(&reach) {
                     min_d = min_d.min(hole.distance(&g1));
                 }
@@ -539,11 +541,6 @@ fn straighten_one_line(
         pad_b,
         chamfer_corners,
     )
-}
-
-/// Compute straightened paths for the PCB track chains containing `ids`.
-pub fn straighten_tracks(project: &Project, copper: &BoardConnectivity, ids: &[Id]) -> Vec<TrackPath> {
-    plan_tracks(project, copper, ids).paths
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1975,17 +1972,11 @@ fn parallel_track_chamfer(
 // Schematic wires and bus wires (strictly orthogonal 0° / 90°)
 // ---------------------------------------------------------------------------
 
-/// Compute straightened orthogonal paths (and dangling branch stubs / redundant wire loops
-/// to trim) for the schematic wire or bus wire chains containing `ids`, using the default
-/// [`StraightenOptions`].
+/// Compute straightened orthogonal paths (and, as `options` ask, dangling branch stubs /
+/// redundant wire loops to trim) for the schematic wire or bus wire chains containing `ids`.
 ///
 /// Chains stop at pins, sheet pins, bus entries, branches, tees, labels, power flags,
 /// no-connect flags and junctions so nothing attached to a wire is ever disconnected.
-pub fn plan_wires(project: &Project, ids: &[ObjectId]) -> WirePlan {
-    plan_wires_with(project, ids, StraightenOptions::default())
-}
-
-/// Like [`plan_wires`], controlled by `options`.
 pub fn plan_wires_with(project: &Project, ids: &[ObjectId], options: StraightenOptions) -> WirePlan {
     let mut seen: HashSet<ObjectId> = HashSet::new();
     let mut chains: Vec<WireChain> = Vec::new();
@@ -2108,12 +2099,6 @@ fn merge_exposed_wire_chains(
         break;
     }
     chains
-}
-
-/// Compute straightened orthogonal paths for the schematic wire or bus wire chains
-/// containing `ids`.
-pub fn straighten_wires(project: &Project, ids: &[ObjectId]) -> Vec<WirePath> {
-    plan_wires(project, ids).paths
 }
 
 /// True when `chain` is a dead-end wire/bus stub branching off another wire/bus (a tee

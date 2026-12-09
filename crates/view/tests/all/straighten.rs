@@ -299,7 +299,7 @@ fn straighten_tool_live_preview_shows_paths_and_removals_and_stays_quiet_on_clea
     .unwrap();
 
     let mut tool = StraightenTool::default();
-    let def = StraightenOptions::default();
+    let def = StraightenOptions::ALL;
 
     // Hovering the already-clean straight track produces no preview and stays quiet.
     pointer_in(&mut tool, &mut doc, ViewId::Board, &ptr(Some(p(5.0, 0.0)), false, false, false, false), def).unwrap();
@@ -367,7 +367,7 @@ fn document_straighten_trims_dangling_track_and_wire_stubs_with_undo() {
         .unwrap();
     let stub = cs.ids().find(|id| matches!(id, ObjectId::Track(_))).unwrap();
     assert_eq!(doc.project().board.tracks.len(), 3);
-    assert!(doc.straighten(&[stub]).unwrap());
+    assert!(doc.straighten_with(&[stub], StraightenOptions::ALL).unwrap().changed());
     assert_eq!(doc.project().board.tracks.len(), 2);
     doc.undo().unwrap();
     assert_eq!(doc.project().board.tracks.len(), 3);
@@ -377,7 +377,7 @@ fn document_straighten_trims_dangling_track_and_wire_stubs_with_undo() {
     let cs = doc.execute(Command::AddWire { sheet: None, points: vec![p(5.08, 0.0), p(5.08, 5.08)] }).unwrap();
     let wstub = cs.ids().find(|id| matches!(id, ObjectId::Wire(_))).unwrap();
     assert_eq!(doc.project().schematic.wires.len(), 3);
-    assert!(doc.straighten(&[wstub]).unwrap());
+    assert!(doc.straighten_with(&[wstub], StraightenOptions::ALL).unwrap().changed());
     assert_eq!(doc.project().schematic.wires.len(), 1);
 }
 
@@ -414,7 +414,7 @@ fn document_straighten_removes_redundant_loop_and_straightens_bus_in_one_undo() 
 
     let before = doc.project().board.tracks.len();
     assert_eq!(before, 7);
-    assert!(doc.straighten(&[outer_id, loop_id]).unwrap());
+    assert!(doc.straighten_with(&[outer_id, loop_id], StraightenOptions::ALL).unwrap().changed());
     // Redundant 2-segment loop removed; outer track chamfered to 3 segments -> 3 + 3 = 6 tracks total.
     assert_eq!(doc.project().board.tracks.len(), 6);
     // Single undo restores all 7 tracks cleanly.
@@ -514,4 +514,50 @@ fn straighten_every_track_of_the_amp_demo_applies() {
     let ids: Vec<ObjectId> = doc.project().board.tracks.iter().map(|t| ObjectId::Track(t.id)).collect();
     let out = doc.straighten_with(&ids, Default::default()).unwrap();
     assert!(out.changed());
+}
+
+#[test]
+fn straighten_box_over_many_runs_waits_for_the_question() {
+    let mut doc = Document::new(Project::new("t"));
+    // 70 L-shaped runs of two tracks each: 140 seeds, over the preview's limit.
+    for i in 0..70 {
+        let x = i as f64 * 4.0;
+        doc.execute(Command::AddTrack {
+            layer: LayerId::TOP_COPPER,
+            points: vec![p(x, 0.0), p(x, 5.0), p(x + 2.0, 5.0)],
+            width: Some(250_000),
+            mids: Vec::new(),
+        })
+        .unwrap();
+    }
+    let tracks = doc.project().board.tracks.len();
+    let mut pcb = PcbPlacer::default();
+    pcb.set_tool(PcbTool::Straighten);
+    let opts = pcb.settings.straighten;
+    let v = ViewId::Board;
+    let release = |pcb: &mut PcbPlacer, doc: &mut Document| {
+        let t = pcb.straighten().unwrap();
+        pointer_in(t, doc, v, &ptr(Some(p(-1.0, -1.0)), true, true, false, false), opts).unwrap();
+        pointer_in(t, doc, v, &ptr(Some(p(300.0, 6.0)), false, true, false, false), opts).unwrap();
+        pointer_in(t, doc, v, &ptr(Some(p(300.0, 6.0)), false, false, true, false), opts).unwrap()
+    };
+
+    // Letting go changes nothing and asks once; "no" drops the box.
+    assert!(release(&mut pcb, &mut doc).is_none());
+    let t = pcb.straighten().unwrap();
+    assert_eq!(t.take_large(), Some(140));
+    assert_eq!(t.take_large(), None);
+    pointer_in(t, &mut doc, v, &ptr(Some(p(1.0, 1.0)), false, false, false, false), opts).unwrap();
+    assert_eq!(doc.project().board.tracks.len(), tracks);
+    assert!(t.cancel());
+    assert!(!t.is_engaged());
+
+    // "Yes" straightens them all in one undo step.
+    release(&mut pcb, &mut doc);
+    let t = pcb.straighten().unwrap();
+    assert!(t.take_large().is_some());
+    let out = confirm_in(t, &mut doc, v, opts).unwrap().unwrap();
+    assert_eq!(out.rerouted_tracks, 70);
+    doc.undo().unwrap();
+    assert_eq!(doc.project().board.tracks.len(), tracks);
 }

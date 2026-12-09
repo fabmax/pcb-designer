@@ -329,6 +329,41 @@ pub fn run(project: &Project, copper: &BoardConnectivity) -> Vec<Violation> {
         }
     });
 
+    // Clearance to non-plated holes, which pass through every copper layer. Zones are left
+    // out as above, and so are the pads of the hole's own footprint (its business).
+    for hole in &copper.npth_holes {
+        for c in copper.query(hole.geo.bounds().grow(clear.max)) {
+            if matches!(c.item, CopperItem::Zone { .. })
+                || matches!(c.item, CopperItem::Pad { footprint, .. } if footprint == hole.footprint)
+            {
+                continue;
+            }
+            let clearance = clear.of(c.net).max(clear.default);
+            let d = hole.geo.distance(&c.geo);
+            if d >= clearance as f64 {
+                continue;
+            }
+            let of = board.footprints.get(hole.footprint).map_or("?", refdes);
+            let message = if d <= 0.0 {
+                format!("{} crosses a non-plated hole of {of}", name(c))
+            } else {
+                format!(
+                    "{} is {} from a non-plated hole of {of} (clearance {})",
+                    name(c),
+                    fmt_mm(d),
+                    fmt_mm(clearance as f64)
+                )
+            };
+            out.push(Violation {
+                kind: ViolationKind::Clearance,
+                message,
+                pos: c.anchors[0],
+                objects: vec![c.item.object(), ObjectId::Footprint(hole.footprint)],
+                ..Default::default()
+            });
+        }
+    }
+
     // Keepouts.
     for k in board.keepouts.iter().filter(|k| k.outline.len() >= 3) {
         let region = RegionIndex::new(&k.outline, &k.holes);

@@ -120,7 +120,7 @@ pub fn check_with(
     // Non-plated holes (mounting holes, alignment pegs, mechanical slots) have no copper
     // in `BoardConnectivity::items`, but pass through every copper layer.
     let hole_clearance = net_rules.clearance.max(clear.default);
-    for hole in &copper.npth_holes {
+    for hole in copper.npth_holes.iter().map(|h| &h.geo) {
         let reach = hole.bounds().grow(hole_clearance);
         for (geo, _) in &geos {
             if !geo.bounds().intersects(&reach) {

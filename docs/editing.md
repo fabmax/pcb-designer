@@ -127,11 +127,14 @@ wand button in the tool bar):
   take it back in; changes that touch each other (a stub and the run it hangs on) go
   together. **Enter** straightens the rest in one undo step. **Esc** cancels the review,
   as does pressing on empty canvas (which starts a new click or box). Esc again returns to
-  Select. A box over runs that are already clean, or over very many runs, applies at once.
-- Its tool settings in **Properties** control whether dead-end branch stubs
-  (**Remove stubs**—stubs reaching into a same-net copper zone are kept automatically;
-  turn off to keep all stubs), redundant parallel bypass paths (**Remove loops**), and on
-  the board 90° corners (**Chamfer 90° corners**) are cleaned up.
+  Select. A box over runs that are already clean changes nothing. A box over very many
+  runs (more than 128 segments) is too much to preview: a dialog asks whether to straighten
+  them all anyway; undo brings everything back.
+- Its tool settings in **Properties** control what else it does. **Remove stubs** deletes
+  dead-end branch stubs (stubs reaching into a same-net copper zone are kept), **Remove
+  loops** deletes redundant parallel bypass paths; both are off by default, so nothing is
+  deleted unless you ask. **Chamfer 90° corners** (on by default) cuts the board's square
+  corners at 45°.
 - Knots and unnecessary bends are unwound, off-angle segments are aligned (to 90° on the
   1.27 mm grid with axial pin exits in the schematic, and 45°/90° on the board),
   off-centre pad or via entries snap to the pad centre, rectangular SMD pads keep a

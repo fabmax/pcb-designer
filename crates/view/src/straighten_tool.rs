@@ -74,6 +74,14 @@ enum State {
         found: Vec<ObjectId>,
         revision: u64,
     },
+    /// After a drag box over too many runs to preview: waits for the app to ask whether to
+    /// straighten them all anyway ([`StraightenTool::take_large`], then `confirm` or
+    /// `cancel`). `asked` is set once the question is out.
+    Large {
+        found: Vec<ObjectId>,
+        revision: u64,
+        asked: bool,
+    },
 }
 
 type CacheKey = (u64, ViewId, StraightenOptions, Vec<ObjectId>);
@@ -86,8 +94,8 @@ type CacheKey = (u64, ViewId, StraightenOptions, Vec<ObjectId>);
 /// - A single click straightens the hovered chain with `options`.
 /// - Dragging a box previews every chain inside (with Alt: touching) and keeps the
 ///   proposal on screen for review: a click on a run leaves it out (or takes it in
-///   again), Enter straightens the rest in one undo step, Esc cancels. When nothing
-///   would change, or there are too many runs to preview, the box applies on release.
+///   again), Enter straightens the rest in one undo step, Esc cancels. Over too many runs
+///   to preview, the app asks before straightening them all ([`Self::take_large`]).
 #[derive(Clone, Debug, Default)]
 pub struct StraightenTool {
     state: State,
@@ -112,6 +120,18 @@ impl StraightenTool {
 
     /// A drag box is waiting for Enter or Esc: how many groups of changes are taken and
     /// how many there are.
+    /// A drag box covered too many runs to preview: how many, once (the app asks whether to
+    /// go ahead, then calls [`Self::confirm`] or [`Self::cancel`]).
+    pub fn take_large(&mut self) -> Option<usize> {
+        match &mut self.state {
+            State::Large { found, asked: asked @ false, .. } => {
+                *asked = true;
+                Some(found.len())
+            }
+            _ => None,
+        }
+    }
+
     pub fn review(&self) -> Option<(usize, usize)> {
         matches!(self.state, State::Review { .. }).then(|| (self.groups.len() - self.skipped.len(), self.groups.len()))
     }
@@ -161,8 +181,9 @@ impl StraightenTool {
         view: ViewId,
         options: StraightenOptions,
     ) -> Result<Option<StraightenOutcome>, String> {
-        let State::Review { found, revision } = std::mem::take(&mut self.state) else {
-            return Ok(None);
+        let (found, revision) = match std::mem::take(&mut self.state) {
+            State::Review { found, revision } | State::Large { found, revision, .. } => (found, revision),
+            _ => return Ok(None),
         };
         let skip: HashSet<ObjectId> =
             self.skipped.iter().filter_map(|&g| self.groups.get(g)).flatten().copied().collect();
@@ -256,6 +277,11 @@ impl StraightenTool {
                     State::Review { found, revision }
                 }
             }
+            // The question is the app's (modal): the pointer waits for its answer.
+            (State::Large { found, revision, asked }, _) => {
+                preview_targets = found.clone();
+                State::Large { found, revision, asked }
+            }
             (State::Boxing { start, current: old, crossing: was, mut found }, p) => {
                 let current = p.unwrap_or(old);
                 let crossing = input.alt;
@@ -278,10 +304,14 @@ impl StraightenTool {
             // The box is let go: review the proposal when there is one to look at.
             self.skipped.clear();
             self.update_preview(core, view, options, found.clone());
-            if found.len() <= MAX_PREVIEW_SEEDS && !self.groups.is_empty() {
+            if found.len() > MAX_PREVIEW_SEEDS {
+                preview_targets = found.clone();
+                self.state = State::Large { found, revision: core.revision, asked: false };
+            } else if !self.groups.is_empty() {
                 self.state = State::Review { found: found.clone(), revision: core.revision };
                 preview_targets = found;
             } else {
+                // Nothing to change: says so in the status bar.
                 applied = Some(found);
             }
         }

@@ -65,7 +65,7 @@ fn straighten_by_ids_and_options_with_single_undo() {
     assert_eq!(r["changed"], false, "{r}");
     assert_eq!(host.session.project.doc.project().board.tracks.len(), 5);
 
-    // With default options: trims the stub and chamfers the 90° corner in one undo step.
+    // With everything on: trims the stub and chamfers the 90° corner in one undo step.
     let r = ask(
         &mut host,
         Request::Straighten {
@@ -73,7 +73,7 @@ fn straighten_by_ids_and_options_with_single_undo() {
             view: None,
             rect: None,
             crossing: false,
-            options: StraightenOptions::default(),
+            options: StraightenOptions::ALL,
         },
     )
     .unwrap();
@@ -143,7 +143,7 @@ fn straighten_view_rect_and_schematic() {
             view: Some(ViewSpec { kind: ViewKind::Board, sheet: None }),
             rect: Some(Rect::from_points(Point::mm(-1.0, -1.0), Point::mm(10.0, 10.0))),
             crossing: false,
-            options: StraightenOptions::default(),
+            options: StraightenOptions::ALL,
         },
     )
     .unwrap();
@@ -158,7 +158,7 @@ fn straighten_view_rect_and_schematic() {
             view: Some(ViewSpec { kind: ViewKind::Board, sheet: None }),
             rect: None,
             crossing: false,
-            options: StraightenOptions::default(),
+            options: StraightenOptions::ALL,
         },
     )
     .unwrap();
@@ -173,7 +173,7 @@ fn straighten_view_rect_and_schematic() {
             view: Some(ViewSpec { kind: ViewKind::Schematic, sheet: None }),
             rect: None,
             crossing: false,
-            options: StraightenOptions::default(),
+            options: StraightenOptions::ALL,
         },
     )
     .unwrap();
@@ -184,13 +184,7 @@ fn straighten_view_rect_and_schematic() {
     // Neither ids nor view -> error.
     let err = ask(
         &mut host,
-        Request::Straighten {
-            ids: None,
-            view: None,
-            rect: None,
-            crossing: false,
-            options: StraightenOptions::default(),
-        },
+        Request::Straighten { ids: None, view: None, rect: None, crossing: false, options: StraightenOptions::ALL },
     )
     .unwrap_err();
     assert!(err.contains("ids") && err.contains("view"), "{err}");

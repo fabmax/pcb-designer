@@ -318,11 +318,10 @@ pub struct StraightenParams {
     /// (default false).
     #[serde(default)]
     pub crossing: Option<bool>,
-    /// Remove dead-end branch stubs (default true). Set false to keep intentional stubs
-    /// (e.g. reaching into a copper zone).
+    /// Remove dead-end branch stubs (default false).
     #[serde(default)]
     pub remove_stubs: Option<bool>,
-    /// Remove redundant parallel bypass tracks or wires (default true).
+    /// Remove redundant parallel bypass tracks or wires (default false).
     #[serde(default)]
     pub remove_loops: Option<bool>,
     /// Chamfer 90° board corners to 45° where clearances allow (default true; board only).
@@ -765,8 +764,8 @@ impl PcbTools {
         off-angle segments (45°/90° on the board, 90° on the 1.27 mm grid in the schematic), \
         snaps off-centre pad/via entries, chamfers 90° board corners to 45° while matching \
         parallel bus spacing and clearances (unless chamfer_corners is false), and trims \
-        dangling dead-end branch stubs (unless remove_stubs is false) and redundant parallel \
-        bypass loops (unless remove_loops is false). Pass specific `ids` (each expands to its \
+        dangling dead-end branch stubs (with remove_stubs) and redundant parallel bypass \
+        loops (with remove_loops; both off by default). Pass specific `ids` (each expands to its \
         whole chain), or `view` (\"board\" or \"schematic\", with optional `sheet`, `rect` and \
         `crossing`) to clean up a region or whole view in one undo step. Returns counts of \
         rerouted chains, trimmed stub/loop ids, and the object changes.")]

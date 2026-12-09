@@ -212,7 +212,8 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
 ## DRC
 
 - **Checks** (`drc::run`, pure, most severe first): shorts, clearance (pads within one
-  footprint and fills skipped), keepouts, board edge, courtyard overlaps (bounding
+  footprint and fills skipped; also to non-plated holes, `BoardConnectivity::npth_holes`,
+  skipping the hole's own footprint's pads), keepouts, board edge, courtyard overlaps (bounding
   boxes), track width and drill minimums, line widths and text heights
   (`lines_and_texts`: board drawings, images and texts, footprint fields; not the
   library's footprint graphics, whose 0.12 mm silkscreen would flood it), via spans
@@ -243,7 +244,8 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
   (`DocCore::route_revision`).
 - **Checks while routing** (`route_check::check`, through `DocCore::route_clash`):
   `Probe`s (a track leg, a via) against other nets' pads, tracks and vias (zone fills
-  make room themselves), keepouts forbidding tracks or vias, and the board outline
+  make room themselves), non-plated holes (`npth_holes`: no copper, so not in `items`;
+  the router's hulls include them), keepouts forbidding tracks or vias, and the board outline
   (clearance to the edge, inside). Copper at the leg's start is never a clash, nor at its
   end when the net isn't known yet (a route from free space takes the net it ends on).
   `Clash.at` is the point of the probe nearest the problem (the marker). Copper near a
@@ -329,71 +331,32 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
   taken; otherwise the leg stops short on the first walk (binary search). Gotcha: a
   line's ends never move, so a dangling track whose end lies in the head's hull can't be
   pushed and gets hugged.
-- **Straightening** (`straighten`, `view::straighten_tool`): local cleanup of existing
-  chains via the **Straighten** tool (`PcbTool::Straighten`, state `State::Straighten`, and `SchTool::Straighten`; the app drives the pointer, `straighten_ui`, since the tool reads the views;
-  hotkey `Shift+S`, icon `Icon::Straighten` / `tabler/wand.svg`): hovering or dragging a
-  box computes a cached live ghost preview (`StraightenPreview`, capped at 128 seed
-  segments for 60 fps on huge boards) rendered by `canvas::draw_straighten_preview`
-  (proposed paths in accent blue with bend dots, stubs/loops to delete in dashed warning
-  red with `×`; already-clean runs stay quiet). Single-click straightens the hovered run;
-  releasing a box (Alt: touching) enters a **review** (`State::Review`): the proposal stays
-  drawn, a click toggles the group under the pointer (`group_at`: its objects or its
-  proposed path) quiet/taken, Enter (`confirm`, from `straighten_ui`) applies the rest in
-  one undo step via `DocCore::straighten_except` (filters the plan by the skipped
-  groups' objects), Esc or a press on nothing drops it, a changed the core's `revision` too.
-  Groups (`StraightenTool::group`) are union-find over the plan's paths and removals
-  sharing a track/wire end, so a stub's removal and the run it hangs on are taken or
-  left together (filtering them apart could leave a stub detached). Nothing to review
-  (no changes) or over `MAX_PREVIEW_SEEDS` seeds: the box applies on release as before.
-  Esc cancels an active box or review first, then returns to Select. Also reachable via
-  `Edit → Straighten connection` (`Action::Straighten`) and the MCP `straighten` tool
-  (`ids`, or `view`/`sheet` with optional `rect`/`crossing` and options).
-  `StraightenOptions` (remembered in `PcbSettings`/`SchSettings` and shown in Properties)
-  toggles `remove_stubs` (dead-end branch stubs at true T-junctions; automatically
-  protects stubs reaching from outside a same-net copper zone into that zone),
-  `remove_loops` (redundant parallel bypass loops) and `chamfer_corners` (board 90° → 45°
-  chamfering; also skips single clean 90° corners in `track_shortcuts` when off). Pass 0
-  peels stubs/loops one at a time shortest-first and merges newly exposed degree-2 chains
-  after each peel so forked dead-end twigs collapse cleanly and exposed corners chamfer
-  in the same pass. `DocCore::straighten_with` returns `StraightenOutcome`.
-  - Board (`plan_tracks` / `straighten_tracks`): pass 0 trims dangling branch stubs (a
-    chain with a track T-junction at one end and open space at the other) and redundant
-    parallel bypass loops (where an alternate same-layer track path within 8 hops and
-    `<= 1.05×` length already connects the endpoints); remaining chains run shortest-first
-    (inside-out for concentric buses) across up to 2 passes so outer tracks see inner
-    tracks' new 45° bevels regardless of selection order, checking `PlacedChain` geometry
-    instead of stale `copper` tracks. For each unlocked straight `line::Line`, snaps
-    off-center pad/via endpoints to the pad/via centre when clean, unwinds self-crossings
-    and acute hairpins (falling back to `router::walkaround_skip` when a knot wraps around
-    an obstacle), shortens staircases/detours (also generating stub-preserving 3-segment
-    candidates for SMD pads and bare T-junctions; requiring a `max(2× clearance, 3/4×
-    width)` comfort margin around non-endpoint pads, vias and holes whenever the original
-    route already kept more room, and preferring the wider-clearance side among
-    equal-length shortcuts), aligns off-angle segments to 0°/45°/90° (sliding vertices
-    along neighbour octilinear rays or falling back to a 2-segment dog-leg), and chamfers
-    90° corners at 45° (IPC-2221): sweeps outward from the corner to find the first
-    obstacle (hole, pad, via, keepout or track). When that obstacle is a parallel 45°
-    track running alongside the straight legs, preserves the exact same centreline spacing
-    through the 45° section; otherwise places the bevel midway between the 90° corner and
-    the obstacle (`k_max / 2`, down to `width / 4` min 10 µm), or takes the full leg when
-    clear; preserves orthogonal exit stubs past rectangular/oval SMD pad edges when room
-    exists (IPC-2221/DFM) and never introduces an acute (< 90°) acid-trap angle against
-    other tracks meeting a bare track-to-track T-junction endpoint (keeping a `width +
-    clearance` straight stub into the junction, without blocking daisy-chained pads or
-    vias). Every step passes
-    `route_check::check_with` (including `BoardConnectivity::npth_holes`), avoids pulling
-    across non-endpoint pads/vias even on the same net, and is committed atomically with
-    any `Command::Delete` via `execute_then` (one undo step, one `segment_tidy` pass).
-  - Schematic (`plan_wires` / `straighten_wires`): strictly orthogonal (0°/90°); trims
-    dangling wire/bus branch stubs and redundant wire bypass loops (same bounded alternate
-    path check). Chains stop at pins, sheet pins, bus entries, branches, tees, labels,
-    power flags, no-connects and junctions (segments with one strictly inside are pinned)
-    so nothing attached detaches. Refuses any touch to other anchors/wire ends, inner
-    vertices on other wires, collinear overlaps and wire–bus touches; scores candidates to
-    avoid symbol/sheet bodies, bad or non-axial pin exits (generating 2.54 mm axial exit
-    stubs), crossings, corners, off-grid corners (snapping generated Z/U-bends to the
-    1.27 mm grid), length and deviation; committed atomically with any `Command::Delete`
-    via `execute_then` (tidied once by `segment_tidy`).
+- **Straightening** (`straighten`, `view::straighten_tool`): tidies existing chains, as
+  a plan (`plan_tracks_with` / `plan_wires_with` → paths for `SetTrackPaths` /
+  `SetWirePaths`, ids to `Delete`) that `DocCore::straighten_except` runs in one
+  `execute_then` (one undo step, one `segment_tidy`). `StraightenOptions`: `remove_stubs`,
+  `remove_loops` (both off by default: deleting is opt-in; tests use `ALL`),
+  `chamfer_corners`.
+  - Board: per unlocked straight `line::Line`, shortest first, two passes over a
+    selection so concentric buses see each other's new bevels (`PlacedChain`, not the
+    stale `copper`). Snaps off-centre pad ends, unwinds knots (`router::walkaround_skip`
+    as fallback), shortens staircases, aligns to 45°/90°, chamfers corners (midway to the
+    first obstacle, or matching a parallel 45° neighbour's spacing), keeping SMD pad
+    exits straight and avoiding acute angles at T-junctions. Every candidate passes
+    `route_check::check_with` plus a comfort margin to pads, vias and holes it didn't
+    already crowd. Stubs: a T-junction at one end and nothing at the other (a same-net
+    zone counts as something); loops: another same-layer path ≤ 1.05× as long within 8
+    hops (width ignored, on purpose: the preview shows it).
+  - Schematic: orthogonal only, chains stop at anything attached (pins, labels,
+    junctions, tees, …); candidates are refused if they touch other wires or anchors, and
+    scored on bodies crossed, axial pin exits, corners, the 1.27 mm grid and length.
+  - Tool: hover previews (`StraightenPreview`, cached by revision, options, targets); a
+    click applies. A box goes to `State::Review`: changes are grouped by shared ends
+    (union-find, so a stub's removal and its run go together), a click toggles a group,
+    Enter applies the rest (`confirm`). Over `MAX_PREVIEW_SEEDS` (128) segments there's
+    no preview: `State::Large`, the app asks (`take_large` → `Deferred::StraightenMany`)
+    and then `confirm`s or `cancel`s. Also `Action::Straighten` on a selection and MCP
+    `straighten`.
 - **The Route tool with the router:** in Shove and Walk around (`route::Route::routed`,
   Shift forces Highlight) the router's path is the ghost and what a click adds (straight
   segments; the leg's own, arcs included, if unchanged); stopping short shows a marker

@@ -82,9 +82,10 @@ same steps; typing a width there takes any value. Under the field, **Use net cla
 (on by default) gives each track its net's class width instead, and the field shows the
 width being laid; changing the width with the wheel turns it off. The **Straighten** tool
 (**⇧S**; or **Edit → Straighten connection** on a selection) cleans up existing tracks on a
-single click or across a dragged box (which you review and confirm with Enter, leaving out runs you don't want), with options in Properties to toggle dangling stub
-removal, redundant loop removal and 45° corner chamfering while keeping orthogonal SMD pad
-exits, parallel bus spacing and clearances intact. **Edit → Round track corners** rounds
+single click or across a dragged box (which you review and confirm with Enter, leaving out
+runs you don't want). It keeps orthogonal SMD pad exits, parallel bus spacing and
+clearances intact; options in Properties chamfer 90° corners (on by default) and remove
+dangling stubs and redundant loops (off by default). **Edit → Round track corners** rounds
 the corners between the selected tracks with the Route tool's corner radius.
 
 ### Net classes
@@ -121,7 +122,8 @@ mode; DRC then flags it. To go straight through what's in the way, switch to Hig
 mode (Shift+M).
 
 The rules checked while routing and placing vias: clearance to other nets' pads, tracks
-and vias, keepouts and the board outline.
+and vias, to non-plated holes (mounting holes, pegs), keepouts and the board outline. DRC
+checks the clearance to non-plated holes too.
 
 ### Drag with shove
 
