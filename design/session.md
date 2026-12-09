@@ -3,9 +3,8 @@
 ## Session (`session`)
 
 What one open project is, without a GUI: a crate on `view`, `sim`, `kicad` and `easyeda`,
-below `mcp` and `app`. The shells (the app's window, the MCP host without one) each used
-to hold a copy of this state; it moves here piece by piece, so both drive the same code
-and it is tested without a window. Several windows of a project will share one session,
+below `mcp` and `app`. The shells (the app, the MCP host without a window) drive the same
+code, and it is tested without a window. The windows of a project share one session,
 several projects are several sessions: nothing in here may be per window (cameras,
 selections, tabs, panel state) or reach for egui.
 
@@ -14,13 +13,12 @@ selections, tabs, panel state) or reach for egui.
   built-in library first, the project's library files and unsaved ones, `missing`,
   `sync` after `view::project_libs`). A library's key stays while it is loaded; shells
   keep their own state by it. `mcp::HeadlessHost` holds a `session` and the app does
-  (`PcbApp::session`); `mcp::library::respond` works on a `Workspace {session,
-  offscreen}`, the same code for both (the `Libraries` trait with an implementation per
-  host is gone).
+  (`ProjectState::session`); `mcp::library::respond` works on a `Workspace {session,
+  offscreen}`, the same code for both.
 - `Session::import_into` puts imported symbols, footprints and parts into a loaded
   library (by key, else a new unsaved one with a free name): the app's import windows
   and the headless host's KiCad and LCSC imports use it. `imports::lcsc_fetch` fetches
-  and converts LCSC parts (the app's import window ran it from `mcp` before).
+  and converts LCSC parts.
 - Two sources of parts are the process's, not a project's (one each, shared by windows
   and agents; GUI-free, in this crate):
   - `KicadLibraries`: the folders searched (the settings', the command line's, then the
@@ -37,9 +35,9 @@ selections, tabs, panel state) or reach for egui.
   - `lcsc::Lcsc` (desktop only): searches, fetches and conversions as background jobs.
     The app holds an `Arc` of it (a new one when the settings move its cache), the
     import window's LCSC page another.
-  MCP `Responder`s are no longer in window structs: `app::Agent` keeps the agents
-  waiting for a download (`kicad_downloaded`) and their LCSC imports being fetched
-  (`lcsc_fetched`), and the app inserts and answers when they are done.
+  `app::Agent` keeps the agents' `Responder`s waiting for a download
+  (`kicad_downloaded`) and their LCSC imports being fetched (`lcsc_fetched`), and the
+  app inserts and answers when they are done.
 - `session::background` is the job helper (a thread; in the browser run at once).
 - A view's selection is its `view::Interaction` (also the grid and a drag going on;
   `Interaction::for_view` has an editor's usual grid). It is a window's: the app keeps
@@ -54,25 +52,25 @@ selections, tabs, panel state) or reach for egui.
   answer later. Library requests are answered at once in the app too (they change the
   session, not tabs: the app's `sync_libraries` after `Agent::process` brings its tab
   lists in line).
-- The app's side of a library is `library::LibTabs` (its item tabs, by key;
-  `project_tabs` for the Project Library, key `PROJECT_LIB`). `LibraryEditor<'a>` and
-  `LibraryRef<'a>` pair a session library with its tabs for the length of a borrow
-  (`library::editors` / `refs`, `PcbApp::lib` / `lib_ref` / `all_libs` …); they deref to
-  the tabs. Gotchas: `editors` first brings the tab lists in line with the loaded
+- The app's side of a library is `library::LibTabs` (a window's item tabs of it, by
+  key, in `WindowState::lib_tabs`; `project_tabs` for the Project Library, key
+  `PROJECT_LIB`). `LibraryEditor<'a>` and `LibraryRef<'a>` pair a session library with
+  its tabs for the length of a borrow (`library::editors` / `refs`, `WindowCtx::lib` /
+  `lib_ref` / `all_libs` …); they deref to the tabs. Gotchas: `editors` first brings the tab lists in line with the loaded
   libraries (`reconcile_tabs` after anything loads or unloads one: `refs` skips a
   library without a list); a pair borrows all of `self` through the helper methods, so
-  next to another field in use, pair the fields (`library::refs(&self.session.libraries,
-  &self.lib_tabs)`) or use the session's libraries directly when only the documents
+  next to another field in use, pair the fields
+  (`library::refs(&self.proj.session.libraries, &self.win.lib_tabs)`) or use the session's libraries directly when only the documents
   matter. Methods that hand out something living as long as the borrow take the pair by
   value (`LibraryRef::tabs`, `LibraryEditor::into_editor`).
 - `Session::sim` is the `SimRunner`: the simulation runs. ngspice as found (once per
   settings), the `sim::Session` (the run going on, results), Run all's queue and how the
   batch went, failed attempts, which results are out of date (`check_stale`, at most
   once a second) and the tuned values runs use (`Tuner`, a dragged control;
-  `overrides`). Replacing the project clears it. The app's `SimPanel` is the panel's
-  widget state only (the analysis shown, plots' views, filters, the overlay cache);
+  `overrides`). Replacing the project clears it. The app's `SimPanel` (per window) is
+  the panel's widget state only (the analysis shown, plots' views, filters, the overlay cache);
   `sim_ui::SimUi {runner, state}` pairs it with the session's runner for the length of
-  a borrow (`SimUi::of(&mut self.session.sim, &mut self.sim)`), and the methods that
+  a borrow (`SimUi::of(&mut self.proj.session.sim, &mut self.win.sim)`), and the methods that
   show or drive runs are its (`ui`, `poll`, `overlay`, `tune_run` …; `plot_ui` and
   `tune_ui` take it). What needs no runner stays on `SimPanel` (`current`,
   `toggle_probe`, the forms). An agent's run (`mcp::simulation`) starts on the
@@ -88,9 +86,10 @@ selections, tabs, panel state) or reach for egui.
 - The `Host` trait is implemented by the app and the headless host. `document()` is
   read-only and `document_mut()` mutable, so requests can read the document while
   holding `libraries()` references (no library clones). `render_scene` takes an
-  optional camera (the simulation plot is drawn in pixels). `Request` variants
-  are handled in `describe` and `respond` (`host.rs`). Library requests may answer later
-  (`agent::Job`) because they can add tabs.
+  optional camera (the simulation plot is drawn in pixels). `Request` variants are
+  handled in `describe` and `respond` (`host.rs`). In the app, KiCad library imports
+  and a KiCad project replacing the open one answer later (`agent::Job`): they open tabs
+  or ask about unsaved changes first.
 - `execute` takes a batch of commands (one undo step, all-or-nothing) and advertises the
   full command JSON schema. Commands arrive as JSON and are parsed one by one just
   before they run (`run_commands`), so `sheet` / `parent` given by name or path can

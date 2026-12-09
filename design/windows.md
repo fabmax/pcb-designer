@@ -1,5 +1,10 @@
 # Windows of a project
 
+A project can have several windows and the process several projects. This file is how
+they share state and work; what one window shows is in [app.md](app.md).
+
+## Structure
+
 - `PcbApp { shared: Arc<Mutex<Shared { app: AppState, projects: Vec<ProjectState> }>>,
   win: WindowState, project: u64, more: Vec<Arc<Mutex<OtherWindow { win, project, closed
   }>>> }`: what the process has once (settings, keymap, agent server, KiCad and LCSC
@@ -42,6 +47,23 @@
   whichever window draws brings it up to date, waiting while any window is busy
   (`ProjectState::busy`, a set of windows), so the window whose drag ends catches up
   even when the lead idles.
+- Two roles: the **lead** of a project (`WindowCtx::lead`, `ProjectState::lead`: its
+  agents' calls, simulations, LCSC imports, recovery offers, unsaved-changes questions)
+  and the process's **first** window (`WindowCtx::first`, the root viewport: KiCad
+  catalog results, startup recovery offers, reopening, the dev script). The first is
+  always its project's lead. The settings window is in neither: it shows in the window
+  it was opened from (`AppState::settings_in`, set by `show_settings`, the only way to
+  open it; `dialog_window` picks).
+  What it changes reaches every project: the style and settings epochs repaint all
+  windows (`repaint_all_windows`; `wake_on_change` only wakes the project's own), and
+  each project's `SimRunner` finds ngspice again when the settings it was found with
+  differ. Ask which of the two a once-per-frame piece of work is before gating it.
+- **The process's stays the process's:** the display unit (`units::UNIT`),
+  `kicad_import::LCSC_ON`, the colour settings (`theme::set_styles`). Don't give
+  these a meaning per window or per project.
+
+## Waking and following
+
 - Windows draw only when they need to, so they wake each other: `wake_on_change`
   hashes what the windows show of the shared state (`WindowCtx::marks`: the core's
   revision, log and derived generations, path and modified flag, the libraries'
@@ -55,26 +77,41 @@
   only (agents, KiCad catalog); what it changes reaches the others through `marks`. A
   window that is covered or minimised gets no frames from eframe; the first's `ui` still
   runs while any of the project's windows shows.
-- Two roles: the **lead** of a project (`WindowCtx::lead`, `ProjectState::lead`: its
-  agents' calls, simulations, LCSC imports, recovery offers, unsaved-changes questions)
-  and the process's **first** window (`WindowCtx::first`, the root viewport: KiCad
-  catalog results, startup recovery offers, reopening, the dev script). The first is
-  always its project's lead. The settings window is in neither: it shows in the window
-  it was opened from (`AppState::settings_in`, set by `show_settings`, the only way to
-  open it; `dialog_window` picks).
-  What it changes reaches every project: the style and settings epochs repaint all
-  windows (`repaint_all_windows`; `wake_on_change` only wakes the project's own), and
-  each project's `SimRunner` finds ngspice again when the settings it was found with
-  differ. Ask which of the two a
-  once-per-frame piece of work is before gating it.
-- The workspace file keeps the other windows in `Workspace::more`, each a `Workspace`
-  of its own (tabs, cameras, panels, frame; no `tools`). `PcbApp::ui` brings
-  `ProjectState::other_windows` up to date every frame, since the lead writes the file
-  and can't reach the other windows; `restore_workspace` opens them again
-  (`restore_window` on a `WindowCtx` of the new window, `WindowState::opens_at` for its
-  frame; not in scripted runs). A window whose tabs are all gone isn't opened. Only the
-  lead writes the file: `save_workspace` in another window asks it (`for_lead`), else
-  that window's frame and panels would become the lead's and the others be lost.
+- Between windows: edits need nothing (every window's `ViewSet` follows the core). The
+  selection is passed on: `sync_selection` publishes a selection made in a window as
+  `ProjectState::selected` (`Selected {seq, window, from, selection}`), and every other
+  window shows it (`show_selection`, the same cross-probe as inside a window; its own
+  `from` view takes the selection itself). Colours: a settings change bumps
+  `AppState::style_epoch`, a window behind redraws (`follow_style`). Busy: each window
+  reports itself in `ProjectState::busy` (by viewport id).
+- Keys: each viewport gets its own input, and `raw_input_hook` sees every window's
+  (`raw.viewport_id`): the dev script goes into the first's, the pointer filter is per
+  window (`AppState::pointer_filters`). The native menu (macOS) is the process's: it
+  shows the menus of the window with the keyboard (`AppState::focused`), its commands go
+  to that window (`menu_cmds`), and its key equivalents go into that window's input
+  when the hook is for it, else are queued for it (`menu_keys`, put into its input in
+  `begin_frame`) and it is woken.
+- Ids: `crate::ids::unique` instead of `egui::Id::unique` (the window drawn is mixed
+  in; `ids::set_window` at the start of each window's frame). Ids from a `Ui` need
+  nothing: every viewport's root `Ui` has its own id, and panels hang off it.
+- The canvases: `CanvasResources` (one renderer, a GPU scene per canvas id) are in
+  egui-wgpu's callback resources, which all viewports share. A scene uploads only its
+  changes, so a canvas has to have had all of it first: a moved tab's `Pane` takes its
+  canvas along and the window it left makes a new one for the same scene. A canvas
+  remembers which scene its GPU copy is of (`Canvas::fed`, `Scene::take_upload_for`)
+  and gets the whole scene when that changes.
+- **What a window costs:** `PCB_DESIGNER_FRAME_STATS=1` prints each window's frame
+  times when a `--screenshot` run ends. `--release --stress 10000 --no-vsync`,
+  dragging a symbol in the first window with the board in a second (`window board`),
+  on the machine this was built on: frames 8.3 ms apart (p50) with one window; with
+  two, 25 ms with immediate viewports (the second's paint and present ran inside the
+  first's frame) and 8.7 ms with deferred ones (the board window drew 57 times, when
+  the drag moved something, instead of 278). For comparison, `edit_bench` with one
+  window: dragging one symbol 0.63 ms a frame (p50), one footprint with connectivity
+  3.1 ms, rotating all 10k about 275 ms.
+
+## Work for the project
+
 - What is about the project as a whole is the lead's to carry out, because the
   workspace and the close flow are there: another window queues it with `for_lead`
   (closures in `ProjectState::window_cmds`, run in that window's `begin_frame`;
@@ -103,6 +140,9 @@
   leaves is the project's (`project_action`: undo, redo, save, and the selection
   commands that say why they don't apply). A library's tab takes everything (other
   editors' keys do nothing there) and saves its own library.
+
+## Tabs between windows
+
 - Tabs move with `move_tab(tab, to)` (`Action::MoveTabToWindow`, no default key; View
   menu and the tab's context menu through `Deferred::MoveTab`). `take_tab` removes it
   as a `MovedTab` with what is the tab's but kept per window (a view's `Pane`: camera,
@@ -136,29 +176,14 @@
 - Windows are numbered (`WindowState::number`, 1 for the first; `ProjectState::windows`
   lists the open ones with numbers, rebuilt by `follow_windows`): the title gets
   " — Window N" (`window_name`), the tab menu's "Move to window" lists the others.
-- Between windows: edits need nothing (every window's `ViewSet` follows the core). The
-  selection is passed on: `sync_selection` publishes a selection made in a window as
-  `ProjectState::selected` (`Selected {seq, window, from, selection}`), and every other
-  window shows it (`show_selection`, the same cross-probe as inside a window; its own
-  `from` view takes the selection itself). Colours: a settings change bumps
-  `AppState::style_epoch`, a window behind redraws (`follow_style`). Busy: each window
-  reports itself in `ProjectState::busy` (by viewport id).
-- Keys: each viewport gets its own input, and `raw_input_hook` sees every window's
-  (`raw.viewport_id`): the dev script goes into the first's, the pointer filter is per
-  window (`AppState::pointer_filters`). The native menu (macOS) is the process's: it
-  shows the menus of the window with the keyboard (`AppState::focused`), its commands go
-  to that window (`menu_cmds`), and its key equivalents go into that window's input
-  when the hook is for it, else are queued for it (`menu_keys`, put into its input in
-  `begin_frame`) and it is woken.
-- Ids: `crate::ids::unique` instead of `egui::Id::unique` (the window drawn is mixed
-  in; `ids::set_window` at the start of each window's frame). Ids from a `Ui` need
-  nothing: every viewport's root `Ui` has its own id, and panels hang off it.
-- The canvases: `CanvasResources` (one renderer, a GPU scene per canvas id) are in
-  egui-wgpu's callback resources, which all viewports share. A scene uploads only its
-  changes, so a canvas has to have had all of it first: a moved tab's `Pane` takes its
-  canvas along and the window it left makes a new one for the same scene. A canvas
-  remembers which scene its GPU copy is of (`Canvas::fed`, `Scene::take_upload_for`)
-  and gets the whole scene when that changes.
+- The workspace file keeps the other windows in `Workspace::more`, each a `Workspace`
+  of its own (tabs, cameras, panels, frame; no `tools`). `PcbApp::ui` brings
+  `ProjectState::other_windows` up to date every frame, since the lead writes the file
+  and can't reach the other windows; `restore_workspace` opens them again
+  (`restore_window` on a `WindowCtx` of the new window, `WindowState::opens_at` for its
+  frame; not in scripted runs). A window whose tabs are all gone isn't opened. Only the
+  lead writes the file: `save_workspace` in another window asks it (`for_lead`), else
+  that window's frame and panels would become the lead's and the others be lost.
 
 ## Several projects
 
@@ -198,61 +223,50 @@
   an offer for a project shows in its lead. Offers for a project that closed go.
 - Agents: see [session.md](session.md), "Several projects in the app".
 
+## Testing
+
+- Checked so far: the first window by `--script`; a second window's drawing, the
+  selection passed between windows and windows restored from the workspace file by
+  capturing them; by hand on macOS: a second window, tear-off and drops onto another
+  window, the first coming to the front for its dialogs, several projects (New
+  window, Open in a new window, the swap also across screens of different scale,
+  closing one, Quit with unsaved changes, reopening at start, recovery offers),
+  agents' calls by project. Not checked: Windows and Linux (the Windows branch of
+  `main_menu` for a window without our title bar has never been compiled; the swap),
+  and writing the windows into the workspace file on a real quit.
+
 ## Later
 
 Things decided to do later. Remove an entry when it's done; add what a change defers.
 
-- Several windows and projects, the rest (above and "Several
-  projects" have what is there):
-  - On Windows the other windows keep the system's title bar with the egui menu bar
-    under it (macOS has our strip in every window). `win_title_bar.rs` needs the
-    window's `HWND` (only the first has an `eframe::Frame`; `GetActiveWindow` while the
-    viewport is focused would find it, as macOS's strip finds its `NSWindow`) and keeps
-    the strip's layout and button state in one global the subclass reads: it would
-    become a map by `HWND`. Can't be built on macOS (`ring` wants the Windows SDK
-    headers); do it on Windows. The swap moves another project's window into the root,
-    so there it gains our title bar.
-  - A window for a moved tab opens at a fixed size (`SECOND_WINDOW`) when it has no
-    frame of its own (Move tab to new window; a tear-off is placed at the drop).
-  - A tab dropped onto another window goes into a tab group, not a split; the target
-    isn't raised while hovered.
-  - Recovery offers for a project show in its main window and startup ones in the
-    first, not where the user is. Native file dialogs aren't attached to a window.
-  - Agents see the selection and cameras of their project's main window (`AppHost`),
-    not of the window used last. The Agent activity panel doesn't say which project a
-    call was for.
-  - Closing a window other than a project's main one closes its tabs instead of
-    handing them back to the main window.
-  - `--script`, `--screenshot` and `--select` drive the first window only (the
-    script's `window board` moves a tab out; there's no step for New window or a second
-    project), so what happens inside another window is checked by hand (capture one
-    with `screencapture -l ID`; the ids come from `CGWindowListCopyWindowInfo`; System
-    Events' `keystroke`, its windows' close buttons and posted `CGEvent` clicks reach a
-    raised window; a capture of a covered window is its last frame).
-  - What a window costs: `PCB_DESIGNER_FRAME_STATS=1` prints each window's frame
-    times when a `--screenshot` run ends. `--release --stress 10000 --no-vsync`,
-    dragging a symbol in the first window with the board in a second (`window board`),
-    on the machine this was built on: frames 8.3 ms apart (p50) with one window; with
-    two, 25 ms with immediate viewports (the second's paint and present ran inside the
-    first's frame) and 8.7 ms with deferred ones (the board window drew 57 times, when
-    the drag moved something, instead of 278). For comparison, `edit_bench` with one
-    window: dragging one symbol 0.63 ms a frame (p50), one footprint with connectivity
-    3.1 ms, rotating all 10k about 275 ms.
-  - An edit made in one window redraws all the project's windows (each in its own
-    frame). Throttling the others while a drag goes on (`request_repaint_after`) would
-    save more, at the cost of a less live view there.
-  - Checked so far: the first window by `--script`; a second window's drawing, the
-    selection passed between windows and windows restored from the workspace file by
-    capturing them; by hand on macOS: a second window, tear-off and drops onto another
-    window, the first coming to the front for its dialogs, several projects (New
-    window, Open in a new window, the swap also across screens of different scale,
-    closing one, Quit with unsaved changes, reopening at start, recovery offers),
-    agents' calls by project. Not checked: Windows and Linux (the Windows branch of
-    `main_menu` for a window without our title bar has never been compiled; the swap),
-    and writing the windows into the workspace file on a real quit.
-  - What is the process's stays the process's: the display unit (`units::UNIT`),
-    `kicad_import::LCSC_ON`, the colour settings (`theme::set_styles`). Don't give
-    these a meaning per window or per project.
-  - One route preview per core: a second window starting to route drops the first's.
-  - One process: a crash takes every open project down (separate processes isolated
-    them); recovery copies are per project.
+- On Windows the other windows keep the system's title bar with the egui menu bar
+  under it (macOS has our strip in every window). `win_title_bar.rs` needs the
+  window's `HWND` (only the first has an `eframe::Frame`; `GetActiveWindow` while the
+  viewport is focused would find it, as macOS's strip finds its `NSWindow`) and keeps
+  the strip's layout and button state in one global the subclass reads: it would
+  become a map by `HWND`. Can't be built on macOS (`ring` wants the Windows SDK
+  headers); do it on Windows. The swap moves another project's window into the root,
+  so there it gains our title bar.
+- A window for a moved tab opens at a fixed size (`SECOND_WINDOW`) when it has no
+  frame of its own (Move tab to new window; a tear-off is placed at the drop).
+- A tab dropped onto another window goes into a tab group, not a split; the target
+  isn't raised while hovered.
+- Recovery offers for a project show in its main window and startup ones in the
+  first, not where the user is. Native file dialogs aren't attached to a window.
+- Agents see the selection and cameras of their project's main window (`AppHost`),
+  not of the window used last. The Agent activity panel doesn't say which project a
+  call was for.
+- Closing a window other than a project's main one closes its tabs instead of
+  handing them back to the main window.
+- `--script`, `--screenshot` and `--select` drive the first window only (the
+  script's `window board` moves a tab out; there's no step for New window or a second
+  project), so what happens inside another window is checked by hand (capture one
+  with `screencapture -l ID`; the ids come from `CGWindowListCopyWindowInfo`; System
+  Events' `keystroke`, its windows' close buttons and posted `CGEvent` clicks reach a
+  raised window; a capture of a covered window is its last frame).
+- An edit made in one window redraws all the project's windows (each in its own
+  frame). Throttling the others while a drag goes on (`request_repaint_after`) would
+  save more, at the cost of a less live view there.
+- One route preview per core: a second window starting to route drops the first's.
+- One process: a crash takes every open project down (separate processes isolated
+  them); recovery copies are per project.

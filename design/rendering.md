@@ -14,20 +14,23 @@
   translucency (`offscreen::fills_have_no_seams`).
 - Polygons: ear clipping (`render::tess`) for small ones, i_triangle for zone fills
   (holes, O(n log n); earcut took 1.9 s on a fill with thousands of holes).
-- Text (`font`): JetBrains Mono Regular and Bold, embedded (`render/fonts`, SIL OFL;
-  the app stays MIT/Apache). `ttf-parser` reads outlines; each glyph is flattened (2
-  font units tolerance), cleaned with i_overlay (non-zero) and triangulated with
-  i_triangle once, cached per weight and char (`glyph`), and placed per text
-  (`Placement`: anchor, cap height, rotation, alignment, weight, mirror) as triangles
-  (`text_triangles`, the view) or outlines (`text_shapes`, Gerber). `Text.size` is the
-  cap height; lines are `line_spacing()` apart (the font's ascender − descender + gap);
-  Bottom = last baseline, Top = first cap top. `text_box` (advances, descender to cap
-  top) is the hit box and the editor's frame. No shaping or kerning; missing chars get
-  `.notdef`. Both weights share the layout functions (monospace: same advances;
-  a test checks). `Text.bold` replaced the stroke width: board and footprint texts
-  default to Bold, KiCad board imports are Bold, schematic ones follow `(bold yes)`.
-  Cost: a glyph is ~20–60 triangles, so texts are most of the stress scenes' instances
-  (see Performance).
+- **Text** (the `font` crate, re-exported as `render::font`, so what lays text out
+  without drawing it needs no GPU: DRC's copper text boxes, Gerber, the KiCad export):
+  JetBrains Mono Regular and Bold, embedded (`crates/font/fonts`, SIL OFL; the app stays
+  MIT/Apache). `ttf-parser` reads outlines; each glyph is flattened (2 font units
+  tolerance), cleaned with i_overlay (non-zero) and triangulated with i_triangle once,
+  cached per weight and char (`glyph`), and placed per text (`Placement`: anchor, cap
+  height, rotation, alignment, weight, mirror) as triangles (`text_triangles`, the view)
+  or outlines (`text_shapes`, Gerber).
+  - `Text.size` is the cap height; lines are `line_spacing()` apart (the font's ascender
+    − descender + gap); Bottom = last baseline, Top = first cap top. `text_box`
+    (advances, descender to cap top) is the hit box and the editor's frame. No shaping
+    or kerning; missing chars get `.notdef`. Both weights share the layout functions
+    (monospace: same advances; a test checks).
+  - `Text.bold` replaced the stroke width: board and footprint texts default to Bold,
+    KiCad board imports are Bold, schematic ones follow `(bold yes)`.
+  - Cost: a glyph is ~20–60 triangles, so texts are most of the stress scenes' instances
+    (see [performance.md](performance.md)).
 - Background (`fs_grid`): grid dots 1 pt in radius and origin axes 1 pt wide, scaled by
   the uniform's `ppp` (pixels per point) so HiDPI screens don't halve them; major lines
   are a physical pixel. Lines use box-filtered coverage (`line_alpha`): a zero-width line
@@ -36,8 +39,8 @@
   zoomed in (`max_zoom`). `LayerDesc::opacity` scales a layer's alpha via a per-layer
   dynamic uniform buffer (`@group(1) @binding(0)`) and `Scene::set_draw_order` reorders
   draws (`Scene::draw_layers`); `opacity == 0` skips the draw. `LayerDesc::shown_with`
-  ties a layer's visibility to another's (one menu entry for several). Per-layer buffers; only
-  dirty items upload; pan/zoom is a uniform.
+  ties a layer's visibility to another's (one menu entry for several). Per-layer
+  buffers; only dirty items upload; pan/zoom is a uniform.
 - `Scene::set_item` gives up a shrunk item's tail as garbage (else `instance_count`
   drifts from a rebuild). `Scene::snapshot` doesn't consume the incremental upload.
 - `Offscreen` renders to PNG (tests, MCP screenshots, `render_board`, the app icon). Its

@@ -646,8 +646,8 @@ fn images_are_regions_of_their_ink() {
     assert!(!bottom.covers(Point::mm(16.0, 6.0)));
 }
 
-/// Copper texts are obstacles by their box, from font metrics `editor-core` keeps as
-/// constants (it doesn't depend on the renderer): they must match the font.
+/// Copper texts are obstacles by their box, which `editor-core` works out from the
+/// font's metrics: it must match the box the font lays the text out in.
 #[test]
 fn copper_text_boxes_match_the_font() {
     use model::{HAlign, Point, Text, VAlign};
