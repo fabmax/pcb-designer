@@ -252,3 +252,39 @@ fn library_editors_hide_the_original_text_too() {
     v.hide_text_of(None);
     assert_eq!(v.scene.instance_count(), with);
 }
+
+/// A text on a bottom layer reads from below: it is drawn, hit and edited mirrored about
+/// its anchor, where its copper (zone cutouts, clearances) and the Gerber files put it.
+#[test]
+fn bottom_texts_are_mirrored_where_their_copper_is() {
+    for (l, bottom) in [(LayerId::BOTTOM_SILK, true), (LayerId::TOP_SILK, false), (LayerId::inner(1), false)] {
+        assert_eq!(l.is_bottom(), bottom, "{l:?}");
+    }
+    assert!(!LayerId::OUTLINE.is_bottom());
+    let mut doc = Document::new(Project::new("T"));
+    let at = Point::mm(50.0, 50.0);
+    let text = |layer| BoardText { id: Id::new(), layer, text: Text::new("Hello", at, mm(2.0)) };
+    let (top, bottom) = (text(LayerId::TOP_COPPER), text(LayerId::BOTTOM_COPPER));
+    let (top_id, bottom_id) = (top.id, bottom.id);
+    doc.execute(Command::Insert { objects: vec![Object::BoardText(top), Object::BoardText(bottom)] }).unwrap();
+    let board = ViewId::Board;
+    // Left-aligned: the top text runs right of its anchor, the bottom one left of it.
+    let (right, left) = (at + Point::mm(3.0, 1.0), at + Point::mm(-3.0, 1.0));
+    let hits = |p| doc.view(board).hits(doc.project(), p, mm(0.05));
+    assert!(
+        hits(right).contains(&ObjectId::BoardText(top_id)) && !hits(right).contains(&ObjectId::BoardText(bottom_id))
+    );
+    assert!(hits(left).contains(&ObjectId::BoardText(bottom_id)) && !hits(left).contains(&ObjectId::BoardText(top_id)));
+    let copper = editor_core::copper::text_box(&doc.project().board.texts.get(bottom_id).unwrap().text, true).unwrap();
+    assert!(copper.bounds().contains(left), "the copper box is where the text is drawn");
+
+    // Edited in place mirrored too: a click at the left end is at the first character.
+    assert!(doc.begin_text_edit(board, ObjectId::BoardText(bottom_id), left));
+    let (_, e) = doc.text_edit().unwrap();
+    assert!(e.mirror && e.geometry().mirror);
+    doc.with_text_edit(|e| e.click(at + Point::mm(-0.1, 1.0), false));
+    assert_eq!(doc.text_edit().unwrap().1.cursor().0, 0);
+    doc.with_text_edit(|e| e.click(at + Point::mm(-9.0, 1.0), false));
+    assert_eq!(doc.text_edit().unwrap().1.cursor().0, 5);
+    assert!(doc.text_edit().unwrap().1.contains(left));
+}

@@ -54,6 +54,10 @@ text's layer. Drawings and texts on copper have no net and connect nothing: zone
 tracks and the router keep the clearance from them as from copper of another net, and DRC
 checks it (a text by its box).
 
+Texts on bottom layers (Bottom Copper, Bottom Silkscreen, …), part labels included, are
+shown mirrored: they read from below, the way they will be on the board and in the
+Gerber files.
+
 The Image tool (the picture button) places an SVG file, a logo say, on the Top Silkscreen
 or the layer chosen in Properties, copper included (without a net; other copper keeps
 its clearance from the image's whole box). It works like the

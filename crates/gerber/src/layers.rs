@@ -103,10 +103,6 @@ pub fn exported_layers(board: &Board) -> Vec<LayerId> {
     copper
 }
 
-fn is_bottom(layer: LayerId) -> bool {
-    matches!(layer, LayerId::BOTTOM_COPPER | LayerId::BOTTOM_MASK | LayerId::BOTTOM_PASTE | LayerId::BOTTOM_SILK)
-}
-
 /// The Gerber file of one layer. `copper` provides the zone fills.
 pub fn layer_file(project: &Project, copper: &BoardConnectivity, layer: LayerId) -> String {
     let board = &project.board;
@@ -193,18 +189,18 @@ pub fn layer_file(project: &Project, copper: &BoardConnectivity, layer: LayerId)
         // Reference and value texts come from the footprint's own fields (below).
         for ft in fp.texts.iter().filter(|ft| !ft.is_field() && ft.board_layer(inst.side) == layer) {
             let text = model::fill_fields(&ft.text.text, refdes, value);
-            write_text(&mut w, &ft.text.transformed(&t).upright(), &text, is_bottom(layer), text_function(layer));
+            write_text(&mut w, &ft.text.transformed(&t).upright(), &text, layer.is_bottom(), text_function(layer));
         }
     }
     for field in project.placed_fields().filter(|f| f.layer == layer) {
-        write_text(&mut w, &field.text, &field.text.text, is_bottom(layer), text_function(layer));
+        write_text(&mut w, &field.text, &field.text.text, layer.is_bottom(), text_function(layer));
     }
 
     for g in board.graphics.iter().filter(|g| g.layer == layer) {
         write_shape(&mut w, &g.shape, graphic_function(layer));
     }
     for bt in board.texts.iter().filter(|t| t.layer == layer) {
-        write_text(&mut w, &bt.text, &bt.text.text, is_bottom(layer), text_function(layer));
+        write_text(&mut w, &bt.text, &bt.text.text, layer.is_bottom(), text_function(layer));
     }
     for im in board.images.iter().filter(|i| i.layer == layer) {
         // Images without a usable SVG leave no mark (the DRC reports them).

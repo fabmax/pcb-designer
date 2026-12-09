@@ -1087,7 +1087,8 @@ impl View {
                 }
                 PcbGhost::Text { layer: l, ref text } => {
                     let mut p = Painter::new(&self.style);
-                    p.text(layer, text, self.style.board_layer_color(l).with_alpha(0x90), &|s| s.to_string(), false);
+                    let color = self.style.board_layer_color(l).with_alpha(0x90);
+                    p.board_text(layer, l, text, color, &|s| s.to_string(), false);
                     out.extend(p.out);
                 }
                 PcbGhost::Target(p) => out.push((
@@ -1529,7 +1530,7 @@ impl View {
     // Drawing
 
     /// The object's own text as drawn (a label's name, a field's reference) and its colour.
-    pub fn object_text(&self, project: &Project, id: ObjectId) -> Option<(Text, Color)> {
+    pub fn object_text(&self, project: &Project, id: ObjectId) -> Option<crate::draw::DrawnText> {
         let mut p = Painter::new(&self.style);
         self.draw_object(project, id, &mut p);
         p.texts.into_iter().next()
@@ -1717,7 +1718,14 @@ impl View {
                 .get(i)
                 .map(|t| {
                     if let Some(&layer) = l.map.get(&t.layer) {
-                        p.text(layer, &t.text, p.style.board_layer_color(t.layer), &|s| s.to_string(), true);
+                        p.board_text(
+                            layer,
+                            t.layer,
+                            &t.text,
+                            p.style.board_layer_color(t.layer),
+                            &|s| s.to_string(),
+                            true,
+                        );
                     }
                 })
                 .is_some(),
@@ -2335,7 +2343,7 @@ fn draw_field(project: &Project, field: &FootprintField, l: &BoardLayers, p: &mu
     let Some(placed) = project.placed_field(field) else { return false };
     let Some(&rl) = l.map.get(&placed.layer) else { return false };
     let start = p.out.len();
-    p.text(rl, &placed.text, p.style.board_layer_color(placed.layer), &|s| s.to_string(), true);
+    p.board_text(rl, placed.layer, &placed.text, p.style.board_layer_color(placed.layer), &|s| s.to_string(), true);
     if is_dnp(project, placed.footprint.component) {
         p.fade(start);
     }
@@ -2422,8 +2430,9 @@ fn draw_footprint_at(
     for ft in fp.texts.iter().filter(|ft| with_fields || !ft.is_field()) {
         let layer = ft.board_layer(side);
         if let Some(&rl) = l.map.get(&layer) {
-            p.text(
+            p.board_text(
                 rl,
+                layer,
                 &ft.text.transformed(&t).upright(),
                 p.style.board_layer_color(layer),
                 &|s| substitute(s, refdes, value),

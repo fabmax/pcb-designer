@@ -266,7 +266,8 @@ impl ViewSet {
     pub fn begin_text_edit(&mut self, core: &mut DocCore, view: ViewId, id: ObjectId, at: Point) -> bool {
         self.commit_text_edit(core).ok();
         let project = core.project();
-        let Some((shape, color)) = self.view(core, view).object_text(project, id) else { return false };
+        let Some(drawn) = self.view(core, view).object_text(project, id) else { return false };
+        let (shape, color) = (drawn.text, drawn.color);
         let s = &project.schematic;
         let (target, text) = match id {
             ObjectId::SchText(i) => (TextTarget::SchText(i), s.texts.get(i).map(|t| t.text.text.clone())),
@@ -290,7 +291,7 @@ impl ViewSet {
             _ => return false,
         };
         let Some(text) = text else { return false };
-        let edit = TextEdit::new(target, text, shape);
+        let edit = TextEdit::new(target, text, shape).mirrored(drawn.mirror);
         if matches!(id, ObjectId::Sheet(_)) && !edit.contains(at) {
             return false;
         }
@@ -305,11 +306,12 @@ impl ViewSet {
         self.commit_text_edit(core).ok();
         // In the colour its kind has in that view.
         let style = self.view(core, new.view).style();
-        let color = match &new.target {
-            TextTarget::NewBoardText(t) => style.board_layer_color(t.layer),
-            _ => style.pal().sch_text,
+        let (color, mirror) = match &new.target {
+            TextTarget::NewBoardText(t) => (style.board_layer_color(t.layer), t.layer.is_bottom()),
+            _ => (style.pal().sch_text, false),
         };
-        self.text_edit = Some((new.view, TextEdit::new(new.target, String::new(), new.shape), color));
+        let edit = TextEdit::new(new.target, String::new(), new.shape).mirrored(mirror);
+        self.text_edit = Some((new.view, edit, color));
         self.show_text_edit();
     }
 

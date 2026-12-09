@@ -239,6 +239,10 @@ router behind the Route tool are in [connectivity.md](connectivity.md).
     or the two layers with `via_pair`). Via: span `via_span`.
   - Drawings are `BoardGraphic`s on `line_layer` (top silk; F other side), snapping like
     Measure (`BoardSnap`). Text: layer, F → `LayerId::other_side`.
+  - Texts on bottom layers (`LayerId::is_bottom`) are drawn mirrored about their anchor
+    (`Painter::board_text`), part labels and footprint texts too, as Gerber and the
+    copper boxes have them. The hit box, the placing ghost and in-place editing
+    (`TextEdit::mirror`, applied in its `world` / `local`) mirror with it.
   - The Text tools hide their ghost while an edit is open.
 - **Corners** (`bend`): corner styles (`Corners`: wires 90°/45°/free, tracks 45°/90°/arc
   45°/arc 90°), the two-leg `path`, `segments` (arc styles round the corner with
@@ -407,6 +411,10 @@ Things decided to do later. Remove an entry when it's done; add what a change de
 - Custom power symbols: power ports drawn from a symbol of their own (a part flagged
   power, no footprint), for glyphs beyond `PowerStyle`; maps to KiCad custom power
   symbols on import and export.
+
+**Board**
+- A "view from bottom" toggle: the whole board view flipped (mirrored, bottom layers on
+  top), so bottom texts, which are drawn mirrored like the board has them, read normally.
 
 **Images**
 - DRC of text stroke widths (glyphs thinner than the silkscreen minimum at small,

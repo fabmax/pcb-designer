@@ -23,8 +23,8 @@
 - Dashed outlines are written as their dashes (`Shape::dashes`, a draw or arc each; a
   dot is a zero-length draw).
 - Text is written as regions, one per glyph outline (`font::text_shapes`, holes
-  bridged like zone fills), mirrored around its anchor on bottom layers (the editor
-  never mirrors text). Glyphs are placed relative to the anchor in f32 and offset in nm:
+  bridged like zone fills), mirrored around its anchor on bottom layers
+  (`LayerId::is_bottom`, the one rule the editor's drawing and the copper boxes follow too). Glyphs are placed relative to the anchor in f32 and offset in nm:
   board coordinates are too large for f32 at nm precision.
 - Copper carries X2 object attributes: `.N` (net, from `BoardConnectivity`) on fills,
   tracks, vias and pads, plus `.P` (refdes, pad name) and `.C` on pads of components.

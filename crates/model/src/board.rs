@@ -66,6 +66,12 @@ impl LayerId {
         self.0 <= 63
     }
 
+    /// A bottom-side layer: what is on it reads from below, so its texts are mirrored
+    /// (in the editor, the copper geometry and the Gerber files alike).
+    pub fn is_bottom(self) -> bool {
+        self == LayerId::BOTTOM_COPPER || ((100..=109).contains(&self.0) && self.0 % 2 == 1)
+    }
+
     /// Board layer for a footprint layer on the given side.
     pub fn for_footprint(layer: FootprintLayer, side: Side) -> LayerId {
         let top = side == Side::Top;

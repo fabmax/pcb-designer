@@ -108,6 +108,8 @@ pub struct EditGeometry {
     pub selection: Vec<[Point; 4]>,
     /// The caret: a segment.
     pub caret: (Point, Point),
+    /// The text is mirrored about its anchor (on a bottom board layer).
+    pub mirror: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -117,6 +119,8 @@ pub struct TextEdit {
     pub text: String,
     /// How it is drawn: position, size, rotation, alignment (its `text` is unused).
     pub shape: Text,
+    /// Drawn mirrored about its anchor (on a bottom board layer), as the text is.
+    pub mirror: bool,
     caret: usize,
     anchor: usize,
     original: String,
@@ -126,7 +130,12 @@ impl TextEdit {
     /// Edit `text` for `target`, drawn like `shape`; all of it selected.
     pub fn new(target: TextTarget, text: String, shape: Text) -> TextEdit {
         let n = text.chars().count();
-        TextEdit { target, original: text.clone(), text, shape, caret: n, anchor: 0 }
+        TextEdit { target, original: text.clone(), text, shape, mirror: false, caret: n, anchor: 0 }
+    }
+
+    /// The same, drawn mirrored when `mirror` (a text on a bottom board layer).
+    pub fn mirrored(self, mirror: bool) -> TextEdit {
+        TextEdit { mirror, ..self }
     }
 
     pub fn is_multiline(&self) -> bool {
@@ -328,6 +337,7 @@ impl TextEdit {
 
     /// Local (unrotated, mm, relative to the anchor) → world.
     fn world(&self, x: f32, y: f32) -> Point {
+        let x = if self.mirror { -x } else { x };
         let (s, c) = (self.shape.rotation.radians() as f32).sin_cos();
         let (wx, wy) = (x * c - y * s, x * s + y * c);
         self.shape.pos + Point::mm(wx as f64, wy as f64)
@@ -338,7 +348,8 @@ impl TextEdit {
         let d = p - self.shape.pos;
         let (x, y) = ((d.x as f64 * 1e-6) as f32, (d.y as f64 * 1e-6) as f32);
         let (s, c) = (self.shape.rotation.radians() as f32).sin_cos();
-        (x * c + y * s, -x * s + y * c)
+        let (x, y) = (x * c + y * s, -x * s + y * c);
+        (if self.mirror { -x } else { x }, y)
     }
 
     /// The character index nearest to world point `p`.
@@ -437,6 +448,7 @@ impl TextEdit {
             frame: quad(fx0, fy0, fx1, fy1),
             selection,
             caret,
+            mirror: self.mirror,
         }
     }
 
@@ -549,7 +561,7 @@ pub(crate) fn draw(p: &mut Painter, layer: render::LayerId, g: &EditGeometry, co
     for q in &g.selection {
         p.fill(layer, *q, p.style.pal().selection_fill);
     }
-    p.text(layer, &g.text, color, &|s| s.to_string(), false);
+    p.text_mirrored(layer, &g.text, color, g.mirror);
     let w = (g.text.size as f64 * 1e-6 * 0.08).max(0.05) as f32;
     p.push(layer, Instance::line(mmf(g.caret.0), mmf(g.caret.1), w, p.style.pal().selection));
 }
@@ -570,21 +582,22 @@ impl ItemTextEdit {
     /// `style`: what the item's editor draws in ([`crate::ItemView::style`]).
     pub fn begin(&mut self, core: &mut DocCore, item: Item, text: Id, style: &crate::style::Style) -> bool {
         self.commit(core).ok();
-        let (shape, color) = match Content::get(core.project(), item) {
+        let (shape, color, mirror) = match Content::get(core.project(), item) {
             Some(Content::Symbol(s)) => match s.texts.get(text) {
-                Some(t) => (t.text.clone(), style.pal().sch_text),
+                Some(t) => (t.text.clone(), style.pal().sch_text, false),
                 None => return false,
             },
             Some(Content::Footprint(f)) => match f.texts.get(text) {
                 Some(t) => {
                     let layer = t.board_layer(Side::Top);
-                    (t.text.clone(), style.board_layer_color(layer))
+                    (t.text.clone(), style.board_layer_color(layer), layer.is_bottom())
                 }
                 None => return false,
             },
             None => return false,
         };
-        let edit = TextEdit::new(TextTarget::ItemText { item, index: text }, shape.text.clone(), shape);
+        let edit =
+            TextEdit::new(TextTarget::ItemText { item, index: text }, shape.text.clone(), shape).mirrored(mirror);
         self.0 = Some((edit, color));
         true
     }

@@ -20,8 +20,8 @@ pub(crate) struct Painter {
     /// Bounds used for hit testing (text is excluded unless added explicitly).
     pub bounds: Option<Rect>,
     /// Texts drawn for hit testing (an object's own text: a label's name, a field), with
-    /// variables substituted, and their colour: what in-place editing edits.
-    pub texts: Vec<(Text, Color)>,
+    /// variables substituted: what in-place editing edits.
+    pub texts: Vec<DrawnText>,
     /// Leave out the first of those texts (it is being edited in place), though it
     /// still counts for `texts` and the bounds.
     pub hide_text: bool,
@@ -158,6 +158,37 @@ impl Painter {
 
     /// Draw text. `subst` replaces `${REF}`-style variables.
     pub fn text(&mut self, layer: LayerId, t: &Text, color: Color, subst: &dyn Fn(&str) -> String, hit: bool) {
+        self.text_on(layer, t, color, subst, hit, false);
+    }
+
+    /// Draw text on board layer `board`: mirrored about its anchor on the bottom (it reads
+    /// from below, as the Gerber files have it).
+    pub fn board_text(
+        &mut self,
+        layer: LayerId,
+        board: model::board::LayerId,
+        t: &Text,
+        color: Color,
+        subst: &dyn Fn(&str) -> String,
+        hit: bool,
+    ) {
+        self.text_on(layer, t, color, subst, hit, board.is_bottom());
+    }
+
+    /// Draw text (no variables, no hit area), mirrored about its anchor when `mirror`.
+    pub fn text_mirrored(&mut self, layer: LayerId, t: &Text, color: Color, mirror: bool) {
+        self.text_on(layer, t, color, &|s| s.to_string(), false, mirror);
+    }
+
+    fn text_on(
+        &mut self,
+        layer: LayerId,
+        t: &Text,
+        color: Color,
+        subst: &dyn Fn(&str) -> String,
+        hit: bool,
+        mirror: bool,
+    ) {
         let s = subst(&t.text);
         if s.is_empty() {
             return;
@@ -179,7 +210,7 @@ impl Painter {
             halign: h,
             valign: v,
             bold: t.bold,
-            mirror: false,
+            mirror,
         };
         if !(hit && self.hide_text && self.texts.is_empty()) {
             font::text_triangles(&s, &p, |([a, b, c], edges)| {
@@ -187,11 +218,14 @@ impl Painter {
             });
         }
         if hit {
-            self.texts.push((Text { text: s.clone(), ..t.clone() }, color));
+            self.texts.push(DrawnText { text: Text { text: s.clone(), ..t.clone() }, color, mirror });
         }
         if hit {
             // The box of advances, descender to cap top, rotated: the hit area.
-            let [x0, y0, x1, y1] = font::text_box(&s, p.height, h, v);
+            let [mut x0, y0, mut x1, y1] = font::text_box(&s, p.height, h, v);
+            if mirror {
+                (x0, x1) = (-x1, -x0);
+            }
             let (sin, cos) = p.rotation.sin_cos();
             let corner = |x: f32, y: f32| {
                 Point::mm((p.origin[0] + x * cos - y * sin) as f64, (p.origin[1] + x * sin + y * cos) as f64)
@@ -200,6 +234,15 @@ impl Painter {
             self.grow(Rect::from_points(c[0], c[2]).union(Rect::from_points(c[1], c[3])));
         }
     }
+}
+
+/// A text as a [`Painter`] drew it, for editing it in place.
+#[derive(Clone, Debug)]
+pub struct DrawnText {
+    pub text: Text,
+    pub color: Color,
+    /// Mirrored about its anchor (on a bottom layer).
+    pub mirror: bool,
 }
 
 pub(crate) use model::fill_fields as substitute;

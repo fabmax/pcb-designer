@@ -692,7 +692,7 @@ pub fn drawing_copper(project: &Project) -> Vec<(ObjectId, LayerId, Vec<Geo>)> {
         out.push((ObjectId::BoardGraphic(g.id), g.layer, shape_geo(&g.shape)));
     }
     for t in board.texts.iter().filter(|t| t.layer.is_copper()) {
-        if let Some(b) = text_box(&t.text, t.layer == LayerId::BOTTOM_COPPER) {
+        if let Some(b) = text_box(&t.text, t.layer.is_bottom()) {
             out.push((ObjectId::BoardText(t.id), t.layer, vec![b]));
         }
     }

@@ -440,8 +440,8 @@ Things decided to do later. Remove an entry when it's done; add what a change de
   offsets (their library turns some packages differently: a per-part offset in the
   position file), more assembly services, dielectric layers and impedance in the
   stack-up, assembly variants (several fitted/not-fitted sets per board; "do not
-  populate" is one flag today), IPC-D-356 netlist, silkscreen clipped at mask openings,
-  mirrored bottom text in the editor; in the viewer: the mask area from the outline's
+  populate" is one flag today), IPC-D-356 netlist, silkscreen clipped at mask openings;
+  in the viewer: the mask area from the outline's
   contour (bounding box today), true clear polarity, G74 arcs, LM, thermal primitives,
   slots in drill files.
 - Clipboard: carrying a paste between the schematic and the board.

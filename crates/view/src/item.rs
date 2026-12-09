@@ -773,7 +773,8 @@ fn draw_elem(l: &Layers, content: &Content, e: Elem, p: &mut Painter, color: Opt
         }
         (Content::Footprint(f), Elem::Text(i)) => {
             if let Some(t) = f.texts.get(i) {
-                p.text(l.text, &t.text, c(p.style.board_layer_color(t.board_layer(Side::Top))), &placeholder, true);
+                let layer = t.board_layer(Side::Top);
+                p.board_text(l.text, layer, &t.text, c(p.style.board_layer_color(layer)), &placeholder, true);
             }
         }
         _ => {}
