@@ -704,3 +704,33 @@ fn validate_checks_every_object() {
     let issues = p.validate();
     assert_eq!(issues.len(), 2, "{issues:?}");
 }
+
+#[test]
+fn zone_fill_keeps_clear_of_non_plated_holes() {
+    let (mut b, _, z) = grounded();
+    b.ed.execute(Command::import_parts(&builtin::builtin_library(), &[builtin::PART_MOUNTING_HOLE]).unwrap()).unwrap();
+    let part = b.ed.project().library.parts.get(builtin::PART_MOUNTING_HOLE).unwrap();
+    let plain = part.variants.iter().find(|v| v.name == "Plain hole").unwrap().id;
+    let at = Point::mm(5.0, 15.0);
+    b.ed.execute(Command::PlaceBoardPart {
+        part: builtin::PART_MOUNTING_HOLE,
+        variant: Some(plain),
+        pos: at,
+        rotation: Angle::ZERO,
+        side: Side::Top,
+        refdes: None,
+        value: None,
+    })
+    .unwrap();
+    let bc = b.bc();
+    // Ø3.2 mm, so the pour stays 1.6 mm + the clearance (0.2 mm) away from the centre.
+    let clearance = b.ed.project().board.rules.clearance as f64;
+    let hole = editor_core::copper::Geo::Capsule { a: at, b: at, r: mm(1.6) };
+    for c in bc.items.iter().filter(|c| matches!(c.item, CopperItem::Zone { zone, .. } if zone == z)) {
+        let d = c.geo.distance(&hole);
+        assert!(d >= clearance - 1_000.0, "the fill is {d} nm from the hole");
+    }
+    assert!(!filled(&bc, z, at));
+    assert!(!filled(&bc, z, at + Point::mm(1.7, 0.0)));
+    assert!(filled(&bc, z, at + Point::mm(2.0, 0.0)), "the pour goes on outside the clearance");
+}

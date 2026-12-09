@@ -1,8 +1,8 @@
 //! Copper zone filling.
 //!
 //! A zone fills its outline minus its holes (clipped to the board outline, minus the edge
-//! clearance, and minus `no_pour` keepouts) except around copper of other nets, which
-//! keeps the clearance. Pads of the zone's own net connect as its [`ZoneConnection`]
+//! clearance, and minus `no_pour` keepouts) except around copper of other nets and
+//! non-plated holes, which keep the clearance. Pads of the zone's own net connect as its [`ZoneConnection`]
 //! says (thermal reliefs: a gap with four spokes); its tracks and vias are simply
 //! flooded, and so are vias without a net (stitching vias), while tracks without a net
 //! keep the clearance like other nets' copper. Higher-priority zones of other nets keep the clearance too. Fill islands
@@ -327,6 +327,11 @@ pub fn fill_zones(project: &Project, copper: &BoardConnectivity) -> Vec<ZoneFill
                 CopperItem::Via(_) if net.is_some() && c.net.is_none() => {}
                 _ => clip.extend(inflate(&c.geo, to(c.net))),
             }
+        }
+        // Non-plated holes go through every layer and have no copper: clearance as to
+        // copper without a net (as the router and DRC keep).
+        for hole in copper.npth_holes.iter().filter(|h| h.geo.bounds().intersects(&zb)) {
+            clip.extend(inflate(&hole.geo, to(None)));
         }
         for f in fills.iter().filter(|f| f.layer == z.layer && f.net != zone_net) {
             let other = (!f.net.is_empty()).then(|| copper.net_index(&f.net)).flatten();

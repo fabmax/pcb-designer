@@ -147,7 +147,7 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
   when there is nothing else.
 - **Zones** (`zones`, i_overlay on nm): outline minus `holes`, clipped to the board
   outline minus edge clearance and minus `no_pour` keepouts. They keep clearance to
-  other nets; connect to their own pads per `ZoneConnection` (thermal, thermal for
+  other nets and to non-plated holes (`npth_holes`, as copper without a net); connect to their own pads per `ZoneConnection` (thermal, thermal for
   through-hole only, solid, none; thermal gap and spoke overridable per zone); flood
   their own tracks and vias and netless vias (stitching); keep clearance to netless
   tracks (flooding them gave them the zone's net); fill in priority order and drop
