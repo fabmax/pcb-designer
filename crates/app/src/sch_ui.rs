@@ -48,7 +48,7 @@ pub fn toolbar(ui: &mut egui::Ui, canvas: egui::Rect, sch: &SchPlacer, keymap: &
         b(
             SchTool::Straighten,
             Icon::Straighten,
-            "Straighten and clean up wires and buses: click a wire, or drag a box over several.",
+            "Tidy up wires and buses: click a wire, or drag a box over several.",
             Action::ToolStraighten,
         ),
         b(SchTool::Power, Icon::Power, "Place a power port (GND, +3V3, ...): connects to its net.", Action::SchPower),
@@ -187,9 +187,9 @@ pub fn settings(ui: &mut egui::Ui, sch: &mut SchPlacer, doc: &DocCore) {
                 );
             });
             help = Some(
-                "Click a wire or bus to straighten its run, or drag a box over several (hold Alt for wires \
+                "Click a wire or bus to tidy up its run, or drag a box over several (hold Alt for wires \
                  touching the box): the proposal stays up, click a run to leave it out, Enter \
-                 straightens the rest. Aligns to 90° on the grid with axial \
+                 applies the rest. Aligns to 90° on the grid with axial \
                  pin exits while keeping everything connected."
                     .to_string(),
             );

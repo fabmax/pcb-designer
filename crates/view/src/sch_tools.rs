@@ -68,7 +68,7 @@ impl SchTool {
             SchTool::Wire => "Wire",
             SchTool::Bus => "Bus",
             SchTool::BusEntry => "Bus entry",
-            SchTool::Straighten => "Straighten",
+            SchTool::Straighten => "Tidy up",
             SchTool::Label => "Label",
             SchTool::Power => "Power",
             SchTool::Junction => "Junction",
@@ -95,7 +95,7 @@ impl SchTool {
             }
             SchTool::BusEntry => "Click on a bus to place an entry · R rotate · X mirror · Esc done",
             SchTool::Straighten => {
-                "Click a wire or bus to straighten · drag a box for several (Alt: touching), then Enter · Esc done"
+                "Click a wire or bus to tidy up · drag a box for several (Alt: touching), then Enter · Esc done"
             }
             SchTool::Label | SchTool::Power => "Click to place · R rotate · Esc done",
             SchTool::Junction => "Click to place a junction · Esc done",

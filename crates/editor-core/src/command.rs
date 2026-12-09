@@ -472,7 +472,7 @@ impl Command {
             Command::SetComponent { .. } => "Edit component".into(),
             Command::AddTrack { .. } => "Add track".into(),
             Command::SetTrackPaths { paths } => format!("Reroute {} track chain(s)", paths.len()),
-            Command::SetWirePaths { paths } => format!("Straighten {} wire chain(s)", paths.len()),
+            Command::SetWirePaths { paths } => format!("Reroute {} wire chain(s)", paths.len()),
             Command::AddVia { .. } => "Add via".into(),
             Command::RoundCorners { .. } => "Round corners".into(),
             Command::AddCutout { .. } => "Add cutout".into(),

@@ -331,7 +331,8 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
   taken; otherwise the leg stops short on the first walk (binary search). Gotcha: a
   line's ends never move, so a dangling track whose end lies in the head's hull can't be
   pushed and gets hugged.
-- **Straightening** (`straighten`, `view::straighten_tool`): tidies existing chains, as
+- **Straightening** (`straighten`, `view::straighten_tool`; **Tidy up** in the UI, MCP
+  `tidy_up`: settings and keymap keep the `straighten` names): tidies existing chains, as
   a plan (`plan_tracks_with` / `plan_wires_with` → paths for `SetTrackPaths` /
   `SetWirePaths`, ids to `Delete`) that `DocCore::straighten_except` runs in one
   `execute_then` (one undo step, one `segment_tidy`). `StraightenOptions`: `remove_stubs`,
@@ -356,7 +357,7 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
     Enter applies the rest (`confirm`). Over `MAX_PREVIEW_SEEDS` (128) segments there's
     no preview: `State::Large`, the app asks (`take_large` → `Deferred::StraightenMany`)
     and then `confirm`s or `cancel`s. Also `Action::Straighten` on a selection and MCP
-    `straighten`.
+    `tidy_up`.
 - **The Route tool with the router:** in Shove and Walk around (`route::Route::routed`,
   Shift forces Highlight) the router's path is the ghost and what a click adds (straight
   segments; the leg's own, arcs included, if unchanged); stopping short shows a marker

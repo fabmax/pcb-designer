@@ -227,7 +227,7 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
     }
     edit.extend([
         Entry::Separator,
-        action("Straighten connection", Action::Straighten, true),
+        action("Tidy up connection", Action::Straighten, true),
         action("Move to sheet…", Action::MoveToSheet, s.move_to_sheet),
         action("Create array…", Action::CreateArray, true),
         action("Round track corners", Action::RoundCorners, true),

@@ -69,7 +69,7 @@ impl PcbTool {
             PcbTool::Select => "Select",
             PcbTool::Route => "Route",
             PcbTool::Via => "Via",
-            PcbTool::Straighten => "Straighten",
+            PcbTool::Straighten => "Tidy up",
             PcbTool::Outline => "Outline",
             PcbTool::Zone => "Zone",
             PcbTool::Keepout => "Keepout",
@@ -90,7 +90,7 @@ impl PcbTool {
             }
             PcbTool::Via => "Click to place a via · Esc done",
             PcbTool::Straighten => {
-                "Click a track to straighten · drag a box for several (Alt: touching), then Enter · Esc done"
+                "Click a track to tidy up · drag a box for several (Alt: touching), then Enter · Esc done"
             }
             PcbTool::Outline => "Click two corners of the board outline · Esc done",
             PcbTool::Zone => "Click the zone's corners · click the first or last corner again to close · Esc cancels",

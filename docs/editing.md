@@ -115,7 +115,7 @@ branches and tees (and, for wires, junctions), still stopping at pins, bus entri
 sheet pins, or at pads and vias for tracks. With ⇧ or ⌘ either is added to the
 selection.
 
-To tidy up existing wires, buses or tracks, pick the **Straighten** tool (**⇧S**, or the
+To tidy up existing wires, buses or tracks, pick the **Tidy up** tool (**⇧S**, or the
 wand button in the tool bar):
 
 - Hovering previews the change live: proposed paths show in accent blue and any stubs or
@@ -125,11 +125,11 @@ wand button in the tool bar):
   doesn't change anything yet: the proposal stays on screen and a hint at the bottom says
   how many runs are taken. Click a run to leave it out (it turns grey and dashed) or to
   take it back in; changes that touch each other (a stub and the run it hangs on) go
-  together. **Enter** straightens the rest in one undo step. **Esc** cancels the review,
+  together. **Enter** applies the rest in one undo step. **Esc** cancels the review,
   as does pressing on empty canvas (which starts a new click or box). Esc again returns to
   Select. A box over runs that are already clean changes nothing. A box over very many
-  runs (more than 128 segments) is too much to preview: a dialog asks whether to straighten
-  them all anyway; undo brings everything back.
+  runs (more than 128 segments) is too much to preview: a dialog asks whether to tidy
+  them all up anyway; undo brings everything back.
 - Its tool settings in **Properties** control what else it does. **Remove stubs** deletes
   dead-end branch stubs (stubs reaching into a same-net copper zone are kept), **Remove
   loops** deletes redundant parallel bypass paths; both are off by default, so nothing is
@@ -141,9 +141,9 @@ wand button in the tool bar):
   straight exit past the pad edge, and square board corners are chamfered to 45° while
   matching parallel bus spacing and keeping clearances intact. Everything connected stays
   attached and no design rule is broken.
-- **Edit → Straighten connection** (also in the right-click menu when wires or tracks are
+- **Edit → Tidy up connection** (also in the right-click menu when wires or tracks are
   selected) applies the same options to the current selection—selecting a whole parallel
-  bus straightens its tracks together from the inside out.
+  bus tidies its tracks together from the inside out.
 
 Right-click the canvas for a menu with the common actions.
 

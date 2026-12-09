@@ -60,7 +60,7 @@ Settings path and choice).
 | `get_routing` | The board's routing state |
 | `execute` | Any editor command as one undo step (e.g. `add_text` on a sheet or a board layer, `add_image` with an SVG's text, `add_sheet`, `update`, `delete`, `move_to_sheet`, `duplicate`, `add_cutout`, `transform_elements` / `delete_elements` (pins, pads and drawings inside a library symbol or footprint), `add_analysis`, `set_probes`, `set_sim_circuit`, `assign_net_class`, `set_project_name`) |
 | `route` | A track laid by the router (shove, walk around or highlight); returns what it pushed |
-| `straighten` | Straightens and cleans up existing board tracks or schematic wires/buses (by `ids`, or `view`/`sheet` with optional `rect`/`crossing`, and `remove_stubs`, `remove_loops`, `chamfer_corners` options) |
+| `tidy_up` | Tidies up existing board tracks or schematic wires/buses (by `ids`, or `view`/`sheet` with optional `rect`/`crossing`, and `remove_stubs`, `remove_loops`, `chamfer_corners` options) |
 | `undo`, `redo` | As in the app |
 | `get_selection`, `set_selection` | The app's selection |
 | `screenshot` | A schematic sheet, the board, the last Gerber export, a simulation's plot (`spectrum` for a transient's) or the whole window |

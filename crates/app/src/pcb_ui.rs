@@ -37,7 +37,7 @@ pub fn toolbar(
         b(
             PcbTool::Straighten,
             Icon::Straighten,
-            "Straighten and clean up tracks: click a track, or drag a box over several.",
+            "Tidy up tracks: click a track, or drag a box over several.",
             Action::ToolStraighten,
         ),
     ];
@@ -310,9 +310,9 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &DocCore) {
                 );
             });
             help = Some(
-                "Click a track to straighten its run, or drag a box over several (hold Alt for tracks \
+                "Click a track to tidy up its run, or drag a box over several (hold Alt for tracks \
                  touching the box): the proposal stays up, click a run to leave it out, Enter \
-                 straightens the rest. Keeps clearances intact and snaps off-centre \
+                 applies the rest. Keeps clearances intact and snaps off-centre \
                  pad and via entries."
                     .to_string(),
             );

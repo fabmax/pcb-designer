@@ -4055,12 +4055,12 @@ impl WindowCtx<'_> {
     /// anyway (one undo step) or drop the box.
     fn ask_straighten_many(&mut self, view: ViewId, count: usize) {
         let prompt = crate::ask::Prompt::confirm(
-            "Straighten many runs",
+            "Tidy up many runs",
             format!(
-                "The box covers {count} segments, too many to preview. Straighten all of them? \
+                "The box covers {count} segments, too many to preview. Tidy up all of them? \
                  Undo brings everything back."
             ),
-            "Straighten",
+            "Tidy Up",
             Box::new(move |a: &mut WindowCtx<'_>, answer| {
                 a.straighten_many(view, answer == crate::ask::Answer::Primary)
             }) as OnAsk,
@@ -4104,7 +4104,7 @@ impl WindowCtx<'_> {
             .filter(|id| matches!(id, ObjectId::Wire(_) | ObjectId::BusWire(_) | ObjectId::Track(_)))
             .collect();
         if ids.is_empty() {
-            return self.set_status("Select a wire, bus or track to straighten".to_string());
+            return self.set_status("Select a wire, bus or track to tidy up".to_string());
         }
         let options = match view.kind() {
             ViewKind::Board => self.win.pcb.settings.straighten,
@@ -6815,7 +6815,7 @@ fn straighten_status(outcome: &editor_core::StraightenOutcome) -> String {
     let rerouted = outcome.rerouted_tracks + outcome.rerouted_wires;
     if rerouted > 0 {
         let noun = if outcome.rerouted_tracks > 0 { "track" } else { "wire" };
-        parts.push(format!("Straightened {rerouted} {noun}{}", if rerouted == 1 { "" } else { "s" }));
+        parts.push(format!("Tidied up {rerouted} {noun}{}", if rerouted == 1 { "" } else { "s" }));
     }
     if !outcome.trimmed.is_empty() {
         let n = outcome.trimmed.len();
@@ -6879,7 +6879,7 @@ fn straighten_ui(
         canvas::draw_review_hint(
             ui,
             response.rect,
-            &format!("Enter: straighten {taken} of {all} · click a run to leave it out or take it in · Esc: cancel"),
+            &format!("Enter: tidy up {taken} of {all} · click a run to leave it out or take it in · Esc: cancel"),
         );
     }
     tool.take_large()

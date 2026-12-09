@@ -55,7 +55,7 @@ Typical workflow:
    footprints and part, render_library_item to check them, save_library, then import_parts.
 3. execute commands (place_part, add_wire, add_label, add_track, move, rotate, ...). Several \
    commands in one call form a single undo step and are applied all-or-nothing. route lays a \
-   track like the GUI's router (pushing other nets' tracks aside); straighten cleans up existing \
+   track like the GUI's router (pushing other nets' tracks aside); tidy_up cleans up existing \
    board tracks or schematic wires/buses (removing stubs/loops, unwinding kinks, aligning angles \
    and chamfering 90° board corners).
 4. screenshot the schematic or board to check the result visually.
@@ -299,11 +299,11 @@ pub struct RouteParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct StraightenParams {
-    /// Wire, bus wire or track ids (each expands to its whole chain). Omit to straighten
+    /// Wire, bus wire or track ids (each expands to its whole chain). Omit to tidy up
     /// every wire/track in `view` (or inside `rect`).
     #[serde(default)]
     pub ids: Option<Vec<ObjectId>>,
-    /// View to straighten when `ids` is omitted: "board" (all unlocked straight tracks)
+    /// View to tidy up when `ids` is omitted: "board" (all unlocked straight tracks)
     /// or "schematic" (all wires and bus wires on `sheet`, default the root sheet).
     #[serde(default)]
     pub view: Option<ViewName>,
@@ -311,7 +311,7 @@ pub struct StraightenParams {
     #[serde(default)]
     pub sheet: Option<String>,
     /// Optional world rectangle (nm) limiting which tracks/wires in `view` are
-    /// straightened (like dragging a box with the Straighten tool).
+    /// tidied up (like dragging a box with the Tidy up tool).
     #[serde(default)]
     pub rect: Option<model::Rect>,
     /// With `rect`, include tracks/wires touching the box, not only fully inside it
@@ -759,8 +759,8 @@ impl PcbTools {
         self.call(Request::Route { layer: p.layer, points: p.points, width: p.width, mode }).await
     }
 
-    #[tool(description = "Straighten and clean up existing PCB track chains or schematic \
-        wire/bus chains, as the GUI's Straighten tool does: unwinds knots and staircases, aligns \
+    #[tool(description = "Tidy up existing PCB track chains or schematic wire/bus chains, as \
+        the GUI's Tidy up tool does: unwinds knots and staircases, aligns \
         off-angle segments (45°/90° on the board, 90° on the 1.27 mm grid in the schematic), \
         snaps off-centre pad/via entries, chamfers 90° board corners to 45° while matching \
         parallel bus spacing and clearances (unless chamfer_corners is false), and trims \
@@ -769,7 +769,7 @@ impl PcbTools {
         whole chain), or `view` (\"board\" or \"schematic\", with optional `sheet`, `rect` and \
         `crossing`) to clean up a region or whole view in one undo step. Returns counts of \
         rerouted chains, trimmed stub/loop ids, and the object changes.")]
-    async fn straighten(&self, Parameters(p): Parameters<StraightenParams>) -> Result<CallToolResult, ErrorData> {
+    async fn tidy_up(&self, Parameters(p): Parameters<StraightenParams>) -> Result<CallToolResult, ErrorData> {
         let defaults = editor_core::straighten::StraightenOptions::default();
         let options = editor_core::straighten::StraightenOptions {
             remove_stubs: p.remove_stubs.unwrap_or(defaults.remove_stubs),
