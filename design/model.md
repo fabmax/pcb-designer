@@ -1,8 +1,18 @@
 # Model and files (`model`)
 
+## Basics
+
 - Lengths are `i64` nm (`Coord`); `Point`/`Size` serialize as `[x, y]`. `Angle` in
   degrees; multiples of 90° rotate exactly. `Transform`: mirror, then rotate, then
   translate.
+- Every object has a UUID. `Store<T>` is insertion-ordered and saved as an array;
+  re-inserting at the old index restores the order exactly (undo).
+- Object JSON uses a `"type"` tag (`"kind"` clashed with labels' own `kind` field).
+- Shared helpers: `natural_cmp` (numbers by value, then case-insensitive, then bytes;
+  allocation-free, used for every name sort including netlists) and `Fnv1a` (stored
+  hashes: `content_hash`, `design_hash`; `of_json` hashes while serializing).
+  `kicad::kid` is `Id::derived` of a path of names: imported ids are stable, and
+  changing how they are derived changes them.
 - Rotation in the editors: R turns by 90° everywhere, Shift+R (`Action::Rotate45`,
   `KeyAction::Rotate45`) by 45° on the board and in the footprint editor only (the
   schematic and symbols stay at quarter turns: pins meet wires at right angles, and the
@@ -11,14 +21,9 @@
   value, dragging is one undo group) with the multiples of 45° in a menu; elsewhere the
   quarter-turn `rotation_combo` stays. Gotcha: non-90° turns round positions to nm, so
   repeated turns can drift by a nanometre.
-- Every object has a UUID. `Store<T>` is insertion-ordered and saved as an array;
-  re-inserting at the old index restores the order exactly (undo).
-- Board parts: a `Part` without units (`Part::is_board_part`). Their components have no
-  symbols and live on the board only: `PlaceBoardPart` creates component + footprint
-  (footprint first, so sync doesn't stage another), deleting the footprint deletes the
-  component, `PlacePart` refuses them (and `PlaceBoardPart` normal parts). Every variant
-  needs a footprint. A placed part can't change kind (`check_kind_kept`, in `Update` and
-  `UpdateParts`).
+
+## Library
+
 - Library: `Symbol` (pins with names unique in the symbol, `Library::issues` flags
   repeats; **no pin numbers**), `Footprint` (pads by name, "1"), `Part` = units (one
   symbol each; units may share one) + at least one variant (footprint + pad →
@@ -28,6 +33,32 @@
   and draws a hidden name in its usual place at half opacity. New, pasted and renamed pins get a free name
   (`Symbol::unique_pin_name`: GND → GND_2, A9 → A10). `map_by_name` connects a pad to the
   one pin of its name, reporting ambiguous and unmatched pads.
+- Categories: `Part`, `Symbol` and `Footprint` each have a plain-text `category` (empty:
+  none; not written then). There is no list of categories: `Library::categories` derives
+  them (parts and symbols share one vocabulary, footprints have their own).
+  `Transaction::normalized` trims them, so they match exactly. A part's category is part
+  of its content, so "Update from library" takes it. KiCad imports leave all three
+  empty. A part made from a symbol (`LibraryDoc::new_part`) takes the symbol's category; after
+  that they're independent (several parts may share a symbol across categories).
+- Element edits (`editor_core::elements`): `TransformElements {item, elements, transform}`
+  and `DeleteElements` move, turn, mirror and delete pins, pads, graphics and texts
+  (`model::Elem`) inside a `lib_symbol` / `lib_footprint`, with the rules in one place (a
+  mirrored pad turns the other way, a polygon pad's outline mirrors). The library
+  editors' drags and keys run them (`view::item::edit_command`); the same functions work
+  on a copy (`item::apply`: a paste moved into place). Undo still records the whole
+  symbol or footprint. Adding elements, pastes and property edits are `Update`s of the
+  whole object (`update_item`): Later.
+- Board parts: a `Part` without units (`Part::is_board_part`). Their components have no
+  symbols and live on the board only: `PlaceBoardPart` creates component + footprint
+  (footprint first, so sync doesn't stage another), deleting the footprint deletes the
+  component, `PlacePart` refuses them (and `PlaceBoardPart` normal parts). Every variant
+  needs a footprint. A placed part can't change kind (`check_kind_kept`, in `Update` and
+  `UpdateParts`).
+- `Project::libraries`: external library paths, absolute in memory, stored relative to
+  the project folder with `/` (`io::stored_path`, `io::normalize` is lexical).
+
+## Library formats
+
 - Library format 2 (`io/migrations.rs`, `pins_without_numbers`): pins lost `number`
   (`show_number` became `show_pad`). Names: empty or `~` take the number, a repeat takes
   `NAME_NUMBER`; repeats on the same spot (KiCad's stacked pins) merge into the first,
@@ -39,14 +70,6 @@
   (`PartVariant::no_footprint`, "No footprint") has no connections; components using it
   are off the board (power flags, logos, KiCad's "exclude from board"). Off-board is a
   choice the part offers, never a free per-component switch.
-- Library format 4 (`declared_controls`): a simulation model says that it is a switch
-  or a potentiometer (`SimModel::control`: `Option<SimControl>`), where a subcircuit
-  with a `state` or `pos` parameter used to be taken for one (a vendor's model with
-  such a parameter got a slider). The migration gives the control to what had it by
-  that rule, so existing parts and copies in projects keep theirs; the built-in
-  generator and the KiCad importer's potentiometer set it; a model made by hand
-  chooses it in the part form ("On the schematic"). `SimModel::control()` still asks
-  for a subcircuit that takes the control's parameter.
 - Library format 3 (`element_ids`): the graphics and texts of symbols and footprints
   have ids (`SymbolGraphic {id, shape}`, `SymbolText {id, text}`, `FootprintGraphic` and
   `FootprintText` with an `id`; all four lists are `Store`s), so the editors address
@@ -62,21 +85,17 @@
   after a deletion. In JSON an element's id may be left out (a new one): MCP's
   `edit_library` also takes a symbol's bare shapes and texts. Old stored hashes follow
   as in format 2.
-- Element edits (`editor_core::elements`): `TransformElements {item, elements, transform}`
-  and `DeleteElements` move, turn, mirror and delete pins, pads, graphics and texts
-  (`model::Elem`) inside a `lib_symbol` / `lib_footprint`, with the rules in one place (a
-  mirrored pad turns the other way, a polygon pad's outline mirrors). The library
-  editors' drags and keys run them (`view::item::edit_command`); the same functions work
-  on a copy (`item::apply`: a paste moved into place). Undo still records the whole
-  symbol or footprint. Adding elements, pastes and property edits are `Update`s of the
-  whole object (`update_item`): Later.
-- Categories: `Part`, `Symbol` and `Footprint` each have a plain-text `category` (empty:
-  none; not written then). There is no list of categories: `Library::categories` derives
-  them (parts and symbols share one vocabulary, footprints have their own).
-  `Transaction::normalized` trims them, so they match exactly. A part's category is part
-  of its content, so "Update from library" takes it. KiCad imports leave all three
-  empty. A part made from a symbol (`LibraryDoc::new_part`) takes the symbol's category; after
-  that they're independent (several parts may share a symbol across categories).
+- Library format 4 (`declared_controls`): a simulation model says that it is a switch
+  or a potentiometer (`SimModel::control`: `Option<SimControl>`), where a subcircuit
+  with a `state` or `pos` parameter used to be taken for one (a vendor's model with
+  such a parameter got a slider). The migration gives the control to what had it by
+  that rule, so existing parts and copies in projects keep theirs; the built-in
+  generator and the KiCad importer's potentiometer set it; a model made by hand
+  chooses it in the part form ("On the schematic"). `SimModel::control()` still asks
+  for a subcircuit that takes the control's parameter.
+
+## Schematic
+
 - Schematic: design-wide `Component`s (refdes, value, part, variant), units placed as
   `SymbolInstance`s; every graphic carries its sheet id. A unit of a part with several
   units shows its reference as `U1-A` (`Part::unit_reference`: the unit's name, its
@@ -96,6 +115,31 @@
   the root sheet so that `update` and undo cover it; `Schematic::title_block()` reads
   it, `SetTitleBlock` writes it. `page_order` numbers pages: root first, then depth
   first with sub-sheets in `natural_cmp` name order (the Project panel's order).
+
+## Board
+
+- Board: `FootprintInstance` stores only the placement; the footprint comes from the
+  component's variant, so variant swaps need no board edit. Copper layers 0 (top)…63,
+  technical layers from 100.
+- **Reference and value texts** (`FootprintField`, `board.fields`; `SymbolField`,
+  `schematic.fields`): a placed footprint or symbol gets its own copy of each library
+  text that is exactly `${REF}` / `${VALUE}` (`is_field_text`), in owner coordinates,
+  so it moves, turns and flips with its owner but can be dragged and turned on its own
+  (`transform_objects` moves a field alone in its owner's frame; mirroring one alone is
+  refused). How a footprint's field is on the board (where, readable, on which layer,
+  reading what; `None` when hidden) is `Project::placed_field` / `placed_fields`: the
+  painter, Gerber and the design rule check ask it, and `model::fill_fields` fills the
+  placeholders wherever else a text is shown. Fields are created and removed with the
+  owner (`insert_fields` / `remove_fields`, `insert_symbol` / `remove_symbol`: placing,
+  units, sync, board parts, paste); deleting one is refused, hide it instead. Copy takes
+  a symbol's fields along; pasted symbols without fields get fresh ones. The drawing
+  skips the templates for placed owners (the place ghosts draw them). Fields and
+  footprint texts are drawn `Text::upright` (in Gerber too). Hit testing is the text's
+  bounding box, which beats the owner's body. Gotcha: a library edit of the templates
+  doesn't reach owners already placed.
+
+## Drawings and images
+
 - Drawings: `Shape` (line, arc, circle, rect, polygon) in symbols, footprints, on the
   board (`BoardGraphic`, a layer) and on sheets (`SchGraphic`, a sheet; drawn on the
   Frame layer in the frame's colour, never connected). Every `Shape` has an optional
@@ -145,14 +189,3 @@
   (`NonConductor` on copper), KiCad board export (filled `gr_poly`s, holes joined by
   `editor_core::bridge`) and the PDF (through the scene) all draw `Art::place`.
   `Art::natural_size`: the SVG's size at 96 px per inch, else 20 mm across.
-- Board: `FootprintInstance` stores only the placement; the footprint comes from the
-  component's variant, so variant swaps need no board edit. Copper layers 0 (top)…63,
-  technical layers from 100.
-- `Project::libraries`: external library paths, absolute in memory, stored relative to
-  the project folder with `/` (`io::stored_path`, `io::normalize` is lexical).
-- Object JSON uses a `"type"` tag (`"kind"` clashed with labels' own `kind` field).
-- Shared helpers: `natural_cmp` (numbers by value, then case-insensitive, then bytes;
-  allocation-free, used for every name sort including netlists) and `Fnv1a` (stored
-  hashes: `content_hash`, `design_hash`; `of_json` hashes while serializing).
-  `kicad::kid` is `Id::derived` of a path of names: imported ids are stable, and
-  changing how they are derived changes them.

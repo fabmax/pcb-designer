@@ -1,27 +1,25 @@
-# Connectivity, copper, zones, DRC (`editor-core`)
+# Connectivity, copper, DRC and routing (`editor-core`)
 
-- **Schematic** (`connectivity`): union-find over pins, wire ends, labels, junctions,
+How the schematic becomes nets, the board becomes islands of copper, what ERC and DRC
+check, and the router with the Route tool that drives it (`view::pcb_tools`).
+
+## Schematic nets
+
+- **Connectivity** (`connectivity`): union-find over pins, wire ends, labels, junctions,
   entry wire ends (`Node::Entry`) and sheet pins. Coinciding points connect; an end
   inside a wire is a T connection; crossings need a junction. Same-named labels join:
   local and hierarchical ones on their sheet, global and power ones on all sheets
-  (`LabelKind::is_global`). Net name as in KiCad: power, then global, then local, then
-  hierarchical as `{sheet path}/{name}` (`/A`, `/Power/A`; `Schematic::sheet_path`),
-  fewest `/` first, else `Net-(R1-1)`. Power ports are labels, not symbols: their
-  `style` (`PowerStyle`, KiCad's power glyphs) is drawing only; `None` means the one the
-  name suggests (`PowerStyle::for_name`: EARTH → ground, *GND* → ground bar, CHASSIS,
-  PE, else an arrow), so changing `for_name` restyles saved ports left on Auto (KiCad
-  imports store theirs). `is_ground` (ground bar, ground, signal ground) tells the
-  simulation which ports are no supply. There are no hidden pins: pins connect only by
-  wire.
-- **No-connect flags** (`NoConnect`, an X at a pin end) are documentation too. A pin
-  under one, or of kind `NotConnected`, is left out of `unconnected` (in `flagged`
-  instead); every other open pin is a problem ("Unconnected pin R1-2"), as are flags off
-  a pin or on a connected point. Flags on a symbol's pins move with it (all of `Move`,
-  `Rotate`, `Mirror` via `transform_connected`) and are deleted with it. Gotcha: tests
-  that expect no problems must wire or flag every pin, or filter "Unconnected pin". "Several names" is reported per sheet only (a net
-  may be named differently on each side of a sheet pin). Gotcha: local nets are
-  `/NAME`; tests that only need a named net use global labels. Problems are `Problem
-  {rule, severity, message, objects, pos, key, excluded}`.
+  (`LabelKind::is_global`). There are no hidden pins: pins connect only by wire. Junction
+  dots and unconnected-pin rings are drawn automatically.
+- **Net names** as in KiCad: power, then global, then local, then hierarchical as `{sheet
+  path}/{name}` (`/A`, `/Power/A`; `Schematic::sheet_path`), fewest `/` first, else
+  `Net-(R1-1)`. Gotcha: local nets are `/NAME`; tests that only need a named net use
+  global labels.
+- **Power ports** are labels, not symbols. Their `style` (`PowerStyle`, KiCad's power
+  glyphs) is drawing only; `None` means the one the name suggests (`PowerStyle::for_name`:
+  EARTH → ground, *GND* → ground bar, CHASSIS, PE, else an arrow), so changing `for_name`
+  restyles saved ports left on Auto (KiCad imports store theirs). `is_ground` (ground bar,
+  ground, signal ground) tells the simulation which ports are no supply.
 - **Sheet pins** are derived, never stored: one per hierarchical label name of the
   sub-sheet (`Schematic::hier_ports`, first label's shape), laid out by `Sheet::layout`
   (inputs left, the rest right, by name, 2.54 mm from the top; the drawn rectangle grows
@@ -29,230 +27,308 @@
   (`Sheet::snap_size`, applied by `Transaction::insert` / `replace`, so every edit path
   keeps it): with the corner on the grid, every pin is on it. Properties' Height keeps
   the top edge (and so the pins) in place. On the parent they connect like component
-  pins (`Net::sheet_pins`) and join the sub-sheet's labels of their name. ERC: unwired
-  sheet pins, hierarchical labels on the root sheet, bus-named pins. The view redraws a
-  sheet's symbol when a hierarchical label on it changes (`apply_objects`); pins are
-  drawn as the label glyph with `LabelShape::reversed`.
-  Junction dots and unconnected-pin rings are drawn automatically.
-- **Buses:** a bus only groups signals; bus wires and entries never join nets, and a wire
-  or pin touching a bus is a problem. Bus names follow KiCad (`D[0..7]`, `{SDA SCL}`,
+  pins (`Net::sheet_pins`) and join the sub-sheet's labels of their name. The view
+  redraws a sheet's symbol when a hierarchical label on it changes (`apply_objects`);
+  pins are drawn as the label glyph with `LabelShape::reversed`.
+- **Buses** only group signals: bus wires and entries never join nets, and a wire or pin
+  touching a bus is a problem. Bus names follow KiCad (`D[0..7]`, `{SDA SCL}`,
   `I2C{SDA SCL}` → `I2C.SDA`), vectors capped at 1024. A label whose name parses is a
   bus label and skipped for nets. Gotcha: members are *label* names (`D0`), not net
   names (`/D0`); find a member's net with `Connectivity::member_net`.
-- **Pads without a pin** (pads no pin maps to, and all pads of board parts) get a net of
-  their own per pad name, `unconnected-(H1-Pad1)` as in KiCad, so copper of another net
-  touching them is a short and pads with the same name (a mounting hole's via ring) don't
-  short each other. Zones keep clearance from them like from any other net. Gotcha:
-  overlapping footprints now short through such pads too.
-- **ERC** (`erc.rs`, run at the end of `Connectivity::build`, its findings join
-  `problems`): per wired net (lone pins are left to "Unconnected pin"), every pair of
-  pin kinds present is looked up in the pin matrix (`ErcSettings::pin_pair`, a symmetric
-  9×9 over `PIN_KINDS` with KiCad's defaults in `DEFAULT_MATRIX`), one finding per
-  conflicting pair per net. Inputs need a driver (any other kind but power input and not
-  connected, a power port or a power flag); power inputs need a power output pin, a power
-  port or a power flag. Power ports and flags are not in the matrix. Plus components
-  sharing a reference (`R?` and empty ones aside), and units of placed multi-unit parts
-  without a symbol (`UnplacedPowerUnit`, an error, when the unit's symbol has power
-  in/out pins, else `UnplacedUnit`, a warning; KiCad's `missing_power_pin` and
-  `missing_unit`; keyed by `unit:{component}/{unit}`; symbols indexed by component once,
-  not `symbols_of` per component). `erc::unplaced` lists one component's missing units
-  (the context menu's **Place remaining units** uses it). Messages name pins as
-  `U1-14 (VCC)`.
+- **No-connect flags** (`NoConnect`, an X at a pin end) are documentation too. A pin
+  under one, or of kind `NotConnected`, is left out of `unconnected` (in `flagged`
+  instead); every other open pin is a problem ("Unconnected pin R1-2"), as are flags off
+  a pin or on a connected point. Flags on a symbol's pins move with it (`Move`, `Rotate`,
+  `Mirror` via `transform_connected`) and are deleted with it. Gotcha: tests that expect
+  no problems must wire or flag every pin, or filter "Unconnected pin".
 - **Power flags** (`PowerFlag`, KiCad's PWR_FLAG): a pennant at a point that powers its
   net and otherwise behaves like a no-connect flag (moves and deletes with the symbol
   whose pin it sits on, `flags_on_pins`). One touching no wire or pin is a warning.
-- **Findings review** (`model::checks`): every problem has an `ErcRule` and every DRC
-  violation a `ViolationKind`, each with a default `Severity` (Error, Warning, Ignore).
-  Their identity is a key `finding_key(rule code, parts)`: an FNV hash of the sorted
-  object ids, pins as `pin:{symbol}/{pin name}` (`pin_part`; not the pads, which change
-  with the variant; exclusions saved until 0.9 hold pin numbers and no longer match),
-  nets for shorts
-  (`short_key`), so it survives moves and edits. Settings live in the project:
-  `Schematic::erc` (severities, matrix, exclusions) and `Board::drc` (severities,
-  exclusions), both storing only changes from the defaults, and change through
-  `SetErcSettings` / `SetDrcSettings` (part of `Setup` in the change set, with layers and
-  rules; an ERC change makes connectivity stale, a DRC change re-runs an existing report).
+- **ERC** (`erc.rs`, run at the end of `Connectivity::build`, its findings join
+  `problems`, each a `Problem {rule, severity, message, objects, pos, key, excluded}`):
+  - Per wired net (lone pins are left to "Unconnected pin"), every pair of pin kinds
+    present is looked up in the pin matrix (`ErcSettings::pin_pair`, a symmetric 9×9 over
+    `PIN_KINDS` with KiCad's defaults in `DEFAULT_MATRIX`), one finding per conflicting
+    pair per net. Power ports and flags are not in the matrix.
+  - Inputs need a driver (any other kind but power input and not connected, a power
+    port or a power flag); power inputs need a power output pin, a power port or a power
+    flag.
+  - Components sharing a reference (`R?` and empty ones aside).
+  - Units of placed multi-unit parts without a symbol: `UnplacedPowerUnit` (an error,
+    when the unit's symbol has power in/out pins), else `UnplacedUnit` (a warning); keyed
+    by `unit:{component}/{unit}`. `erc::unplaced` lists one component's missing units
+    (the context menu's **Place remaining units**).
+  - Sheets: unwired sheet pins, hierarchical labels on the root sheet, bus-named pins.
+    "Several names" is reported per sheet only (a net may be named differently on each
+    side of a sheet pin).
+  - Messages name pins as `U1-14 (VCC)`.
+
+## Findings
+
+- **Review** (`model::checks`): every problem has an `ErcRule` and every DRC violation a
+  `ViolationKind`, each with a default `Severity` (Error, Warning, Ignore). Their
+  identity is a key `finding_key(rule code, parts)`: an FNV hash of the sorted object
+  ids, pins as `pin:{symbol}/{pin name}` (`pin_part`; not the pads, which change with
+  the variant; exclusions saved until 0.9 hold pin numbers and no longer match), nets for
+  shorts (`short_key`), so it survives moves and edits.
+- **Settings** live in the project: `Schematic::erc` (severities, matrix, exclusions)
+  and `Board::drc` (severities, exclusions), both storing only changes from the defaults,
+  changed through `SetErcSettings` / `SetDrcSettings` (part of `Setup` in the change set;
+  an ERC change makes connectivity stale, a DRC change re-runs an existing report).
   `apply_settings` (both sides) sets severities, flags excluded findings (kept, listed
-  last), drops ignored ones and sorts errors first; the unconnected-pin rings, the canvas
-  markers (layers of their own, the schematic's "ERC markers" and the board's "DRC
-  markers": hidden in the layer menu, they're gone from the hover tip too
-  (`View::markers_visible`); `View::drawing` leaves them out of prints) and the live board shorts in Messages
-  follow it too. An exclusion keeps the message it was made for, so one that matches
-  nothing any more is shown as unused and can be removed.
+  last), drops ignored ones and sorts errors first. The unconnected-pin rings, the live
+  board shorts in Messages and the canvas markers follow it too. The markers are layers
+  of their own ("ERC markers", "DRC markers"): hidden in the layer menu, they're gone
+  from the hover tip too (`View::markers_visible`); `View::drawing` leaves them out of
+  prints. An exclusion keeps the message it was made for, so one that matches nothing
+  any more is shown as unused and can be removed.
 - **Hover tip** (`view::findings::at`, shown by the app's `findings_tip` after the
   tooltip delay, Select tool idle only): the messages of what is drawn under the
-  pointer: markers (only while their layer is shown) and unconnected-pin rings by distance, plus
-  findings listing the hovered object, and the hovered track's or via's flag (shorts
-  following the short rule's severity and exclusions, like Messages). The short's nets
-  come from a scan of the island's pads (hovered item only, so no index).
-- Copper shapes (`copper::Geo`): a capsule (tracks, vias, round and oval pads), a
-  polygon (other pads), a path of capsules (arc tracks), a region with holes (zone
-  fills), and `Rounded {points, r}`: a polygon grown by `r` all around. A round-rect
-  pad is the rectangle between its corner centres grown by its corner radius
-  (`pad_geo`, the radius as `fab::pad_outline` has it), so connectivity, clearances and
-  zone fills see the pad that is drawn and exported: a zone's cutout runs parallel to
-  the pad's corner (radius + clearance), where a sharp rectangle used to stand in. It
-  is exact and costs what the polygon does: distances are those to the polygon's edges
-  less `r` (`edges_and_radius`), touching is the polygon touching or an edge within
-  `r`, and a zone inflates the inner polygon by `r` + clearance (`zones::inflate`: the
-  same four joins). A new `Geo` kind needs an arm in `bounds`, `touches`,
-  `edges_and_radius`, `contains`, `RegionIndex::touches`, `geo_in_hole`,
-  `zones::inflate`, `router::Hull::around`, `view::measure::geo_outlines` and the net
-  highlight in `view.rs` (the compiler names them); matches ending in `_ =>`
-  (`route_check`, the flagged-copper halo) take it as "any other shape". Gotcha:
-  `zones::segments` (points per circle of a clearance arc) is a multiple of four, so
-  that the arcs of two capsules meeting at a right angle share their points; otherwise
-  their union has twice the corners with slivers between (the fill of the 10k board
-  went from 0.9 to 1.8 s that way). On `edit_bench` the exact pads cost: connectivity
-  19 → 21.5 ms, DRC 20 → 27 ms, the zone fill 0.76 → 0.93 s (larger arcs have more
-  points).
+  pointer: markers (only while their layer is shown) and unconnected-pin rings by
+  distance, findings listing the hovered object, and the hovered track's or via's flag
+  (shorts following the short rule's severity and exclusions, like Messages). The
+  short's nets come from a scan of the island's pads (hovered item only, so no index).
+
+## Board copper
+
+- **Islands** (`copper`): pads (through-hole on all layers), tracks, vias and zone fill
+  pieces form islands (grid broad phase). Nets come from pads; an island with two nets
+  is a short; copper touching no pad is unconnected. Ratsnest: MST per net over pads,
+  vias and track ends (Delaunay for large nets).
+- **Pads without a pin** (pads no pin maps to, and all pads of board parts) get a net of
+  their own per pad name, `unconnected-(H1-Pad1)` as in KiCad, so copper of another net
+  touching them is a short and pads with the same name (a mounting hole's via ring)
+  don't short each other. Zones keep clearance from them like from any other net.
+  Gotcha: overlapping footprints short through such pads too.
+- **Shapes** (`copper::Geo`): a capsule (tracks, vias, round and oval pads), a polygon
+  (other pads), a path of capsules (arc tracks), a region with holes (zone fills), and
+  `Rounded {points, r}`: a polygon grown by `r` all around. A round-rect pad is the
+  rectangle between its corner centres grown by its corner radius (`pad_geo`, the radius
+  as `fab::pad_outline` has it), so connectivity, clearances and zone fills see the pad
+  that is drawn and exported. Distances are those to the polygon's edges less `r`
+  (`edges_and_radius`), touching is the polygon touching or an edge within `r`, and a
+  zone inflates the inner polygon by `r` + clearance (`zones::inflate`).
+  - A new `Geo` kind needs an arm in `bounds`, `touches`, `edges_and_radius`,
+    `contains`, `RegionIndex::touches`, `geo_in_hole`, `zones::inflate`,
+    `router::Hull::around`, `view::measure::geo_outlines` and the net highlight in
+    `view.rs` (the compiler names them); matches ending in `_ =>` (`route_check`, the
+    flagged-copper halo) take it as "any other shape".
+  - Gotcha: `zones::segments` (points per circle of a clearance arc) is a multiple of
+    four, so that the arcs of two capsules meeting at a right angle share their points;
+    otherwise their union has twice the corners with slivers between (the fill of the
+    10k board went from 0.9 to 1.8 s that way).
 - **Arc tracks** are a `Track` with `mid` (a point on the arc, KiCad's start/mid/end);
   `a`/`b` stay the ends, so anchors, ratsnest and routing don't know about arcs.
   `Track::arc()` gives the exact `Shape::Arc` (drawing, Gerber G02/G03 with exact ends),
   `Track::path(err)` chords. Copper uses `Geo::Path` (capsules along chords at most
   `ARC_ERROR` = 1 µm off, widened by that), split into capsules by `Geo::capsules` for
   all tests. Moving an end goes through `Track::set_ends`, which keeps the bulge (mid in
-  chord coordinates, scaled).
-- **Board** (`copper`): pads (through-hole on all layers), tracks, vias and zone fill
-  pieces form islands (grid broad phase). Nets come from pads; an island with two nets
-  is a short; copper touching no pad is unconnected. Ratsnest: MST per net over pads,
-  vias and track ends (Delaunay for large nets).
+  chord coordinates, scaled). `fillet::fillet` rounds a corner with a tangent arc
+  (largest radius the shorter leg allows, or a given one); `RoundCorners` rounds corners
+  between selected straight tracks where exactly two meet and no pad or via is.
+- **Vias** have a span `from`..`to` (copper layers, top one first; `AddVia { span }`,
+  `None` through). `Via::is_through` / `kind` (Through, Blind, Buried); `via_layers` is
+  every copper layer between. Vias stay tented.
 - **Copper drawings** (`CopperItem::Drawing`, `copper::drawing_copper`): board drawings,
   texts and images on copper layers are copper items without a net that never join an
   island (skipped in the union-find), so zone fills, DRC clearance, `route_check`,
   walkaround and shove (blocked like a pad) keep the Default clearance from them with
   no code of their own. Shapes as Gerber draws them (width 0: 0.1 mm strokes; dashed
-  outlines whole); texts and images by their box. `copper::text_box` repeats the font's
-  metrics as constants (`FONT_*`; `editor-core` can't use `render`): the view test
-  `copper_text_boxes_match_the_font` catches a font change. Gotchas: `at`, `item_at`
-  and `nearest_anchor` leave drawings out (nothing routes from or snaps to them;
-  `drawing_at` finds them for the Measure tool's `Feature::Drawing`); filters that mean
-  "a pad, track or via" use `CopperItem::connects`, not `!Zone`. DRC skips drawing
-  pairs and keepouts, but checks their board-edge clearance.
+  outlines whole); texts (`copper::text_box`, from the `font` crate's metrics) and images
+  by their box. Gotchas: `at`, `item_at` and `nearest_anchor` leave drawings out
+  (nothing routes from or snaps to them; `drawing_at` finds them for the Measure tool's
+  `Feature::Drawing`); filters that mean "a pad, track or via" use
+  `CopperItem::connects`, not `!Zone`. DRC skips drawing pairs and keepouts, but checks
+  their board-edge clearance.
 - **Board area** (`zones::board_area`, used by fills and DRC): rectangles, polygons and
   circles on the outline layer, plus lines and arcs chained end to end (1 µm tolerance)
   into loops, as KiCad draws outlines. Loops are oriented by nesting depth, so inner
   ones are cutouts. Strokes that close no loop give only their bounding box, and only
   when there is nothing else.
 - **Zones** (`zones`, i_overlay on nm): outline minus `holes`, clipped to the board
-  outline minus edge clearance and minus `no_pour` keepouts; keep clearance to other
-  nets, own pads per `ZoneConnection` (thermal, thermal for through-hole only, solid,
-  none; thermal gap/spoke overridable per zone), flood own tracks/vias and netless vias
-  (stitching), keep clearance to netless tracks (flooding them gave them the zone's
-  net), priority order, drop islands per `IslandRemoval`. A zone with net `""` is isolated
-  copper: clearance to everything, all islands kept, no `ZoneNet`. Fills are derived,
-  never saved.
-  Two-pass connectivity: copper without zones → fill → rebuild with fills.
+  outline minus edge clearance and minus `no_pour` keepouts. They keep clearance to
+  other nets; connect to their own pads per `ZoneConnection` (thermal, thermal for
+  through-hole only, solid, none; thermal gap and spoke overridable per zone); flood
+  their own tracks and vias and netless vias (stitching); keep clearance to netless
+  tracks (flooding them gave them the zone's net); fill in priority order and drop
+  islands per `IslandRemoval`. A zone with net `""` is isolated copper: clearance to
+  everything, all islands kept, no `ZoneNet`. Fills are derived, never saved.
+  Connectivity runs twice: copper without zones → fill → rebuild with fills.
   `RegionIndex` grids fill edges (without it, touch tests on 80k vertices took 0.7 s).
+- **A zone's net** is bound by *name* (`Zone.net`, sheet-qualified for local labels:
+  `/MID`), unlike everything else, whose nets come from pads; and it remembers a pad of
+  that net (`Zone::anchor`, a `PadRef`). The net a zone is on is
+  `BoardConnectivity::zone_net`: the one called `net` while there is one, else the
+  anchor pad's, so a zone follows a net renamed in the schematic (the name wins while it
+  exists: a pad rewired to another net doesn't take the zone along). Fills, the
+  clearance report, DRC and what is shown go by `zone_net`; the stored name is the old
+  one until the zone is edited next. The anchor is set by the document, not the command
+  (`DocCore::with_zone_anchors`; a command doesn't know the nets): on `Insert` /
+  `Update` of a zone whose net was just set or still exists; a name no net has clears
+  it. Zones without an anchor (saved before it, or put in through a bare `Editor`) end
+  up on no net after a rename, which DRC reports as `ZoneNet` (as it does when the
+  anchor pad is gone too). Readers without the copper at hand (the KiCad export) use the
+  stored name.
+- **Keepouts** (`Keepout`, KiCad rule areas) are separate from zone holes on purpose: a
+  hole is part of one zone's shape (other zones may fill it, it moves with the zone), a
+  keepout is a rule for all zones on its layers (`layers` empty = all copper layers).
+  `no_pour` is enforced by the fill; tracks, vias, pads and footprints (front courtyard
+  bounding box, on the footprint's side) by DRC; tracks and vias also while routing.
 - **Net classes** (`DesignRules::net_classes`, edited with `SetDesignRules` like the
   other rules): a class has optional clearance, track width, via diameter and drill
   (`None`: the board's, the "Default" class) and `nets`, exact names or `*` `?`
   patterns (`glob_match`). `class_of`: a class listing the exact name wins, else the
   first matching pattern. `assign_net` moves a net by exact name (the Nets panel's
-  menu). By name, not by net id: nets are named in the schematic and a renamed net
-  falls out of its class unless a pattern catches it. `BoardConnectivity::clearances`
-  resolves the clearance per net index once per check (`Clearances::between` is the
-  larger of two nets'); DRC, `route_check`, the Measure tool's `clearance::rule` and
-  zone fills use it (a zone's own clearance, else its net's class's, against the
-  other copper's class). Board edge clearance stays the board's. Commands don't know
-  nets, so `DocCore::execute_grouped` fills in `AddTrack.width` / `AddVia` sizes from
-  the class of the copper at the track's ends / the via (only when classes exist);
-  the Route tool sizes its tracks and vias by the routed net, the Via tool by the net
-  under the cursor. Track widths aren't checked against the class (only the minimum).
-- **DRC** (`drc::run`, pure, most severe first): shorts, clearance (pads within one
+  menu). By name, not by net id: nets are named in the schematic, and a renamed net
+  falls out of its class unless a pattern catches it.
+  - `BoardConnectivity::clearances` resolves the clearance per net index once per check
+    (`Clearances::between` is the larger of two nets'); DRC, `route_check`, the Measure
+    tool's `clearance::rule` and zone fills use it (a zone's own clearance, else its
+    net's class's, against the other copper's class). Board edge clearance stays the
+    board's.
+  - Commands don't know nets, so `DocCore::execute_grouped` fills in `AddTrack.width` /
+    `AddVia` sizes from the class of the copper at the track's ends / the via (only when
+    classes exist); the Route tool sizes its tracks and vias by the routed net, the Via
+    tool by the net under the cursor. Track widths aren't checked against the class
+    (only the minimum).
+- **Mask and paste** (`fab`) are derived from pads, never stored: every pad opens the
+  mask on its side (holes on both sides) grown by `DesignRules::mask_expansion`; SMD
+  pads get paste grown by `paste_margin` (negative shrinks, as in KiCad). Per pad,
+  `mask` / `paste` turn that off (test points), and `back` puts an SMD pad on the
+  footprint's other side (card edge fingers); footprint graphics and texts have `back`
+  too (`board_layer(side)`). Always go through `fab::pad_*_layers` / `Pad::side`, never
+  `for_footprint(…, inst.side)` for pads. Explicit footprint mask and paste graphics add
+  to that. Back courtyards are ignored by DRC.
+- **Pad shapes and drills:** `fab::pad_outline` is the one placed pad shape (rotation
+  includes mirroring; grown rectangles keep sharp corners, polygons offset with round
+  joins) for the board view and the Gerber export. Drills are a `Size`: round when
+  square, else an oval slot along the longer side, turning with the pad. `fab::pad_hole`
+  is the one placed hole (`Hole { a, b, diameter }`, `a == b` for round) for the view,
+  Excellon (slots as `G85` routes, read back as strokes) and DRC (minimum drill = the
+  narrow side). Drill offsets are ignored on import.
+- **Slow rebuilds wait:** when connectivity (or redrawing library users) took over 4 ms
+  (`DocCore::slow`), it is deferred during a drag and caught up afterwards.
+
+## DRC
+
+- **Checks** (`drc::run`, pure, most severe first): shorts, clearance (pads within one
   footprint and fills skipped), keepouts, board edge, courtyard overlaps (bounding
   boxes), track width and drill minimums, line widths and text heights
   (`lines_and_texts`: board drawings, images and texts, footprint fields; not the
-  library's footprint graphics, whose 0.12 mm silkscreen would flood it), via spans (`ViaSpan`: a layer off the board,
-  `from == to`, or `from` below `to`), zone net, unconnected copper, unrouted.
-  After board edits (copper rebuilt, not while `busy` or a route is previewed),
+  library's footprint graphics, whose 0.12 mm silkscreen would flood it), via spans
+  (`ViaSpan`: a layer off the board, `from == to`, or `from` below `to`), zone net,
+  unconnected copper, unrouted.
+- **After board edits** (copper rebuilt, not while `busy` or a route is previewed),
   `DocCore::recheck_drc` runs it again and keeps only what the last report had
   (`drc::remaining`): fixed findings and their markers go, new ones wait for Run DRC
   (the report keeps its revision, so it still says outdated). Matched by key, except
   unrouted connections: their key is the copper at the ratsnest line's ends, which
   re-pairs when other copper of the net changes, so they match by net (`Violation::net`)
   up to the old count. ~14 ms on the routed 10k stress board, once per edit.
-- **Thin parts** (`thin::thin_parts`, for images and filled polygons): opening with
-  i_overlay's outline offset, shrink by 0.98 × half the minimum (parts exactly at the
+- **Thin parts** (`thin::thin_parts`, for images and filled polygons): an opening with
+  i_overlay's outline offset: shrink by 0.98 × half the minimum (parts exactly at the
   minimum survive), grow back by half, subtract. Gotcha: sharp corners lose area too
   (90°: 0.05 w², 45°: 0.3 w²), so pieces under 0.5 w² are ignored; spikes sharper than
-  about 40° count as thin. Glyph strokes of texts aren't checked (`editor-core` has no
-  font), only their cap height; Later.
+  about 40° count as thin. Glyph strokes of texts aren't checked, only their cap height.
+
+## Routing
+
+- **Decisions:** Shove is the default mode (KiCad's default is Highlight collisions).
+  Tracks and vias have a `locked` flag (Properties, KiCad import; not serialized when
+  false); locked ones are never pushed. Drag with shove follows the Route tool's mode (no
+  separate switch). Shoving executes the pushes as real edits in a provisional undo
+  group, retracted every pointer move (the drag replay path), not ghosts: the view,
+  ratsnest and markers stay exact and spring-back is free. Gotcha: every step bumps
+  `doc.revision`, so caches keyed by it must use the revision at the leg start
+  (`DocCore::route_revision`).
 - **Checks while routing** (`route_check::check`, through `DocCore::route_clash`):
   `Probe`s (a track leg, a via) against other nets' pads, tracks and vias (zone fills
-  make room themselves), keepouts forbidding tracks / vias, and the board outline
+  make room themselves), keepouts forbidding tracks or vias, and the board outline
   (clearance to the edge, inside). Copper at the leg's start is never a clash, nor at its
   end when the net isn't known yet (a route from free space takes the net it ends on).
-  `Clash.at` is the point of the probe nearest the problem (the marker). A clash refuses
-  the click unless `PcbPlacer::allows_violations`: the "Allow violations" setting, or
-  `force` (set by the app around Shift+L, a second binding of next layer, so the via of
-  a forced L goes through too), or the second click of a double click where the first
-  was refused (`again`, set by the app from two presses within egui's double click
-  delay and distance; the placer only forces when `refused` is that same point, so a
-  double click elsewhere never adds a second via on top of the first). Forcing no
-  longer switches Shove / Walk around to a straight leg: the forced leg is the one shown. Copper near a
+  `Clash.at` is the point of the probe nearest the problem (the marker). Copper near a
   probe comes from `BoardConnectivity::query`, an R-tree of item bounds built lazily on
-  the first query after a rebuild (~2 ms for 20k items; `at` and `nearest_anchor` use
-  it too); the route tool only rechecks when its inputs or the document revision change
-  (`ClashKey`).
-- **Router decisions:** Shove is the default mode (KiCad's default is Highlight
-  collisions). Tracks and vias have a `locked` flag; locked ones are never pushed. Drag
-  with shove follows the Route tool's mode (no separate switch). The preview executes
-  the pushes as real edits in a provisional undo group, retracted every pointer move
-  (the drag replay path), not ghosts: the view, ratsnest and markers stay exact and
-  spring-back is free. Gotcha: every step bumps `doc.revision`, so caches keyed by it
-  must use the revision at the leg start.
-- **Router** (`router`): `RouteMode`
-  (Highlight, Shove (default), Walkaround; a `PcbSettings` field, Shift+M cycles it),
-  `route` dispatches. `hull::Hull`: a convex counterclockwise polygon, the obstacle's
-  points grown by an octagon of clearance + half width + `SLACK` (10 nm), so edges run at
-  45° multiples round round and axis-aligned copper (rotated pads give other angles); a
-  path chord per hull for arcs; keepouts are their outline's convex hull.
-  `walk::walk` replaces the path's first crossing of a hull by its outline from the
-  entry to the *last* exit, always turning one way, up to 64 times; ending inside a hull
-  stops where it goes in, starting in one gives just the start. Gotcha: overlapping
-  hulls put path corners exactly on or inside another hull's outline: the entry is
-  searched back to the last corner not inside (`inside`: more than 0.5 nm), and an exit
-  or entry at a corner on the outline takes the nearest edge (`nearest_edge`).
-  `walkaround` gathers hulls from `query` (5 mm round the leg, more if a walk leaves
-  that), walks both ways, smooths each walk (checked exactly with `route_check`),
-  checks each exactly with `route_check` and cuts it to the
-  longest clean start (binary search to 1 µm: the board edge and approximations), and
-  takes the one that reaches, then the shorter. ~0.2 ms per walk on the 10k stress
-  board. Obstacles and their clearances are exactly `route_check`'s (same islands at
-  the ends, net classes; `check_with` leaves out copper a filter says).
+  the first query after a rebuild (~2 ms for 20k items; `at` and `nearest_anchor` use it
+  too); the Route and Via tools only check again when their inputs or the route revision
+  change (`RouteKey`).
+- **Refused clicks:** a clash refuses the click unless `PcbPlacer::allows_violations`:
+  the "Allow violations" setting, or `force` (set by the app around Shift+L, a second
+  binding of next layer, so the via of a forced L goes through too), or the second click
+  of a double click where the first was refused (`again`, set by the app from two
+  presses within egui's double click delay and distance; the placer only forces when
+  `refused` is that same point, so a double click elsewhere never adds a second via on
+  top of the first). A forced leg is the one shown (Shove and Walk around don't switch
+  to a straight leg).
+- **Router** (`router`): `RouteMode` (Highlight, Shove, Walkaround; a `PcbSettings`
+  field, Shift+M cycles it); `route` dispatches. Obstacles and their clearances are
+  exactly `route_check`'s (same islands at the ends, net classes; `check_with` leaves out
+  copper a filter says).
+  - `hull::Hull`: a convex counterclockwise polygon, the obstacle's points grown by an
+    octagon of clearance + half width + `SLACK` (10 nm), so edges run at 45° multiples
+    round round and axis-aligned copper (rotated pads give other angles); a path chord
+    per hull for arcs; keepouts are their outline's convex hull.
+  - `walk::walk` replaces the path's first crossing of a hull by its outline from the
+    entry to the *last* exit, always turning one way, up to 64 times; ending inside a
+    hull stops where it goes in, starting in one gives just the start. Gotcha:
+    overlapping hulls put path corners exactly on or inside another hull's outline: the
+    entry is searched back to the last corner not inside (`inside`: more than 0.5 nm),
+    and an exit or entry at a corner on the outline takes the nearest edge
+    (`nearest_edge`).
+  - `walkaround` gathers hulls from `query` (5 mm round the leg, more if a walk leaves
+    that), walks both ways, smooths each walk, checks it exactly with `route_check` and
+    cuts it to the longest clean start (binary search to 1 µm: the board edge and
+    approximations), and takes the one that reaches, else the shorter. ~0.2 ms per walk
+    on the 10k stress board.
 - **Smoothing** (`router::smooth`): walked paths carry the hull outlines' corners
   (steps round every obstacle, walls along a hull's sides). `smooth(path, clear)`
   replaces runs of up to 8 corners by the shortest octilinear connection (one segment;
-  straight + diagonal either way round) when it saves 1 µm or a corner and `clear`
-  passes for the new segments, never turning sharper than 90° where it joins; then cuts
-  90° corners at 45° (whole shorter side, ½, ¼); up to 4 passes. Ends stay. A plain
-  dog-leg stays as it is (the other way round is no shorter), so the posture holds.
-  Used on the head's walks (both modes) and on pushed lines. Gotcha: a walk that left
-  the leg as it was isn't smoothed, so the Route tool's corner style holds (90° corners
-  would be chamfered) unless the leg had to go round something. Cost: ~+1.5 ms on a
-  40-line cascade.
-- **Shove** (`router::shove`): the head first walks round what can't move
-  (`lay(…, fixed_only)`: pads, locked vias and tracks, arcs, keepouts; checks skip
-  movable copper), then `shove::shove` pushes. `line::Line`: the chain of straight tracks of one
-  width on one layer between joints (pads or vias containing the end, ends with ≠ 1
-  other track end exactly there, arcs, a width change), with its tracks in order; fixed
-  if a track is locked or it's an arc. Engine: a stack of pushers (the head, pushed
-  lines); a pusher's *nearest* hit (exact `Geo::distance` below clearance −
-  `TOLERANCE` 5 nm, as walked lines sit at the hull) is walked round the pusher's
-  segment hulls both ways, the shorter one clear of fixed copper, the head, keepouts and
-  the edge wins, and it's pushed with the pusher on top of the stack (its own pushes
-  settle first, then the pusher is checked again). Vias (unlocked) are pushed by
-  translation away from the pusher's nearest segment (up to 8 steps, then checked like
-  a line), and drag the tracks ending within their radius on every layer: those lines
-  get the new end and are walked round the pusher, then pushed in turn. Pushing a
-  fixed line, a pad, a locked via or one of the pusher's own pushers (`pushes_back`: no
-  ping-pong) fails. The result is `Shoved { lines, vias }`, `commands()` turning it into
-  `SetTrackPaths` + via `Update`s. `shove_via`: a new via (L while routing in Shove
-  mode) is a head of just a via; it's first checked against fixed copper, keepouts and
-  the edge, then pushes; the tool adds it and the pushes in one undo group.
-  `shove_shapes` is the engine with any head copper (shapes on layer masks, a net, the
-  islands it belongs to).
+  straight + diagonal either way round) when it saves 1 µm or a corner and `clear` passes
+  for the new segments, never turning sharper than 90° where it joins; then cuts 90°
+  corners at 45° (whole shorter side, ½, ¼); up to 4 passes. Ends stay. A plain dog-leg
+  stays as it is (the other way round is no shorter), so the posture holds. Used on the
+  head's walks (both modes) and on pushed lines. Gotcha: a walk that left the leg as it
+  was isn't smoothed, so the Route tool's corner style holds (90° corners would be
+  chamfered) unless the leg had to go round something. Cost: ~+1.5 ms on a 40-line
+  cascade.
+- **Shove** (`router::shove`): the head first walks round what can't move (`lay(…,
+  fixed_only)`: pads, locked vias and tracks, arcs, keepouts; checks skip movable
+  copper), then `shove::shove` pushes.
+  - `line::Line`: the chain of straight tracks of one width on one layer between joints
+    (pads or vias containing the end, ends with ≠ 1 other track end exactly there, arcs,
+    a width change), with its tracks in order; fixed if a track is locked or it's an
+    arc. Lines keep their end points.
+  - The engine is a stack of pushers (the head, pushed lines). A pusher's *nearest* hit
+    (exact `Geo::distance` below clearance − `TOLERANCE` 5 nm, as walked lines sit at the
+    hull) is walked round the pusher's segment hulls both ways; the shorter one clear of
+    fixed copper, the head, keepouts and the edge wins, and it's pushed with the pusher
+    on top of the stack (its own pushes settle first, then the pusher is checked again).
+    Once settled, each pushed line is smoothed (checked by `Engine::clear`).
+  - Unlocked vias are pushed by translation away from the pusher's nearest segment (up
+    to 8 steps, then checked like a line), and drag the tracks ending within their
+    radius on every layer: those lines get the new end and are walked round the pusher,
+    then pushed in turn.
+  - Pushing a fixed line, a pad, a locked via or one of the pusher's own pushers
+    (`pushes_back`: no ping-pong) fails.
+  - Limits: 1000 pops and `SHOVE_TIME` (40 ms) for the whole call; on failure a binary
+    search (20 µm) finds the longest head that pushes clear.
+  - The result is `Shoved { lines, vias }`, `commands()` turning it into `SetTrackPaths`
+    (lays a chain along a new path: ids kept in order, extra segments copy the first
+    track, left-overs deleted) + via `Update`s.
+  - `shove_via`: a new via (L while routing in Shove mode) is a head of just a via; it's
+    first checked against fixed copper, keepouts and the edge, then pushes; the tool
+    adds it and the pushes in one undo group. `shove_shapes` is the engine with any head
+    copper (shapes on layer masks, a net, the islands it belongs to).
+  - Costs (release): a push ~0.1 ms; a cascade through 40 lines at minimum pitch
+    ~7.5 ms (~4 pops per line; `deep_cascade_timing`, an ignored test).
+- **Hug and push:** a failed shove returns `shove::Stuck { clash, hug }`, `hug` being the
+  copper of what the head pushed directly at the root of the stuck cascade
+  (`Engine::root` walks `pushed_by` up from the failing pusher; the head's own hit if the
+  head was pushing). The head is then laid again round the fixed copper *and* everything
+  hugged so far (`lay(…, hug)`), smoothed, and shoved; up to `HUGS` (4) rounds while
+  each adds new copper to hug, within the same 40 ms. Only a hug walk that reaches is
+  taken; otherwise the leg stops short on the first walk (binary search). Gotcha: a
+  line's ends never move, so a dangling track whose end lies in the head's hull can't be
+  pushed and gets hugged.
 - **Straightening** (`straighten`, `view::straighten_tool`): local cleanup of existing
   chains via the **Straighten** tool (`PcbTool::Straighten`, state `State::Straighten`, and `SchTool::Straighten`; the app drives the pointer, `straighten_ui`, since the tool reads the views;
   hotkey `Shift+S`, icon `Icon::Straighten` / `tabler/wand.svg`): hovering or dragging a
@@ -318,34 +394,39 @@
     stubs), crossings, corners, off-grid corners (snapping generated Z/U-bends to the
     1.27 mm grid), length and deviation; committed atomically with any `Command::Delete`
     via `execute_then` (tidied once by `segment_tidy`).
-- **Hug and push** (`router::shove`): a failed shove returns `shove::Stuck { clash, hug
-  }`, `hug` being the copper of what the head pushed directly at the root of the stuck
-  cascade (`Engine::root` walks `pushed_by` up from the failing pusher; the head's own
-  hit if the head was pushing). The head is then laid again round the fixed copper
-  *and* everything hugged so far (`lay(…, hug)`), smoothed, and shoved; up to `HUGS`
-  (4) rounds while each adds new copper to hug, within the same 40 ms. Only a hug walk
-  that reaches is taken; otherwise the leg stops short on the first walk as before
-  (binary search). Gotcha: a line's ends never move, so a dangling track whose end lies
-  in the head's hull can't be pushed and gets hugged.
-- **Drag with shove**: `ViewSet::drag_shove` (per window: the app sets it each frame
-  from that window's Route tool mode, Shove only) makes a board drag of tracks and vias only
+- **The Route tool with the router:** in Shove and Walk around (`route::Route::routed`,
+  Shift forces Highlight) the router's path is the ghost and what a click adds (straight
+  segments; the leg's own, arcs included, if unchanged); stopping short shows a marker
+  and a click adds up to there and goes on. Shove's pushes are a *route preview* in
+  `DocCore` (`set_route_preview` / `clear_route_preview` / `commit_route` /
+  `drop_route_preview`): an undo group retracted before each step, with the board
+  connectivity from before the edits kept (`route_copper`, `route_revision` for cache
+  keys), so snapping and routing never see the pushes; the click runs the leg in the same
+  group (one undo step). Gotchas: any other command, undo, redo or save drops (retracts)
+  the preview first; anything else changing the document (revision) makes it stale; the
+  app drops it every frame the tool doesn't want one (`wants_route_preview`) and counts
+  routing as busy (connectivity deferred on large boards). MCP `route {layer, points,
+  width, mode}` does the same in one step and returns the path, `reached`, `blocked` and
+  the pushed chains.
+- **Drag with shove:** `ViewSet::drag_shove` (per window: the app sets it each frame from
+  that window's Route tool mode, Shove only) makes a board drag of tracks and vias only
   (`ProjectTarget::edit`, `Move` in an undo group) run `DocCore::move_shoving`: the
   `Move`, then `router::shove_moved` with the tracks and vias the move changed (its
   ChangeSet, so the band's neighbours push too) as the head, against the connectivity
   from before the drag (`drag_base`, cloned once per drag group: each step is a replay
   from the start, so it stays valid and pushes spring back), the pushes in the same
   group. A failed shove retracts the step and errs; `Interaction::drag_to` then replays
-  the last offset that worked and keeps the message (the drag stops at the obstacle). Limits: 1000
-  pops and `SHOVE_TIME` (40 ms) for the whole call; on failure a binary search (20 µm)
-  finds the longest head that pushes clear. Lines keep their end points. Pure: every
-  step starts from the board as it is, so pushed tracks spring back. Once settled, each
-  pushed line is smoothed (`smooth::smooth`, checked by `Engine::clear`: `hits` with no
-  hits, the board limits). Costs (release): a push
-  ~0.1 ms; a cascade through 40 lines at minimum pitch ~7.5 ms (~4 pops per line;
-  `deep_cascade_timing`, an ignored test). `Command::SetTrackPaths`
-  lays a chain along a new path (ids kept in order, extra segments copy the first
-  track, left-overs deleted). `locked` on `Track` / `Via` (Properties, KiCad import;
-  not serialized when false).
+  the last offset that worked and keeps the message (the drag stops at the obstacle).
+- **Route tool and zones:** a leg ending, or a track starting, inside a zone isn't on
+  copper: the tool asks `BoardConnectivity::item_at` (`at` without zones) whether the
+  track ends there, which net it takes and whether to show the target. The Zone tool
+  starting on a zone does take its net (`at`).
+- **Snapping** (`snap_to_copper`): pad and via centres and track ends within the
+  tolerance, else the centre of a pad or via under the pointer, else the middle line of
+  a straight track under (or within the tolerance of) the pointer, at the grid point
+  projected onto it (geometry from the router's connectivity, so a route preview's
+  pushes don't move it), else the grid point. Gotcha: tracks between header pins are
+  off the grid, so the grid point alone never lands on them.
 - **L while routing** (`next_layer`), two ways (`via_at_cursor`, "Via at"):
   - Pointer (default): L arms a via at the leg's end (`via_to`: the layer it goes to;
     L again cycles it, back to the leg's layer disarms; Esc disarms before ending the
@@ -359,132 +440,31 @@
   - Leg start: adds a via at the track's end at once (shoving in Shove mode, one undo
     step with its pushes) and remembers it (`via_added`: position, layer it came from,
     `route_revision` after it). The next L, if the track hasn't gone on (same start,
-    same revision: a route preview doesn't count), undoes it first; back on the layer
-    it came from, no via, else one from that layer to the new one (3+ layers). Gotcha:
-    the taken-back via is on the redo stack until the next edit. With Pointer, L with
-    the pointer on the leg's start does this too.
-- **Route tool and zones**: a leg ending, or a track starting, inside a zone isn't on
-  copper: the tool asks `BoardConnectivity::item_at` (`at` without zones) whether the
-  track ends there, which net it takes and whether to show the target. Zone tool:
-  starting on a zone does take its net (`at`).
-- **Route tool snapping** (`snap_to_copper`): pad and via centres and track ends within
-  the tolerance, else the centre of a pad or via under the pointer, else the middle line
-  of a straight track under (or within the tolerance of) the pointer, at the grid point
-  projected onto it (geometry from the router's connectivity, so a route preview's
-  pushes don't move it), else the grid point. Gotcha: tracks between header pins are
-  off the grid, so the grid point alone never lands on them.
-- **Route tool width wheel**: Cmd+wheel (Ctrl elsewhere) steps the width
-  (`PcbPlacer::step_width`, `width_step`: 0.05 / 0.1 / 0.25 mm below 0.5 / 2 / 10 mm, from
-  the rules' minimum) from the width it lays now (the net class's if unset), setting
-  `PcbSettings::width`. A mouse wheel (`MouseWheelSource::Wheel`, only set on macOS)
-  steps once per event: macOS sends one per notch but accelerates its delta (a slow
-  notch is a fraction of a line). In one direction at most every 40 ms
-  (`notch_counts`): some drivers send a burst of events per notch; elsewhere line deltas are notches already, and a
-  trackpad's points add up (50 a step). The canvas collects the steps only with `Canvas::command_wheel`
-  on, and then zooms only by pinches (`Event::Zoom`, multi-touch), not by egui's
-  `zoom_delta`: that counts Cmd+wheel as zoom, smoothed over the following frames, so
-  skipping it just in the wheel's frame still zoomed. The ghost follows because the clash key holds the width.
-  `Canvas::flash` shows the width by the pointer for 1.2 s, on one line (a tooltip
-  keeps its last width, so a longer text wrapped). `PcbSettings::width == None` is the
-  panel's Use net class width checkbox (the field, disabled then, shows
-  `PcbPlacer::track_width`); setting a width (wheel, field) turns it off. The tool settings' Width
-  field drags in the same steps (`units::drag_steps` over `width_position`, whole numbers
-  being the steps: `max_decimals(0)` rounds drags but not typed values).
-- **Board tools** (`view::pcb_tools`): `PcbPlacer` holds the active tool as one value
-  (`State`: Route, Via, Outline, Area for zones / keepouts / cutouts, Measure, Text,
-  Draw, Place, Image), each with its state and code in a module (`route.rs`,
-  `area.rs`, `measuring.rs`, `placing.rs`); `set_tool` replaces it, so nothing of one
-  tool outlives it (Place and Image keep what they place when set again). What the
-  tools share stays on the placer and is lent to them as `Ctx` (the settings, the
-  posture, where a click was refused, `force`): `hover`, `click`, `escape` and `ghosts`
-  dispatch to the tool. The board snap cache for Measure and Draw is the placer's.
-  Tool-specific state reaches the app through accessors (`measure()`, `gap()`,
-  `placing()`, `image_mut()` …).
-- **Canvas tools** (`view::canvas_tool`): the three placers (`SchPlacer`, `PcbPlacer`,
-  the item `Placer`) implement `CanvasTool`: `pointer(target, Option<Pointer>)` (raw
-  and grid point, nm per screen point, snap keys: each steers and snaps its own way,
-  the schematic to connections, the board to copper and points, items to their
-  points) and `press(target, again) -> Clicked` (a text to type). The target is what
-  the tool works on (`SchTarget` with the view set for snapping, `PcbTarget`,
-  `ItemTarget`; the first two say whether a text was being typed). The app drives all three with
-  `canvas::drive_tool` (pointer, double-click detection, press); what is particular
-  stays around it (the probe tool, the Route tool's width wheel, the preview). The
-  placers' own `hover` / `click` / `snap` remain, for their tests.
-- **Route tool and the router**: in Shove and Walk around (`route::Route::routed`, Shift
-  forces Highlight) the router's path is the ghost and what a click adds (straight
-  segments; the leg's own, arcs included, if unchanged); stopping short shows a marker
-  and a click adds up to there and goes on. Shove's pushes are real edits, a *route
-  preview* in `DocCore` (`set_route_preview` / `clear_route_preview` /
-  `commit_route` / `drop_route_preview`): an undo group retracted before each step,
-  with the board connectivity from before the edits kept (`route_copper`,
-  `route_base`, `route_revision` for cache keys), so snapping and routing never see the
-  pushes; the click runs the leg in the same group (one undo step). Gotchas: any other
-  command, undo, redo or save drops (retracts) the preview first; anything else
-  changing the document (revision) makes its state stale; the app drops it every frame
-  the tool doesn't want one (`wants_route_preview`) and counts routing as busy
-  (connectivity deferred on large boards). MCP `route {layer, points, width, mode}`
-  does the same in one step and returns the path, `reached`, `blocked` and the pushed
-  chains.
-- **Vias** have a span `from`..`to` (copper layers, top one first; `AddVia { span }`,
-  `None` through). `Via::is_through` / `kind` (Through, Blind, Buried); `via_layers` is
-  every copper layer between. Arcs: `fillet::fillet` rounds a corner with a tangent
-  arc (largest radius the shorter leg allows, or a given one); `RoundCorners` rounds
-  corners between selected straight tracks where exactly two meet and no pad or via is.
-- **Keepouts** (`Keepout`, KiCad rule areas) are separate from zone holes on purpose: a
-  hole is part of one zone's shape (other zones may fill it, it moves with the zone), a
-  keepout is a rule for all zones on its layers (`layers` empty = all copper layers).
-  `no_pour` is enforced by the fill; tracks, vias, pads and footprints (front courtyard
-  bounding box, on the footprint's side) by DRC; tracks and vias also while routing.
-- A `Zone` binds to its net by *name* (`Zone.net`, sheet-qualified for local labels:
-  `/MID`), unlike everything else, whose nets come from pads; and it remembers a pad of
-  that net (`Zone::anchor`, a `PadRef`). The net a zone is on is
-  `BoardConnectivity::zone_net`: the one called `net` while there is one, else the
-  anchor pad's, so a zone follows a net renamed in the schematic (the name wins while
-  it exists: a pad rewired to another net doesn't take the zone along). Fills, the
-  clearance report, DRC and what is shown go by `zone_net`; the stored name is the old
-  one until the zone is edited next. The anchor is set by the document, not the
-  command (`DocCore::with_zone_anchors`, like the net class sizes: a command doesn't
-  know the nets): on `Insert` / `Update` of a zone whose net was just set or still
-  exists; a name no net has clears it. Zones saved before, and zones put in through a
-  bare `Editor`, have none: for them a rename leaves the zone on no net, which DRC
-  reports as `ZoneNet` (as it does when the anchor pad is gone too). Readers without
-  the copper at hand (the KiCad export) use the stored name.
-- **Mask and paste** (`fab`) are derived from pads, never stored: every pad opens the
-  mask on its side (holes on both sides) grown by `DesignRules::mask_expansion`; SMD
-  pads get paste grown by `paste_margin` (negative shrinks, as in KiCad). Per pad,
-  `mask` / `paste` turn that off (test points), and `back` puts an SMD pad on the
-  footprint's other side (card edge fingers); footprint graphics and texts have `back`
-  too (`board_layer(side)`). Always go through `fab::pad_*_layers` / `Pad::side`,
-  never `for_footprint(…, inst.side)` for pads. Back courtyards are ignored by DRC.
-- **Drills** are a `Size`: round when square, else an oval slot along the longer side,
-  turning with the pad. `fab::pad_hole` is the one placed hole (`Hole { a, b,
-  diameter }`, `a == b` for round) for the view, Excellon (slots as `G85` routes, read
-  back as strokes) and DRC (minimum drill = the narrow side). Drill offsets are ignored
-  on import. Vias stay
-  tented. Explicit footprint mask/paste graphics add to that. `fab::pad_outline` is the
-  one placed pad shape (rotation includes mirroring; grown rectangles keep sharp
-  corners, polygons offset with round joins) for the board view and the Gerber export.
-- **Reference and value texts** (`FootprintField`, `board.fields`; `SymbolField`,
-  `schematic.fields`): a placed footprint or symbol gets its own copy of each library
-  text that is exactly `${REF}` / `${VALUE}` (`is_field_text`), in owner coordinates,
-  so it moves, turns and flips with its owner but can be dragged and turned on its own.
-  How a footprint's field is on the board (where, readable, on which layer, reading
-  what; `None` when hidden) is `Project::placed_field` / `placed_fields`: the painter,
-  Gerber and the design rule check ask it, and `model::fill_fields` fills the
-  placeholders wherever else a text is shown
-  (`transform_objects` moves a field alone in its owner's frame; mirroring one alone is
-  refused). Created and removed with the owner (`insert_fields` / `remove_fields`,
-  `insert_symbol` / `remove_symbol`: placing, units, sync, board parts, paste); deleting
-  one is refused, hide it instead. Copy takes a symbol's fields along; pasted symbols
-  without fields get fresh ones. The drawing skips the templates for placed owners (the
-  place ghosts draw them). Fields and footprint texts are drawn `Text::upright` (in
-  Gerber too). Hit testing is the text's bounding box, which beats the owner's body.
-  Saves from before `SymbolField` load without schematic fields (no fix-up). Gotcha: a
-  library edit of the templates doesn't reach owners already placed.
-- `SetComponent` refuses an empty or already used reference (except ones ending in `?`,
-  which annotation numbers later).
-- **Slow rebuilds wait:** when connectivity (or redrawing library users) took over 4 ms
-  (`DocCore::slow`), it is deferred during a drag and caught up afterwards.
+    same revision: a route preview doesn't count), undoes it first; back on the layer it
+    came from, no via, else one from that layer to the new one (3+ layers). Gotcha: the
+    taken-back via is on the redo stack until the next edit. With Pointer, L with the
+    pointer on the leg's start does this too.
+- **Width wheel:** Cmd+wheel (Ctrl elsewhere) steps the width
+  (`PcbPlacer::step_width`, `width_step`: 0.05 / 0.1 / 0.25 mm below 0.5 / 2 / 10 mm,
+  from the rules' minimum) from the width it lays now (the net class's if unset),
+  setting `PcbSettings::width`.
+  - Steps: a mouse wheel (`MouseWheelSource::Wheel`, only set on macOS) steps once per
+    event, at most every 40 ms in one direction (`notch_counts`): macOS sends one event
+    per notch but accelerates its delta, and some drivers send a burst per notch.
+    Elsewhere line deltas are notches already, and a trackpad's points add up (50 a
+    step).
+  - The canvas collects the steps only with `Canvas::command_wheel` on, and then zooms
+    only by pinches (`Event::Zoom`), not by egui's `zoom_delta`: that counts Cmd+wheel as
+    zoom, smoothed over the following frames, so skipping it just in the wheel's frame
+    still zoomed.
+  - `Canvas::flash` shows the width by the pointer for 1.2 s, on one line (a tooltip
+    keeps its last width, so a longer text wrapped). The ghost follows because the clash
+    key holds the width.
+  - `PcbSettings::width == None` is the panel's Use net class width checkbox (the
+    field, disabled then, shows `PcbPlacer::track_width`); setting a width (wheel,
+    field) turns it off. The tool settings' Width field drags in the same steps
+    (`units::drag_steps` over `width_position`, whole numbers being the steps:
+    `max_decimals(0)` rounds drags but not typed values).
 
 ## Later
 
@@ -494,20 +474,19 @@ Things decided to do later. Remove an entry when it's done; add what a change de
   pads only as static numbers.
 - Fabrication outputs: fab/courtyard Gerbers, Protel file extensions, JLCPCB's rotation
   offsets (their library turns some packages differently: a per-part offset in the
-  position file), more assembly services, dielectric layers and impedance in the stack-up,
-  assembly variants (several fitted/not-fitted sets per board; "do not populate" is one
-  flag today), IPC-D-356
-  netlist,
-  silkscreen clipped at mask openings, mirrored bottom text in the editor; in the viewer:
-  the mask area from the outline's contour (bounding box today), true clear polarity,
-  G74 arcs, LM, thermal primitives, slots in drill files.
+  position file), more assembly services, dielectric layers and impedance in the
+  stack-up, assembly variants (several fitted/not-fitted sets per board; "do not
+  populate" is one flag today), IPC-D-356 netlist, silkscreen clipped at mask openings,
+  mirrored bottom text in the editor; in the viewer: the mask area from the outline's
+  contour (bounding box today), true clear polarity, G74 arcs, LM, thermal primitives,
+  slots in drill files.
 - Clipboard: carrying a paste between the schematic and the board.
 - Cutouts that split a zone into two pieces (refused today; would need a second zone).
 - Routing: diff pairs (routing and shoving them as pairs), length tuning (meanders);
   shoving arc tracks, and the Route tool's arc corner styles while shoving or walking
   round (the router lays straight segments); an index of pushed lines (each check scans
-  them all) if cascades get deeper; dangling track ends moving with a push (a line's ends
-  are fixed, so a free end inside the head's hull makes it unpushable); MCP `move`
+  them all) if cascades get deeper; dangling track ends moving with a push (a line's
+  ends are fixed, so a free end inside the head's hull makes it unpushable); MCP `move`
   shoving like a drag (a `shove` flag running `router::shove_moved`); shoving
   footprints' copper (moving parts out of the way) and KiCad's "smart pads" (choosing a
   pad's exit direction).
@@ -515,11 +494,11 @@ Things decided to do later. Remove an entry when it's done; add what a change de
   per-class minimums checked by DRC (track width below the class's), a separate edge
   clearance, schematic directive labels (net class flags) and KiCad's own class rules
   (`.kicad_dru`).
-- Routing checks: clearance to zone fills of other nets, checking the vias L adds against the next layer's copper
-  only once the layer changes; blind and buried vias drawn differently from through
-  vias; per-span via sizes; micro vias.
-- Round track corners: corners at pads and vias, between arcs, and live radius
-  editing of an existing arc.
+- Routing checks: clearance to zone fills of other nets, checking the vias L adds
+  against the next layer's copper only once the layer changes; blind and buried vias
+  drawn differently from through vias; per-span via sizes; micro vias.
+- Round track corners: corners at pads and vias, between arcs, and live radius editing
+  of an existing arc.
 - Track drags: a 45° fix-up where a joining track is added (two segments instead of one
   at any angle); tees of other tracks onto a moved track's inside don't follow.
 - A move that detaches (KiCad's M versus G): drags always keep connections today.

@@ -1,5 +1,7 @@
 # Commands, undo and sync (`editor-core`)
 
+## Commands and undo
+
 - Serializable `Command`s (`"command"` tag) are the only way to change a project. Each
   runs in a `Transaction` with object-level before/after snapshots; on error it rolls
   back. Schematic → board sync runs in the same transaction, so one undo reverts both.
@@ -36,6 +38,9 @@
   (`SetDesignRules`, `SetErcSettings`, …) overwrites what someone else (an agent, the
   GUI) changed since it was read: fine for a form that is the only editor of its part,
   not for single toggles. Later: severities and net classes one at a time.
+
+## Moves and tidying
+
 - `keep_connected` on `Move` / `Rotate` / `Mirror` / `FlipSide`: a plan is made from the
   geometry *before* the move, then applied after it. `rubber_band` (wires, buses
   separately): unmoved wires at moving points follow (orthogonal ones shift sideways,
@@ -77,6 +82,15 @@
   A changed symbol's pins come from its before and after objects; a deleted one's
   component is gone from the project, so `points_of` finds it among the removed
   objects. Wires saved before pins cut them stay whole until an edit nearby.
+- `MoveToSheet {ids, sheet}` keeps ids (so components keep refdes, footprints, routing).
+  A symbol takes its fields and the no-connects on its pins (`query::pin_positions`);
+  unlisted wires stay. A sheet re-parents with its subtree, refused below itself,
+  renamed like a copy on a clash. No net repair: the app counts renamed nets in the
+  status bar. Gotcha: a moved sheet keeps its symbol position, which may lie off the new
+  parent's page.
+
+## The document and its views
+
 - `editor_core::DocCore` is an open project without anything to draw it: the `Editor`,
   the path, `revision`, `read_only` (the Built-in Library: every command fails with a
   reason), `load_issues`, and what is derived and kept up to date: `Connectivity`,
@@ -101,7 +115,7 @@
   headless host's until an agent asks for a picture) draws none, and views drawn late
   are drawn from the project as it is then.
 - Who holds what: the session holds the `DocCore` (`Session::project.doc`), a window its
-  `ViewSet` (`PcbApp::views`, `HeadlessHost::views`). Code that edits takes
+  `ViewSet` (`WindowState::views`, `HeadlessHost::views`). Code that edits takes
   `&mut DocCore` and knows nothing of views (the placing tools, the clipboard, MCP's
   commands); code that needs a view takes it or the set as well. **Nobody tells the
   views about an edit: what reads a view syncs first** (`ViewSet::view(core, id)`,
@@ -128,6 +142,8 @@
   before the tool sees it, so it notes `typing` first and passes it in the target
   (`SchTarget` / `PcbTarget::typing`): the Text tool then neither ghosts nor places.
 
+## Sync and parts
+
 - Sync (`sync.rs`): a component is on the board exactly when its variant has a footprint.
   It checks changed components *and* the components of changed parts (a part edit can
   take a variant's footprint away), then adds placements in the staging area or removes
@@ -147,6 +163,14 @@
 - `UpdateParts` replaces project parts by the library version (variant kept by id, then
   name). It refuses when placed units would disappear; `check_part_still_fits` guards
   `Update` of a used `LibPart` the same way.
+- Part states (`query::part_statuses`): the stored `source.content_hash` is compared
+  with the library's hash and with the copy's own → up to date, library changed,
+  modified locally, both changed, library missing, removed from library, local.
+- `query::unused_library_objects` lists unused parts, then the symbols/footprints only
+  they need; deleting in that order passes the in-use checks.
+
+## Integrity
+
 - Integrity (`model::integrity`): `Project::check_object` is the one rule set an object
   must satisfy against its project: the objects it refers to exist (sheet, component,
   owner, image, a part's symbols and footprints), its layers are the board's (copper for
@@ -166,9 +190,11 @@
   `component` can't change, and a symbol can't take a unit its component already has
   placed (checked against the project before the update, so two symbols can't swap
   units in one `Update`).
-- Part states (`query::part_statuses`): the stored `source.content_hash` is compared
-  with the library's hash and with the copy's own → up to date, library changed,
-  modified locally, both changed, library missing, removed from library, local.
+- `SetComponent` refuses an empty or already used reference (except ones ending in `?`,
+  which annotation numbers later).
+
+## Clipboard
+
 - Clipboard (`clip`): a `Clip` is versioned JSON (`pcb_designer_clip`, a `domain` tag,
   the `anchor` it is held by) of whole objects in their original coordinates.
   Schematic clips carry the parts their symbols use (components come first). `Paste`
@@ -185,11 +211,3 @@
     `library`, imported on paste). Footprints of schematic parts are left out and counted
     as skipped: they follow the schematic.
   - `Duplicate {ids, delta}` is copy + paste in one command (MCP's duplicate).
-- `MoveToSheet {ids, sheet}` keeps ids (so components keep refdes, footprints, routing).
-  A symbol takes its fields and the no-connects on its pins (`query::pin_positions`);
-  unlisted wires stay. A sheet re-parents with its subtree, refused below itself,
-  renamed like a copy on a clash. No net repair: the app counts renamed nets in the
-  status bar. Gotcha: a moved sheet keeps its symbol position, which may lie off the new
-  parent's page.
-- `query::unused_library_objects` lists unused parts, then the symbols/footprints only
-  they need; deleting in that order passes the in-use checks.

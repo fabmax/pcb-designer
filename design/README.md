@@ -8,7 +8,7 @@ current design of each area with the gotchas a change needs to know, and the thi
 
 - [Model and files (`model`)](model.md)
 - [Commands, undo and sync (`editor-core`)](commands.md)
-- [Connectivity, copper, zones, DRC (`editor-core`)](connectivity.md)
+- [Connectivity, copper, DRC and routing (`editor-core`)](connectivity.md)
 - [Gerber export (`gerber`)](gerber.md)
 - [Simulation (`sim`)](simulation.md)
 - [Rendering (`render`)](rendering.md)
