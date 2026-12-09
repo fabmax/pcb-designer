@@ -257,7 +257,7 @@ this file is what one window shows and how.
   - Every `CollapsingState` header goes through `collapsing_header`, which toggles on a
     click anywhere on the header (a click area registered after it, so on top; egui's
     toggles on the arrow only); bodies are unindented (`body_unindented`,
-    `show_unindented`), so an open section looks like a plain one. The arrow starts where
+    `show_body_unindented`), so an open section looks like a plain one. The arrow starts where
     the labels do: `collapsing_header` narrows egui's `indent` to the arrow while drawing
     the header.
   - Every search or filter field is `clearable`: a round × at its right end while it has
