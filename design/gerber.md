@@ -1,24 +1,31 @@
-# Gerber export (`gerber`)
+# Gerber, assembly files and PDF (`gerber`)
 
-- `gerber::generate` writes one Gerber X2 file per layer (copper, mask, paste, silk,
-  outline; mm, format 4.6, so coordinates are nm) and Excellon drills (plated: TH pads
-  and through vias; non-plated; one per blind/buried span, `-front-in1.drl`, X2
+## Writing
+
+- **Files** (`gerber::generate`): one Gerber X2 file per layer (copper, mask, paste,
+  silk, outline; mm, format 4.6, so coordinates are nm) and Excellon drills (plated: TH
+  pads and through vias; non-plated; one per blind/buried span, `-front-in1.drl`, X2
   `Plated,1,2,Blind`, `FileKind::SpanDrill`), named like KiCad's (`Demo-F_Cu.gbr`,
-  `-PTH.drl`), and a job file last (`-job.gbrjob`, `FileKind::Job`). `export`
-  replaces `<project>/output/gerber/` and `output/assembly/`, writes
-  `output/<name>-gerber.zip` (own minimal zip writer, fixed dates; the job file is in
-  it) and `export.json` (`Manifest`: files and assembly files with kinds and labels,
-  and `design_hash` of board + schematic + library, for "outdated"). `view::export::gerber`
-  refills, runs DRC (violations are warnings) and needs a saved project and an outline.
-  Dashed outlines are written as their dashes (`Shape::dashes`, a draw or arc each; a
-  dot is a zero-length draw).
-  Used by the menu (⇧⌘E), MCP `export_gerber` and `pcb-designer export-gerber DIR`.
+  `-PTH.drl`), and a job file last (`-job.gbrjob`, `FileKind::Job`).
+- **Export** (`export`): replaces `<project>/output/gerber/` and `output/assembly/`,
+  writes `output/<name>-gerber.zip` (own minimal zip writer, fixed dates; the job file
+  is in it) and `export.json` (`Manifest`: files and assembly files with kinds and
+  labels, and `design_hash` of board + schematic + library, for "outdated").
+  `view::export::gerber` refills, runs DRC (violations are warnings) and needs a saved
+  project and an outline. Used by the menu (⇧⌘E), MCP `export_gerber` and
+  `pcb-designer export-gerber DIR`.
 - Pads are flashes; rectangles and ovals at quarter turns use R/O with swapped sides,
   everything else the `RoundRect` macro with the corner centres pre-rotated (readers
   such as PyGerber ignore the rotation of circle primitives). Polygon pads and zone
   fills are regions; holes are bridged into the outline with cut-in lines
   (`bridge_holes`), never drawn clear, as clear polarity would also erase other copper
   inside the hole. Mask files are written with negative polarity (drawn = opening).
+- Dashed outlines are written as their dashes (`Shape::dashes`, a draw or arc each; a
+  dot is a zero-length draw).
+- Text is written as regions, one per glyph outline (`font::text_shapes`, holes
+  bridged like zone fills), mirrored around its anchor on bottom layers (the editor
+  never mirrors text). Glyphs are placed relative to the anchor in f32 and offset in nm:
+  board coordinates are too large for f32 at nm precision.
 - Copper carries X2 object attributes: `.N` (net, from `BoardConnectivity`) on fills,
   tracks, vias and pads, plus `.P` (refdes, pad name) and `.C` on pads of components.
   `GerberWriter::object` writes `%TO` only when the set changes, `%TD*%` before the
@@ -46,11 +53,10 @@
   board keeps their pads. Views draw them faded (`Painter::fade` on the item's
   instances, its fields too) with a `sch_dnp` cross over the symbol body. CRLF and quoted fields, as the
   assembly services' importers expect.
-- Text is written as regions, one per glyph outline (`font::text_shapes`, holes
-  bridged like zone fills), mirrored around its anchor on bottom layers (the editor
-  never mirrors text). Glyphs are placed relative to the anchor in f32 and offset in nm:
-  board coordinates are too large for f32 at nm precision.
 - Checked against PyGerber renders (in a throwaway venv); no files are committed.
+
+## Schematic PDF
+
 - **Schematic PDF** (`gerber::pdf`, `view::print`): our own PDF writer (like the zip
   writer; flate2 for the content streams) draws render `Instance`s as paths: capsules
   as round-capped strokes, rings as strokes between their radii, rects with Bézier
@@ -63,6 +69,9 @@
   (`View::drawing`). A sheet without page gets its drawing's bounds and a margin.
   `view::export::schematic_pdf`, File menu, MCP `export_schematic_pdf`, CLI
   `export-schematic-pdf`. Checked with PDFKit renders (no PDF tools in the repo).
+
+## Reading and viewing
+
 - **Reader** (`gerber::reader`): Gerber X2 / RS-274X and Excellon into primitives in nm
   (circles, round lines, rotated round rects, polygons; arcs become segments). Macros
   are evaluated (primitives 1, 4, 5, 20, 21; expressions, `$n=`), LR/LS apply, trailing
