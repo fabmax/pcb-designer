@@ -1,0 +1,291 @@
+{
+  "format": "pcb-designer/board",
+  "version": 1,
+  "layers": [
+    {
+      "id": 0,
+      "name": "Top",
+      "function": "copper"
+    },
+    {
+      "id": 63,
+      "name": "Bottom",
+      "function": "copper"
+    },
+    {
+      "id": 100,
+      "name": "Top Silkscreen",
+      "function": "silkscreen"
+    },
+    {
+      "id": 101,
+      "name": "Bottom Silkscreen",
+      "function": "silkscreen"
+    },
+    {
+      "id": 102,
+      "name": "Top Solder Mask",
+      "function": "solder_mask"
+    },
+    {
+      "id": 103,
+      "name": "Bottom Solder Mask",
+      "function": "solder_mask"
+    },
+    {
+      "id": 104,
+      "name": "Top Paste",
+      "function": "solder_paste"
+    },
+    {
+      "id": 105,
+      "name": "Bottom Paste",
+      "function": "solder_paste"
+    },
+    {
+      "id": 106,
+      "name": "Top Fabrication",
+      "function": "fabrication"
+    },
+    {
+      "id": 107,
+      "name": "Bottom Fabrication",
+      "function": "fabrication"
+    },
+    {
+      "id": 108,
+      "name": "Top Courtyard",
+      "function": "courtyard"
+    },
+    {
+      "id": 109,
+      "name": "Bottom Courtyard",
+      "function": "courtyard"
+    },
+    {
+      "id": 120,
+      "name": "Board Outline",
+      "function": "outline"
+    }
+  ],
+  "rules": {
+    "clearance": 200000,
+    "track_width": 250000,
+    "via_diameter": 600000,
+    "via_drill": 300000,
+    "min_track_width": 150000,
+    "min_drill": 200000,
+    "min_silk_width": 150000,
+    "min_text_height": 800000,
+    "thermal_gap": 500000,
+    "thermal_spoke": 500000,
+    "mask_expansion": 50000,
+    "paste_margin": 0
+  },
+  "footprints": [
+    {
+      "id": "682574ee-56ad-4940-badb-50869a0f9d18",
+      "component": "fdaa8c04-9182-42a6-bbdb-00194a37d522",
+      "pos": [5000000, 15000000],
+      "rotation": 0.0,
+      "side": "top",
+      "locked": false
+    },
+    {
+      "id": "a487a664-d9e5-4bf7-aebf-a94a1842ebd3",
+      "component": "60e712af-28db-426c-ba8b-353adcd5660f",
+      "pos": [18000000, 20000000],
+      "rotation": 0.0,
+      "side": "top",
+      "locked": false
+    },
+    {
+      "id": "82b8b85e-483a-4e14-8359-d0c788021553",
+      "component": "b69a50a3-df68-4a9e-b638-f1a439959202",
+      "pos": [30000000, 20000000],
+      "rotation": 180.0,
+      "side": "top",
+      "locked": false
+    },
+    {
+      "id": "da960050-f64a-4a45-a441-a7ffde808112",
+      "component": "3ec2c649-2c41-40ef-bfd6-a9b36e4da181",
+      "pos": [18000000, 10000000],
+      "rotation": 90.0,
+      "side": "top",
+      "locked": false
+    },
+    {
+      "id": "b26ef621-eef9-4576-b041-198afb98bea3",
+      "component": "9f8e7246-777e-4fef-86e6-927832b1a168",
+      "pos": [30000000, 10000000],
+      "rotation": 90.0,
+      "side": "top",
+      "locked": false
+    }
+  ],
+  "fields": [
+    {
+      "id": "43b22429-60dc-4fcc-a5e7-e826d302d6a9",
+      "footprint": "682574ee-56ad-4940-badb-50869a0f9d18",
+      "layer": "silkscreen",
+      "text": {
+        "text": "${REF}",
+        "pos": [0, 5800000],
+        "size": 1000000,
+        "bold": true,
+        "rotation": 0.0,
+        "halign": "center",
+        "valign": "bottom"
+      }
+    },
+    {
+      "id": "71cafcc6-a488-4d4c-a482-ed048ebdbb96",
+      "footprint": "a487a664-d9e5-4bf7-aebf-a94a1842ebd3",
+      "layer": "silkscreen",
+      "text": {
+        "text": "${REF}",
+        "pos": [0, 950000],
+        "size": 1000000,
+        "bold": true,
+        "rotation": 0.0,
+        "halign": "center",
+        "valign": "bottom"
+      }
+    },
+    {
+      "id": "05fa3fc3-0a29-4c3f-8e71-cb616e9761d9",
+      "footprint": "82b8b85e-483a-4e14-8359-d0c788021553",
+      "layer": "silkscreen",
+      "text": {
+        "text": "${REF}",
+        "pos": [0, 950000],
+        "size": 1000000,
+        "bold": true,
+        "rotation": 0.0,
+        "halign": "center",
+        "valign": "bottom"
+      }
+    },
+    {
+      "id": "c633b599-0d09-472b-9b00-52988eed0fd8",
+      "footprint": "da960050-f64a-4a45-a441-a7ffde808112",
+      "layer": "silkscreen",
+      "text": {
+        "text": "${REF}",
+        "pos": [0, 950000],
+        "size": 1000000,
+        "bold": true,
+        "rotation": 0.0,
+        "halign": "center",
+        "valign": "bottom"
+      }
+    },
+    {
+      "id": "9a938afb-e420-45e5-a9bc-fa83f77f2cd5",
+      "footprint": "b26ef621-eef9-4576-b041-198afb98bea3",
+      "layer": "silkscreen",
+      "text": {
+        "text": "${REF}",
+        "pos": [0, 950000],
+        "size": 1000000,
+        "bold": true,
+        "rotation": 0.0,
+        "halign": "center",
+        "valign": "bottom"
+      }
+    }
+  ],
+  "tracks": [
+    {
+      "id": "28d14f1d-75fe-4ea4-a14e-4c753db1b024",
+      "layer": 0,
+      "a": [5000000, 18810000],
+      "b": [17175000, 18810000],
+      "width": 250000
+    },
+    {
+      "id": "c0ccfabc-a38c-4eb5-8f5a-c7ad5795e98c",
+      "layer": 0,
+      "a": [17175000, 18810000],
+      "b": [17175000, 20000000],
+      "width": 250000
+    },
+    {
+      "id": "cd23f606-2ef9-451c-b7a7-59729f3625f9",
+      "layer": 0,
+      "a": [18825000, 20000000],
+      "b": [29175000, 20000000],
+      "width": 250000
+    },
+    {
+      "id": "76b513e3-f4ad-4777-b952-9f9bf7e23b20",
+      "layer": 0,
+      "a": [5000000, 16270000],
+      "b": [30000000, 16270000],
+      "width": 250000
+    },
+    {
+      "id": "29e1e54b-d58b-4901-803c-7ef66648b922",
+      "layer": 0,
+      "a": [30000000, 16270000],
+      "b": [30000000, 10825000],
+      "width": 250000
+    },
+    {
+      "id": "8a69e2d5-ec8d-4cfe-9e3a-453651c0d6b5",
+      "layer": 0,
+      "a": [5000000, 11190000],
+      "b": [9000000, 11190000],
+      "width": 400000
+    }
+  ],
+  "vias": [
+    {
+      "id": "c31e4ea2-73b1-4de9-8d4b-f042b7fafbcc",
+      "pos": [9000000, 11190000],
+      "diameter": 600000,
+      "drill": 300000,
+      "from": 0,
+      "to": 63
+    }
+  ],
+  "zones": [
+    {
+      "id": "ec3e9d47-293e-49d0-b265-3b97a2c07537",
+      "layer": 63,
+      "net": "GND",
+      "outline": [
+        [1000000, 1000000],
+        [39000000, 1000000],
+        [39000000, 29000000],
+        [1000000, 29000000]
+      ],
+      "priority": 0
+    }
+  ],
+  "keepouts": [],
+  "graphics": [
+    {
+      "id": "2d475609-628b-4043-a761-24751ffdfc1e",
+      "layer": 120,
+      "shape": {
+        "type": "rect",
+        "a": [0, 0],
+        "b": [40000000, 30000000],
+        "width": 100000,
+        "fill": false
+      }
+    }
+  ],
+  "texts": [],
+  "stackup": {
+    "thickness": 1600000,
+    "outer_copper": 35000,
+    "inner_copper": 18000,
+    "finish": "unspecified",
+    "mask_color": "green",
+    "silk_color": "white"
+  },
+  "assembly": "generic"
+}

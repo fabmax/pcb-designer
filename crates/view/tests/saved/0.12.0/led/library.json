@@ -1,0 +1,4309 @@
+{
+  "format": "pcb-designer/library",
+  "version": 4,
+  "id": null,
+  "name": "Project Library",
+  "symbols": [
+    {
+      "id": "5ce10000-0000-4000-9000-8f631552da92",
+      "name": "Resistor",
+      "category": "Passives",
+      "graphics": [
+        {
+          "id": "4a70c53d-f0f1-8e9d-ae26-422bc40567ee",
+          "shape": {
+            "type": "rect",
+            "a": [-2540000, -900000],
+            "b": [2540000, 900000],
+            "width": 254000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "014e01d4-8e66-8916-b322-6e054c54cf18",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 1400000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        },
+        {
+          "id": "014a01d4-8e62-803f-80a2-6e0557b8ab18",
+          "text": {
+            "text": "${VALUE}",
+            "pos": [0, -1400000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "top"
+          }
+        }
+      ],
+      "pins": [
+        {
+          "id": "5ce10000-0000-4000-9000-521e1320a0e6",
+          "name": "1",
+          "pos": [-5080000, 0],
+          "direction": 0.0,
+          "length": 2540000,
+          "kind": "passive",
+          "show_name": false,
+          "show_pad": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-511e13209f33",
+          "name": "2",
+          "pos": [5080000, 0],
+          "direction": 180.0,
+          "length": 2540000,
+          "kind": "passive",
+          "show_name": false,
+          "show_pad": false
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-81aceab07f5b",
+      "name": "Capacitor",
+      "category": "Passives",
+      "graphics": [
+        {
+          "id": "8cb7fc4b-7ef2-8cda-87bb-71634274b92f",
+          "shape": {
+            "type": "line",
+            "a": [-500000, -2000000],
+            "b": [-500000, 2000000],
+            "width": 400000
+          }
+        },
+        {
+          "id": "8cb3fc4b-7eee-8403-ba3b-71633710dd2f",
+          "shape": {
+            "type": "line",
+            "a": [500000, -2000000],
+            "b": [500000, 2000000],
+            "width": 400000
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "34ba63c3-8dcd-8ab3-81e5-9024afb49f46",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 2500000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        },
+        {
+          "id": "34be63c3-8dd1-838a-b465-9024a450c346",
+          "text": {
+            "text": "${VALUE}",
+            "pos": [0, -2500000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "top"
+          }
+        }
+      ],
+      "pins": [
+        {
+          "id": "5ce10000-0000-4000-9000-51864f4e96d7",
+          "name": "1",
+          "pos": [-5080000, 0],
+          "direction": 0.0,
+          "length": 4580000,
+          "kind": "passive",
+          "show_name": false,
+          "show_pad": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-52864f4e988a",
+          "name": "2",
+          "pos": [5080000, 0],
+          "direction": 180.0,
+          "length": 4580000,
+          "kind": "passive",
+          "show_name": false,
+          "show_pad": false
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-2c3970174ae6",
+      "name": "LED",
+      "category": "Diodes",
+      "graphics": [
+        {
+          "id": "8a25b057-c654-8ac9-8a2d-f94469222fb7",
+          "shape": {
+            "type": "polygon",
+            "points": [
+              [-1000000, 1200000],
+              [-1000000, -1200000],
+              [1000000, 0]
+            ],
+            "width": 254000,
+            "fill": false
+          }
+        },
+        {
+          "id": "8a29b057-c657-83a0-bcad-f9445dbe53b7",
+          "shape": {
+            "type": "line",
+            "a": [1000000, 1200000],
+            "b": [1000000, -1200000],
+            "width": 254000
+          }
+        },
+        {
+          "id": "8a2bb057-c658-8677-a56d-f9448056a7b7",
+          "shape": {
+            "type": "line",
+            "a": [-400000, 1500000],
+            "b": [500000, 2400000],
+            "width": 254000
+          }
+        },
+        {
+          "id": "8a2fb057-c65c-8f4e-97ed-f94474f2cbb7",
+          "shape": {
+            "type": "polygon",
+            "points": [
+              [500000, 2400000],
+              [-50000, 2250000],
+              [350000, 1850000]
+            ],
+            "width": 254000,
+            "fill": true
+          }
+        },
+        {
+          "id": "8a17b057-c647-8d6d-93ed-f9443b25ffb7",
+          "shape": {
+            "type": "line",
+            "a": [600000, 1500000],
+            "b": [1500000, 2400000],
+            "width": 254000
+          }
+        },
+        {
+          "id": "8a1bb057-c64b-8644-866d-f9442fc223b7",
+          "shape": {
+            "type": "polygon",
+            "points": [
+              [1500000, 2400000],
+              [950000, 2250000],
+              [1350000, 1850000]
+            ],
+            "width": 254000,
+            "fill": true
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "e9d4df45-90f0-8d7a-9b2f-36aa765ee4da",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 3000000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        },
+        {
+          "id": "e9d0df45-90ec-84a3-8daf-36aa6afb08da",
+          "text": {
+            "text": "${VALUE}",
+            "pos": [0, -3000000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "top"
+          }
+        }
+      ],
+      "pins": [
+        {
+          "id": "5ce10000-0000-4000-9000-2ed98a90d3df",
+          "name": "A",
+          "pos": [-5080000, 0],
+          "direction": 0.0,
+          "length": 4080000,
+          "kind": "passive",
+          "show_name": false,
+          "show_pad": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-2fd98a90d592",
+          "name": "K",
+          "pos": [5080000, 0],
+          "direction": 180.0,
+          "length": 4080000,
+          "kind": "passive",
+          "show_name": false,
+          "show_pad": false
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-a194becad2f9",
+      "name": "Conn_01x04",
+      "category": "Connectors",
+      "graphics": [
+        {
+          "id": "ce51c12f-5110-86aa-bcff-a7e771eaeccd",
+          "shape": {
+            "type": "rect",
+            "a": [-2540000, -6350000],
+            "b": [2540000, 3810000],
+            "width": 254000,
+            "fill": true
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "de76211f-18a6-8443-bb4b-8715ae9c276b",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 4340000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        },
+        {
+          "id": "de7a211f-18aa-8d1a-adcb-8715a3384b6b",
+          "text": {
+            "text": "${VALUE}",
+            "pos": [0, -6880000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "top"
+          }
+        }
+      ],
+      "pins": [
+        {
+          "id": "5ce10000-0000-4000-9000-a1d5594adc89",
+          "name": "1",
+          "pos": [-5080000, 2540000],
+          "direction": 0.0,
+          "length": 2540000,
+          "kind": "passive",
+          "show_name": false,
+          "show_pad": true
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-9ed5594ad770",
+          "name": "2",
+          "pos": [-5080000, 0],
+          "direction": 0.0,
+          "length": 2540000,
+          "kind": "passive",
+          "show_name": false,
+          "show_pad": true
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-9fd5594ad923",
+          "name": "3",
+          "pos": [-5080000, -2540000],
+          "direction": 0.0,
+          "length": 2540000,
+          "kind": "passive",
+          "show_name": false,
+          "show_pad": true
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-a4d5594ae1a2",
+          "name": "4",
+          "pos": [-5080000, -5080000],
+          "direction": 0.0,
+          "length": 2540000,
+          "kind": "passive",
+          "show_name": false,
+          "show_pad": true
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-42abe4f268b8",
+      "name": "VSource",
+      "category": "Simulation",
+      "graphics": [
+        {
+          "id": "2cb2dee7-ef2b-85e9-b113-7b8edea0f805",
+          "shape": {
+            "type": "circle",
+            "center": [0, 0],
+            "radius": 2540000,
+            "width": 254000,
+            "fill": false
+          }
+        },
+        {
+          "id": "2cb4dee7-ef2c-88c0-a393-7b8ed33d1c05",
+          "shape": {
+            "type": "line",
+            "a": [-500000, 1200000],
+            "b": [500000, 1200000],
+            "width": 254000
+          }
+        },
+        {
+          "id": "2cb8dee7-ef30-8197-95d3-7b8ec76c8005",
+          "shape": {
+            "type": "line",
+            "a": [0, 700000],
+            "b": [0, 1700000],
+            "width": 254000
+          }
+        },
+        {
+          "id": "2cbcdee7-ef34-8a6e-8853-7b8ebc08a405",
+          "shape": {
+            "type": "line",
+            "a": [-500000, -1200000],
+            "b": [500000, -1200000],
+            "width": 254000
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "edc0f6ba-be64-8a9a-ae18-f18c580a9337",
+          "text": {
+            "text": "${REF}",
+            "pos": [3340000, 600000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "left",
+            "valign": "bottom"
+          }
+        },
+        {
+          "id": "edbcf6ba-be60-81c3-a098-f18c4ca6b737",
+          "text": {
+            "text": "${VALUE}",
+            "pos": [3340000, -600000],
+            "size": 1270000,
+            "rotation": 0.0,
+            "halign": "left",
+            "valign": "top"
+          }
+        }
+      ],
+      "pins": [
+        {
+          "id": "5ce10000-0000-4000-9000-22fe35998f60",
+          "name": "+",
+          "pos": [0, 5080000],
+          "direction": 270.0,
+          "length": 2540000,
+          "kind": "passive",
+          "show_name": false,
+          "show_pad": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-25fe35999479",
+          "name": "-",
+          "pos": [0, -5080000],
+          "direction": 90.0,
+          "length": 2540000,
+          "kind": "passive",
+          "show_name": false,
+          "show_pad": false
+        }
+      ]
+    }
+  ],
+  "footprints": [
+    {
+      "id": "5ce10000-0000-4000-9000-e2e4cb0d746e",
+      "name": "Chip_0603_1608Metric",
+      "category": "SMD",
+      "description": "SMD chip, 0603 (1608 metric), IPC-7351B nominal",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-4979a3a490f3",
+          "name": "1",
+          "pos": [-825000, 0],
+          "rotation": 0.0,
+          "size": [800000, 950000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-4879a3a48f40",
+          "name": "2",
+          "pos": [825000, 0],
+          "rotation": 0.0,
+          "size": [800000, 950000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        }
+      ],
+      "graphics": [
+        {
+          "id": "b7199b5d-b4fb-87da-9bcf-8027b27e8ba7",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-800000, -400000],
+            "b": [800000, 400000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "b7159b5d-b4f7-8f03-a94f-8027bde267a7",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-150000, -510000],
+            "b": [150000, -510000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "b7119b5d-b4f3-862c-808f-80279b4a13a7",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-150000, 510000],
+            "b": [150000, 510000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "b70f9b5d-b4f3-8355-8e0f-8027a6adefa7",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-1500000, -750000],
+            "b": [1500000, 750000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "ff4822a9-782d-8bb3-9e62-4baca8d46555",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 950000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-6835660428bc",
+      "name": "Chip_0402_1005Metric",
+      "category": "SMD",
+      "description": "SMD chip, 0402 (1005 metric), IPC-7351B nominal",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-5342096478e9",
+          "name": "1",
+          "pos": [-510000, 0],
+          "rotation": 0.0,
+          "size": [540000, 640000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-524209647736",
+          "name": "2",
+          "pos": [510000, 0],
+          "rotation": 0.0,
+          "size": [540000, 640000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        }
+      ],
+      "graphics": [
+        {
+          "id": "008c69e1-f009-8964-a2b9-c30c819f53b9",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-500000, -250000],
+            "b": [500000, 250000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "008a69e1-f008-868d-b039-c30c8d032fb9",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-1050000, -600000],
+            "b": [1050000, 600000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "4c151e31-307a-8bed-8c3a-5b2917cee81f",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 800000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-9794df35a178",
+      "name": "Chip_0805_2012Metric",
+      "category": "SMD",
+      "description": "SMD chip, 0805 (2012 metric), IPC-7351B nominal",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-e49676be614d",
+          "name": "1",
+          "pos": [-912500, 0],
+          "rotation": 0.0,
+          "size": [1025000, 1400000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-e39676be5f9a",
+          "name": "2",
+          "pos": [912500, 0],
+          "rotation": 0.0,
+          "size": [1025000, 1400000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        }
+      ],
+      "graphics": [
+        {
+          "id": "f142e241-bb8b-8f1f-bd04-5a1c3b70a774",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-1000000, -625000],
+            "b": [1000000, 625000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "f144e241-bb8b-81f6-af84-5a1c300ccb74",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-125000, -735000],
+            "b": [125000, -735000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "f13ae241-bb83-8d71-a1c4-5a1c243c2f74",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-125000, 735000],
+            "b": [125000, 735000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "f13ee241-bb87-8648-9444-5a1c18d85374",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-1700000, -1000000],
+            "b": [1700000, 1000000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "d1e05efd-0493-8698-bab0-1ff5bb692f4a",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 1200000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-4fe01ff4549d",
+      "name": "Chip_1206_3216Metric",
+      "category": "SMD",
+      "description": "SMD chip, 1206 (3216 metric), IPC-7351B nominal",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-284cd0ef9568",
+          "name": "1",
+          "pos": [-1462500, 0],
+          "rotation": 0.0,
+          "size": [1125000, 1750000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-294cd0ef971b",
+          "name": "2",
+          "pos": [1462500, 0],
+          "rotation": 0.0,
+          "size": [1125000, 1750000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        }
+      ],
+      "graphics": [
+        {
+          "id": "931ad020-6496-86b7-827e-addf51bd57f8",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-1600000, -800000],
+            "b": [1600000, 800000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "931cd020-6497-898e-b4be-addf45ecbbf7",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-625000, -910000],
+            "b": [625000, -910000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "9312d020-648e-8509-a73e-addf3a88dff7",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-625000, 910000],
+            "b": [625000, 910000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "9316d020-6492-8de0-99be-addf2f2503f7",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-2300000, -1150000],
+            "b": [2300000, 1150000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "9815c27b-0de6-83b0-b91e-97bb87c8b00e",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 1350000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-83d4296ea97c",
+      "name": "Chip_2512_6332Metric",
+      "category": "SMD",
+      "description": "SMD chip, 2512 (6332 metric), IPC-7351B nominal",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-141c2f03c829",
+          "name": "1",
+          "pos": [-2962500, 0],
+          "rotation": 0.0,
+          "size": [1525000, 3350000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-131c2f03c676",
+          "name": "2",
+          "pos": [2962500, 0],
+          "rotation": 0.0,
+          "size": [1525000, 3350000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        }
+      ],
+      "graphics": [
+        {
+          "id": "44bc3447-e3ff-881e-942e-00b01f578664",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-3150000, -1600000],
+            "b": [3150000, 1600000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "44b83447-e3fb-8f47-86ae-00b013f3aa64",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1925000, -1710000],
+            "b": [1925000, -1710000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "44b63447-e3fa-8c70-af6e-00b0368bfe64",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1925000, 1710000],
+            "b": [1925000, 1710000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "44b23447-e3f7-8399-a1ae-00b02abb6264",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-4000000, -1950000],
+            "b": [4000000, 1950000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "f317c952-9454-821f-a3e3-be32ad91ad06",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 2150000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-296c05ced8c3",
+      "name": "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal",
+      "category": "Through hole",
+      "description": "Resistor, axial DIN0207 (1/4 W), lying, 10.16 mm pitch",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-8ded8bd06536",
+          "name": "1",
+          "pos": [-5080000, 0],
+          "rotation": 0.0,
+          "size": [1600000, 1600000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.15
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [800000, 800000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-8eed8bd066e9",
+          "name": "2",
+          "pos": [5080000, 0],
+          "rotation": 0.0,
+          "size": [1600000, 1600000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [800000, 800000]
+          },
+          "paste": false
+        }
+      ],
+      "graphics": [
+        {
+          "id": "8590fe75-b742-8708-af89-433ab5220e49",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-3150000, -1250000],
+            "b": [3150000, 1250000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "858cfe75-b73e-8e31-a1c9-433aa9517249",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-3270000, -1370000],
+            "b": [3270000, -1370000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "8596fe75-b747-82b6-9449-433a9ded9649",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-3270000, 1370000],
+            "b": [3270000, 1370000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "8592fe75-b743-89df-86c9-433a9289ba49",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-3270000, -1370000],
+            "b": [-3270000, 1370000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "8582fe75-b736-89ac-a5c9-433ae31e3e4a",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [3270000, -1370000],
+            "b": [3270000, 1370000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "857efe75-b732-80d5-9849-433ad7ba624a",
+          "layer": "fabrication",
+          "shape": {
+            "type": "line",
+            "a": [-5080000, 0],
+            "b": [-3150000, 0],
+            "width": 100000
+          }
+        },
+        {
+          "id": "8588fe75-b73b-855a-8a89-433acbe9c64a",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-4005000, 0],
+            "b": [-3270000, 0],
+            "width": 150000
+          }
+        },
+        {
+          "id": "8586fe75-b73a-8283-bd09-433ac085ea49",
+          "layer": "fabrication",
+          "shape": {
+            "type": "line",
+            "a": [5080000, 0],
+            "b": [3150000, 0],
+            "width": 100000
+          }
+        },
+        {
+          "id": "8574fe75-b72a-8c50-82c9-433a58bcee49",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [3270000, 0],
+            "b": [4005000, 0],
+            "width": 150000
+          }
+        },
+        {
+          "id": "8570fe75-b726-8379-b509-433a4cec5249",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-6400000, -1800000],
+            "b": [6400000, 1800000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "b619c58d-a37e-8399-8b57-66d79fc6b1d9",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 2000000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-ba32e6749ab0",
+      "name": "R_Axial_DIN0207_L6.3mm_D2.5mm_P2.54mm_Vertical",
+      "category": "Through hole",
+      "description": "Resistor, axial DIN0207 (1/4 W), standing, 2.54 mm pitch",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-f69b362d4f65",
+          "name": "1",
+          "pos": [-1270000, 0],
+          "rotation": 0.0,
+          "size": [1600000, 1600000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.15
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [800000, 800000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-f59b362d4db2",
+          "name": "2",
+          "pos": [1270000, 0],
+          "rotation": 0.0,
+          "size": [1600000, 1600000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [800000, 800000]
+          },
+          "paste": false
+        }
+      ],
+      "graphics": [
+        {
+          "id": "4468ac81-ca29-8889-8999-986a1cce64f4",
+          "layer": "fabrication",
+          "shape": {
+            "type": "circle",
+            "center": [-1270000, 0],
+            "radius": 1250000,
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "446aac81-ca29-8b60-9719-986a283240f4",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "circle",
+            "center": [-1270000, 0],
+            "radius": 1370000,
+            "width": 150000,
+            "fill": false
+          }
+        },
+        {
+          "id": "446eac81-ca2d-8437-ae59-986a0599ecf3",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-3150000, -1900000],
+            "b": [2600000, 1900000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "84c20f05-03ee-8f3a-a383-c51a60ee5668",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 2100000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-5f8e935ab8ba",
+      "name": "Chip_1210_3225Metric",
+      "category": "SMD",
+      "description": "SMD chip, 1210 (3225 metric), IPC-7351B nominal",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-a9e799ab2bb7",
+          "name": "1",
+          "pos": [-1462500, 0],
+          "rotation": 0.0,
+          "size": [1125000, 2650000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-a8e799ab2a04",
+          "name": "2",
+          "pos": [1462500, 0],
+          "rotation": 0.0,
+          "size": [1125000, 2650000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        }
+      ],
+      "graphics": [
+        {
+          "id": "357b3ef1-1afd-84ce-aca3-87e1209e9ac2",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-1600000, -1250000],
+            "b": [1600000, 1250000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "35773ef1-1af9-8bf7-9ee3-87e114cdfec2",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-625000, -1360000],
+            "b": [625000, -1360000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "35733ef1-1af5-8320-9163-87e1096a22c2",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-625000, 1360000],
+            "b": [625000, 1360000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "356f3ef1-1af1-8a49-83e3-87e0fe0646c2",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-2300000, -1600000],
+            "b": [2300000, 1600000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "1c4261c5-a550-8f4f-933f-66941540e23b",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 1800000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-57f5fd76f4d2",
+      "name": "C_Disc_D5.0mm_W2.5mm_P2.54mm",
+      "category": "Through hole",
+      "description": "Ceramic disc capacitor, 2.54 mm pitch",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-1ad6e445172f",
+          "name": "1",
+          "pos": [-1270000, 0],
+          "rotation": 0.0,
+          "size": [1600000, 1600000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.15
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [800000, 800000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-19d6e445157c",
+          "name": "2",
+          "pos": [1270000, 0],
+          "rotation": 0.0,
+          "size": [1600000, 1600000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [800000, 800000]
+          },
+          "paste": false
+        }
+      ],
+      "graphics": [
+        {
+          "id": "c5fcfc09-2b2a-80db-934f-484889217738",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-2500000, -1250000],
+            "b": [2500000, 1250000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "c600fc09-2b2e-89b2-a0cf-484894855338",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-2620000, -1370000],
+            "b": [2620000, -1370000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "c5f6fc09-2b25-852d-ae4f-48489fe92f38",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-2620000, 1370000],
+            "b": [2620000, 1370000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "c5fafc09-2b29-8e04-bc0f-4848abb9cb38",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-2620000, -1370000],
+            "b": [-2620000, 1370000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "c60afc09-2b36-8e37-898f-4848b71da738",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [2620000, -1370000],
+            "b": [2620000, 1370000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "c60efc09-2b3a-870e-970f-4848c2818338",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-3050000, -1800000],
+            "b": [3050000, 1800000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "da5e999a-08b9-816c-8750-9408ac7fd270",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 2000000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-c6fd4fee5d0f",
+      "name": "C_Disc_D7.5mm_W2.5mm_P5.08mm",
+      "category": "Through hole",
+      "description": "Ceramic disc capacitor, 5.08 mm pitch",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-5fe217a7150a",
+          "name": "1",
+          "pos": [-2540000, 0],
+          "rotation": 0.0,
+          "size": [1600000, 1600000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.15
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [800000, 800000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-60e217a716bd",
+          "name": "2",
+          "pos": [2540000, 0],
+          "rotation": 0.0,
+          "size": [1600000, 1600000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [800000, 800000]
+          },
+          "paste": false
+        }
+      ],
+      "graphics": [
+        {
+          "id": "fe4451b9-4157-8741-a19e-5c359979da2e",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-3750000, -1250000],
+            "b": [3750000, 1250000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "fe4851b9-415b-8018-af1e-5c35a4ddb62e",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-3870000, -1370000],
+            "b": [3870000, -1370000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "fe4c51b9-415f-88ef-bcde-5c35b0ae522e",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-3870000, 1370000],
+            "b": [3870000, 1370000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "fe4e51b9-415f-8bc6-8a5e-5c35bc122e2e",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-3870000, -1370000],
+            "b": [-3870000, 1370000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "fe3651b9-414b-89e5-ab5e-5c356b7daa2d",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [3870000, -1370000],
+            "b": [3870000, 1370000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "fe3a51b9-414f-82bc-b8de-5c3576e1862d",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-4300000, -1800000],
+            "b": [4300000, 1800000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "5a98680f-6385-8692-8106-b0e611c256b8",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 2000000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-8f89102cfaa1",
+      "name": "LED_0603_1608Metric",
+      "category": "SMD",
+      "description": "SMD polarised chip (pad 1 marked), 0603 (1608 metric), IPC-7351B nominal",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-749352893a04",
+          "name": "1",
+          "pos": [-825000, 0],
+          "rotation": 0.0,
+          "size": [800000, 950000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-759352893bb7",
+          "name": "2",
+          "pos": [825000, 0],
+          "rotation": 0.0,
+          "size": [800000, 950000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        }
+      ],
+      "graphics": [
+        {
+          "id": "4903f263-c11b-825d-aeac-bd5981e46465",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-800000, -400000],
+            "b": [800000, 400000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "4907f263-c11f-8b34-a0ec-bd597613c865",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-150000, -510000],
+            "b": [150000, -510000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "4909f263-c11f-8e0b-936c-bd596aafec65",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-150000, 510000],
+            "b": [150000, 510000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "490df263-c123-86e2-85ec-bd595f4c1065",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1525000, -475000],
+            "b": [-1525000, 475000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "4911f263-c127-8fb9-a4ec-bd59afe09465",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-1900000, -750000],
+            "b": [1500000, 750000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "8a1cf37d-3bd0-85d6-bcb7-af2f62cf45e9",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 950000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-779265675947",
+      "name": "LED_0402_1005Metric",
+      "category": "SMD",
+      "description": "SMD polarised chip (pad 1 marked), 0402 (1005 metric), IPC-7351B nominal",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-8c0bd1634202",
+          "name": "1",
+          "pos": [-510000, 0],
+          "rotation": 0.0,
+          "size": [540000, 640000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-8d0bd16343b5",
+          "name": "2",
+          "pos": [510000, 0],
+          "rotation": 0.0,
+          "size": [540000, 640000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        }
+      ],
+      "graphics": [
+        {
+          "id": "235c2d8f-2a44-82dd-88fd-fef2c6f03654",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-500000, -250000],
+            "b": [500000, 250000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "23602d8f-2a48-8bb4-bb7d-fef2bb8c5a54",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1080000, -320000],
+            "b": [-1080000, 320000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "23642d8f-2a4c-848b-a43d-fef2de24ae54",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-1450000, -600000],
+            "b": [1050000, 600000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "231a80b2-01b9-8956-a2f6-92ea9be7a17c",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 800000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-15d3c406ce8f",
+      "name": "LED_0805_2012Metric",
+      "category": "SMD",
+      "description": "SMD polarised chip (pad 1 marked), 0805 (2012 metric), IPC-7351B nominal",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-e28332615a8a",
+          "name": "1",
+          "pos": [-912500, 0],
+          "rotation": 0.0,
+          "size": [1025000, 1400000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-e38332615c3d",
+          "name": "2",
+          "pos": [912500, 0],
+          "rotation": 0.0,
+          "size": [1025000, 1400000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        }
+      ],
+      "graphics": [
+        {
+          "id": "100286d9-6c1f-8f69-aa73-36a7b5b7991b",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-1000000, -625000],
+            "b": [1000000, 625000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "100686d9-6c23-8840-9cf3-36a7aa53bd1b",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-125000, -735000],
+            "b": [125000, -735000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "100886d9-6c23-8b17-85b3-36a7ccec111b",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-125000, 735000],
+            "b": [125000, 735000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "100c86d9-6c27-83ee-b833-36a7c188351b",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1725000, -700000],
+            "b": [-1725000, 700000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "0ff486d9-6c13-820d-b433-36a787bb691b",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-2100000, -1000000],
+            "b": [1700000, 1000000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "abd9e8f2-7e96-871a-9e0a-86c307e8681f",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 1200000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-8de84ff8f8de",
+      "name": "LED_1206_3216Metric",
+      "category": "SMD",
+      "description": "SMD polarised chip (pad 1 marked), 1206 (3216 metric), IPC-7351B nominal",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-0aefe9941ca3",
+          "name": "1",
+          "pos": [-1462500, 0],
+          "rotation": 0.0,
+          "size": [1125000, 1750000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-09efe9941af0",
+          "name": "2",
+          "pos": [1462500, 0],
+          "rotation": 0.0,
+          "size": [1125000, 1750000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        }
+      ],
+      "graphics": [
+        {
+          "id": "85c07d18-e9fe-816d-aa06-5c32b8b93c1e",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-1600000, -800000],
+            "b": [1600000, 800000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "85c47d18-ea02-8a44-b786-5c32c41d181e",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-625000, -910000],
+            "b": [625000, -910000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "85c87d18-ea06-831b-8ec6-5c32a184c41e",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-625000, 910000],
+            "b": [625000, 910000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "85ca7d18-ea06-85f2-9c46-5c32ace8a01e",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-2325000, -875000],
+            "b": [-2325000, 875000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "85ce7d18-ea0a-8ec9-b386-5c328a504c1e",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-2700000, -1150000],
+            "b": [2300000, 1150000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "7b89e204-9497-8fa6-8181-04fdbfec0769",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 1350000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-666973d5ba47",
+      "name": "LED_D3.0mm",
+      "category": "Through hole",
+      "description": "LED, Ø3 mm through-hole, 2.54 mm pitch, pad 1 is the cathode",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-c6cdb7fcdb02",
+          "name": "1",
+          "pos": [-1270000, 0],
+          "rotation": 0.0,
+          "size": [1800000, 1800000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.15
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [900000, 900000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-c7cdb7fcdcb5",
+          "name": "2",
+          "pos": [1270000, 0],
+          "rotation": 0.0,
+          "size": [1800000, 1800000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [900000, 900000]
+          },
+          "paste": false
+        }
+      ],
+      "graphics": [
+        {
+          "id": "f9e7ae61-034c-8c6d-8c70-661c24e1ccb7",
+          "layer": "fabrication",
+          "shape": {
+            "type": "circle",
+            "center": [0, 0],
+            "radius": 1500000,
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "f9ebae61-0350-8544-bef0-661c197df0b7",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "arc",
+            "center": [0, 0],
+            "radius": 2900000,
+            "start": 210.0,
+            "sweep": 300.0,
+            "width": 150000
+          }
+        },
+        {
+          "id": "f9efae61-0354-8e1b-a7b0-661c3c1644b7",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-2511400, -1450000],
+            "b": [-2511400, 1450000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "f9f1ae61-0354-80f2-99f0-661c3045a8b7",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-3450000, -3450000],
+            "b": [3450000, 3450000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "7f2bdcd8-6045-80a6-91ca-ca022f143bf4",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 3650000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-1b5d356232bd",
+      "name": "LED_D5.0mm",
+      "category": "Through hole",
+      "description": "LED, Ø5 mm through-hole, 2.54 mm pitch, pad 1 is the cathode",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-cc1704ba9508",
+          "name": "1",
+          "pos": [-1270000, 0],
+          "rotation": 0.0,
+          "size": [1800000, 1800000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.15
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [900000, 900000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-cd1704ba96bb",
+          "name": "2",
+          "pos": [1270000, 0],
+          "rotation": 0.0,
+          "size": [1800000, 1800000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [900000, 900000]
+          },
+          "paste": false
+        }
+      ],
+      "graphics": [
+        {
+          "id": "5af11ab7-da19-8d42-9754-727445645cfd",
+          "layer": "fabrication",
+          "shape": {
+            "type": "circle",
+            "center": [0, 0],
+            "radius": 2500000,
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "5aed1ab7-da16-846b-a4d4-727450c838fd",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "arc",
+            "center": [0, 0],
+            "radius": 2900000,
+            "start": 210.0,
+            "sweep": 300.0,
+            "width": 150000
+          }
+        },
+        {
+          "id": "5ae91ab7-da12-8b94-b254-72745c2c14fd",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-2511400, -1450000],
+            "b": [-2511400, 1450000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "5ae71ab7-da11-88bd-8014-727467fcb0fd",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-3450000, -3450000],
+            "b": [3450000, 3450000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "1752e964-ee58-88bb-98bb-c5ff888eabf0",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 3650000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-6ffeec5cedcd",
+      "name": "PinHeader_1x04_P2.54mm_Vertical",
+      "category": "Through hole",
+      "description": "1×4 pin header, 2.54 mm pitch, 4 pins",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-382cda898858",
+          "name": "1",
+          "pos": [0, 3810000],
+          "rotation": 0.0,
+          "size": [1700000, 1700000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.15
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1000000, 1000000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-392cda898a0b",
+          "name": "2",
+          "pos": [0, 1270000],
+          "rotation": 0.0,
+          "size": [1700000, 1700000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1000000, 1000000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-3a2cda898bbe",
+          "name": "3",
+          "pos": [0, -1270000],
+          "rotation": 0.0,
+          "size": [1700000, 1700000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1000000, 1000000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-3b2cda898d71",
+          "name": "4",
+          "pos": [0, -3810000],
+          "rotation": 0.0,
+          "size": [1700000, 1700000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1000000, 1000000]
+          },
+          "paste": false
+        }
+      ],
+      "graphics": [
+        {
+          "id": "6c496a4d-5202-8460-b50e-17b31b08e19b",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-1270000, -5080000],
+            "b": [1270000, 5080000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "6c476a4d-5201-8189-a74e-17b30f38459b",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1330000, -5140000],
+            "b": [1330000, -5140000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "6c516a4d-5209-860e-99ce-17b303d4699b",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1330000, 5140000],
+            "b": [1330000, 5140000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "6c4d6a4d-5206-8d37-8c4e-17b2f8708d9b",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1330000, -5140000],
+            "b": [-1330000, 5140000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "6c3d6a4d-51f9-8d04-ab4e-17b34905119b",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [1330000, -5140000],
+            "b": [1330000, 5140000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "6c396a4d-51f5-842d-9dce-17b33da1359b",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1670000, 3210000],
+            "b": [-1670000, 4410000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "6c436a4d-51fd-88b2-900e-17b331d0999b",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-2300000, -5600000],
+            "b": [1800000, 5600000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "f71ff3ec-ca30-8ef1-bdda-fc83b21bf9a6",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 5800000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-6a44b6332e63",
+      "name": "PinHeader_1x04_P2.54mm_Horizontal",
+      "category": "Through hole",
+      "description": "1×4 right-angle pin header, 2.54 mm pitch, 4 pins",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-6827778bb3d6",
+          "name": "1",
+          "pos": [0, 3810000],
+          "rotation": 0.0,
+          "size": [1700000, 1700000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.15
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1000000, 1000000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-6927778bb589",
+          "name": "2",
+          "pos": [0, 1270000],
+          "rotation": 0.0,
+          "size": [1700000, 1700000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1000000, 1000000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-6627778bb070",
+          "name": "3",
+          "pos": [0, -1270000],
+          "rotation": 0.0,
+          "size": [1700000, 1700000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1000000, 1000000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-6727778bb223",
+          "name": "4",
+          "pos": [0, -3810000],
+          "rotation": 0.0,
+          "size": [1700000, 1700000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1000000, 1000000]
+          },
+          "paste": false
+        }
+      ],
+      "graphics": [
+        {
+          "id": "e7a71e2d-ca68-8baa-b60c-c55d498dbbc2",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [1500000, -5080000],
+            "b": [4040000, 5080000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "e7a31e2d-ca64-82d3-838c-c55d54f197c2",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [1440000, -5140000],
+            "b": [4100000, -5140000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "e79f1e2d-ca60-89fc-9acc-c55d325943c2",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [1440000, 5140000],
+            "b": [4100000, 5140000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "e79d1e2d-ca60-8725-a84c-c55d3dbd1fc2",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [1440000, -5140000],
+            "b": [1440000, 5140000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "e7b51e2d-ca75-8906-bf8c-c55d1b24cbc1",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [4100000, -5140000],
+            "b": [4100000, 5140000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "e7b11e2d-ca71-802f-8d4c-c55d26f567c2",
+          "layer": "fabrication",
+          "shape": {
+            "type": "line",
+            "a": [4040000, 3810000],
+            "b": [10040000, 3810000],
+            "width": 640000
+          }
+        },
+        {
+          "id": "e7ad1e2d-ca6d-8758-a48c-c55d045d13c1",
+          "layer": "fabrication",
+          "shape": {
+            "type": "line",
+            "a": [4040000, 1270000],
+            "b": [10040000, 1270000],
+            "width": 640000
+          }
+        },
+        {
+          "id": "e7ab1e2d-ca6c-8481-b20c-c55d0fc0efc1",
+          "layer": "fabrication",
+          "shape": {
+            "type": "line",
+            "a": [4040000, -1270000],
+            "b": [10040000, -1270000],
+            "width": 640000
+          }
+        },
+        {
+          "id": "e78b1e2d-ca50-80f2-894c-c55ced289bc1",
+          "layer": "fabrication",
+          "shape": {
+            "type": "line",
+            "a": [4040000, -3810000],
+            "b": [10040000, -3810000],
+            "width": 640000
+          }
+        },
+        {
+          "id": "e7891e2d-ca4f-8e1b-96cc-c55cf88c77c1",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1670000, 3210000],
+            "b": [-1670000, 4410000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "001473ce-ea4b-8f6f-9b53-52ed79dbc8fa",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-2300000, -5600000],
+            "b": [10550000, 5600000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "84e22d2e-ccea-8343-ac24-2a494d2e8fd3",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 5800000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-621b034719ed",
+      "name": "PinSocket_1x04_P2.54mm_Vertical",
+      "category": "Through hole",
+      "description": "1×4 pin socket, 2.54 mm pitch, 4 pins",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-7c42a47ac7f8",
+          "name": "1",
+          "pos": [0, 3810000],
+          "rotation": 0.0,
+          "size": [1700000, 1700000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.15
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1000000, 1000000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-7d42a47ac9ab",
+          "name": "2",
+          "pos": [0, 1270000],
+          "rotation": 0.0,
+          "size": [1700000, 1700000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1000000, 1000000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-7e42a47acb5e",
+          "name": "3",
+          "pos": [0, -1270000],
+          "rotation": 0.0,
+          "size": [1700000, 1700000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1000000, 1000000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-7f42a47acd11",
+          "name": "4",
+          "pos": [0, -3810000],
+          "rotation": 0.0,
+          "size": [1700000, 1700000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1000000, 1000000]
+          },
+          "paste": false
+        }
+      ],
+      "graphics": [
+        {
+          "id": "bb2de497-6926-8061-a6d7-4dab34969540",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-1270000, -5080000],
+            "b": [1270000, 5080000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "bb31e497-692a-8938-b457-4dab3ffa7140",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1330000, -5140000],
+            "b": [1330000, -5140000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "bb33e497-692b-8c0f-8b97-4dab1d621d40",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1330000, 5140000],
+            "b": [1330000, 5140000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "bb37e497-692e-84e6-9917-4dab28c5f940",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1330000, -5140000],
+            "b": [-1330000, 5140000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "bb1fe497-691a-8305-b057-4dab062da55f",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [1330000, -5140000],
+            "b": [1330000, 5140000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "bb23e497-691e-8bdc-be17-4dab11fe415f",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1670000, 3210000],
+            "b": [-1670000, 4410000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "bb25e497-691e-8eb3-9557-4daaef65ed5f",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-2300000, -5600000],
+            "b": [1800000, 5600000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "07e743f1-e041-86b2-8c23-5885989cd157",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 5800000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-506d2746fd04",
+      "name": "PinHeader_1x04_P2.54mm_Vertical_SMD_Pin1Left",
+      "category": "SMD",
+      "description": "1×4 SMD pin header, 2.54 mm pitch, 4 pins",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-0b7becc23fd1",
+          "name": "1",
+          "pos": [-1655000, 3810000],
+          "rotation": 0.0,
+          "size": [2510000, 1000000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-0a7becc23e1e",
+          "name": "2",
+          "pos": [1655000, 1270000],
+          "rotation": 0.0,
+          "size": [2510000, 1000000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-097becc23c6b",
+          "name": "3",
+          "pos": [-1655000, -1270000],
+          "rotation": 0.0,
+          "size": [2510000, 1000000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-087becc23ab8",
+          "name": "4",
+          "pos": [1655000, -3810000],
+          "rotation": 0.0,
+          "size": [2510000, 1000000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        }
+      ],
+      "graphics": [
+        {
+          "id": "c55b7ed1-ac13-8295-ad76-ec3cc5fc7839",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-1270000, -5080000],
+            "b": [1270000, 5080000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "c55f7ed1-ac17-8b6c-baf6-ec3cd1605439",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1330000, -5140000],
+            "b": [1330000, -5140000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "c5617ed1-ac18-8e43-9236-ec3caec80039",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1330000, 5140000],
+            "b": [1330000, 5140000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "c5657ed1-ac1b-871a-9fb6-ec3cba2bdc39",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1330000, -5140000],
+            "b": [-1330000, -2045000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "c5697ed1-ac1f-8ff1-b6f6-ec3c97938839",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1330000, -495000],
+            "b": [-1330000, 3035000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "c56b7ed1-ac20-82c8-84b6-ec3ca3642439",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1330000, 4585000],
+            "b": [-1330000, 5140000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "c56f7ed1-ac24-8b9f-9bf6-ec3c80cbd039",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [1330000, -5140000],
+            "b": [1330000, -4585000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "c5737ed1-ac28-8476-a976-ec3c8c2fac39",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [1330000, -3035000],
+            "b": [1330000, 495000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "c53f7ed1-abfb-87dd-9a36-ec3d22619839",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [1330000, 2045000],
+            "b": [1330000, 5140000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "c5437ed1-abff-80b4-a7b6-ec3d2dc57439",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-3320000, 3210000],
+            "b": [-3320000, 4410000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "765c1147-69ed-876a-83c6-2afb68294a4d",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-3700000, -5350000],
+            "b": [3200000, 5350000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "d2725f7a-5ab0-882e-b60c-9077d47afff6",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 5550000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-6a9f1126be88",
+      "name": "JST_PH_B4B-PH-K_1x04_P2.00mm_Vertical",
+      "category": "Through hole",
+      "description": "JST PH connector B4B-PH-K, 4 pins, 2 mm pitch, vertical",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-83b545357bdd",
+          "name": "1",
+          "pos": [-3000000, 0],
+          "rotation": 0.0,
+          "size": [1200000, 1750000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.15
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [750000, 750000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-82b545357a2a",
+          "name": "2",
+          "pos": [-1000000, 0],
+          "rotation": 0.0,
+          "size": [1200000, 1750000],
+          "shape": {
+            "type": "oval"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [750000, 750000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-81b545357877",
+          "name": "3",
+          "pos": [1000000, 0],
+          "rotation": 0.0,
+          "size": [1200000, 1750000],
+          "shape": {
+            "type": "oval"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [750000, 750000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-80b5453576c4",
+          "name": "4",
+          "pos": [3000000, 0],
+          "rotation": 0.0,
+          "size": [1200000, 1750000],
+          "shape": {
+            "type": "oval"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [750000, 750000]
+          },
+          "paste": false
+        }
+      ],
+      "graphics": [
+        {
+          "id": "3acc388b-9a2b-835e-bcdd-929361d4ed43",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-4950000, -2800000],
+            "b": [4950000, 1700000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "3aca388b-9a2a-8087-8a5d-92936d38c943",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-5060000, -2910000],
+            "b": [5060000, -2910000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "3ac6388b-9a27-87b0-97dd-9293789ca543",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-5060000, 1810000],
+            "b": [5060000, 1810000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "3ac2388b-9a23-8ed9-a59d-9293846d4143",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-5060000, -2910000],
+            "b": [-5060000, 1810000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "3ac0388b-9a22-8c02-b31d-92938fd11d43",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [5060000, -2910000],
+            "b": [5060000, 1810000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "3abc388b-9a1e-832b-809d-92939b34f944",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "circle",
+            "center": [-5400000, 0],
+            "radius": 150000,
+            "width": 0,
+            "fill": true
+          }
+        },
+        {
+          "id": "3ab8388b-9a1a-8a54-8e5d-9293a7059544",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-6150000, -3350000],
+            "b": [5500000, 2250000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "67769ce0-306d-8f5f-b3e0-daaa2fb228b8",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 2450000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-a0b3ae4522d9",
+      "name": "JST_XH_B4B-XH-A_1x04_P2.50mm_Vertical",
+      "category": "Through hole",
+      "description": "JST XH connector B4B-XH-A, 4 pins, 2.5 mm pitch, vertical",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-86f42d87c9dc",
+          "name": "1",
+          "pos": [-3750000, 0],
+          "rotation": 0.0,
+          "size": [1700000, 2000000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.15
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1000000, 1000000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-87f42d87cb8f",
+          "name": "2",
+          "pos": [-1250000, 0],
+          "rotation": 0.0,
+          "size": [1700000, 2000000],
+          "shape": {
+            "type": "oval"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1000000, 1000000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-88f42d87cd42",
+          "name": "3",
+          "pos": [1250000, 0],
+          "rotation": 0.0,
+          "size": [1700000, 2000000],
+          "shape": {
+            "type": "oval"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1000000, 1000000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-89f42d87cef5",
+          "name": "4",
+          "pos": [3750000, 0],
+          "rotation": 0.0,
+          "size": [1700000, 2000000],
+          "shape": {
+            "type": "oval"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1000000, 1000000]
+          },
+          "paste": false
+        }
+      ],
+      "graphics": [
+        {
+          "id": "751bc4a8-8dae-87d9-b691-596099a22c93",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-6200000, -3400000],
+            "b": [6200000, 2350000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "751fc4a8-8db2-80b0-a911-59608e3e5093",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-6310000, -3510000],
+            "b": [6310000, -3510000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "7523c4a8-8db6-8987-91d1-5960b0d6a494",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-6310000, 2460000],
+            "b": [6310000, 2460000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "7525c4a8-8db6-8c5e-8451-5960a572c894",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-6310000, -3510000],
+            "b": [-6310000, 2460000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "750dc4a8-8da2-8a7d-8051-59606ba5fc93",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [6310000, -3510000],
+            "b": [6310000, 2460000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "7511c4a8-8da6-8354-b2d1-596060422093",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "circle",
+            "center": [-6650000, 0],
+            "radius": 150000,
+            "width": 0,
+            "fill": true
+          }
+        },
+        {
+          "id": "7515c4a8-8da9-8c2b-9b91-596082da7493",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-7400000, -3950000],
+            "b": [6750000, 2900000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "07c5add3-41b3-848a-8c0c-a3677f11bccc",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 3100000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-f71baaeb8f17",
+      "name": "JST_SH_SM04B-SRSS-TB_1x04-1MP_P1.00mm_Horizontal",
+      "category": "SMD",
+      "description": "JST SH connector SM04B-SRSS-TB, 4 pins, 1.00 mm pitch, side entry",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-c0c2505506d2",
+          "name": "1",
+          "pos": [-1500000, 2000000],
+          "rotation": 0.0,
+          "size": [600000, 1550000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-c1c250550885",
+          "name": "2",
+          "pos": [-500000, 2000000],
+          "rotation": 0.0,
+          "size": [600000, 1550000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-bec25055036c",
+          "name": "3",
+          "pos": [500000, 2000000],
+          "rotation": 0.0,
+          "size": [600000, 1550000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-bfc25055051f",
+          "name": "4",
+          "pos": [1500000, 2000000],
+          "rotation": 0.0,
+          "size": [600000, 1550000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-bcc250550006",
+          "name": "MP",
+          "pos": [-2800000, -1875000],
+          "rotation": 0.0,
+          "size": [1200000, 1800000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-bdc2505501b9",
+          "name": "MP",
+          "pos": [2800000, -1875000],
+          "rotation": 0.0,
+          "size": [1200000, 1800000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.25
+          },
+          "kind": {
+            "type": "smd"
+          }
+        }
+      ],
+      "graphics": [
+        {
+          "id": "a84c7fea-c8c8-8d78-8adc-1a6f0a19e8dd",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-3000000, -2400000],
+            "b": [3000000, 1200000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "a8487fea-c8c4-84a1-985c-1a6f157dc4dd",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-1925000, -2510000],
+            "b": [1925000, -2510000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "a8527fea-c8cd-8926-af9c-1a6ef2e570dd",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-3110000, 1310000],
+            "b": [-2075000, 1310000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "a8507fea-c8cc-864f-bd1c-1a6efe494cdd",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [2075000, 1310000],
+            "b": [3110000, 1310000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "a83e7fea-c8bc-801c-945c-1a6edbb0f8dd",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-3110000, -700000],
+            "b": [-3110000, 1310000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "a83a7fea-c8b8-8745-a21c-1a6ee78194dd",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [3110000, -700000],
+            "b": [3110000, 1310000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "a8447fea-c8c0-8bca-b95c-1a6ec4e940dc",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "circle",
+            "center": [-2150000, 2600000],
+            "radius": 150000,
+            "width": 0,
+            "fill": true
+          }
+        },
+        {
+          "id": "a8427fea-c8c0-88f3-86dc-1a6ed04d1cdd",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-3700000, -3050000],
+            "b": [3700000, 3050000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "28801ecb-7f6a-8709-85d2-6749ac742562",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 3250000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-5b11e4c33421",
+      "name": "TerminalBlock_1x04_P5.00mm",
+      "category": "Through hole",
+      "description": "Screw terminal block, 4 positions, 5 mm pitch; generic, check the terminal's datasheet",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-0a1e79f50784",
+          "name": "1",
+          "pos": [-7500000, 0],
+          "rotation": 0.0,
+          "size": [2600000, 2600000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.15
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1300000, 1300000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-0b1e79f50937",
+          "name": "2",
+          "pos": [-2500000, 0],
+          "rotation": 0.0,
+          "size": [2600000, 2600000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1300000, 1300000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-0c1e79f50aea",
+          "name": "3",
+          "pos": [2500000, 0],
+          "rotation": 0.0,
+          "size": [2600000, 2600000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1300000, 1300000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-0d1e79f50c9d",
+          "name": "4",
+          "pos": [7500000, 0],
+          "rotation": 0.0,
+          "size": [2600000, 2600000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1300000, 1300000]
+          },
+          "paste": false
+        }
+      ],
+      "graphics": [
+        {
+          "id": "c216fe39-ca40-8b65-8d4b-e0b8c1eca0d4",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-10000000, -4000000],
+            "b": [10000000, 4500000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "c21afe39-ca44-843c-9acb-e0b8cd507cd4",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-10110000, -4110000],
+            "b": [10110000, -4110000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "c21cfe39-ca45-8713-a84b-e0b8d8b458d4",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-10110000, 4610000],
+            "b": [10110000, 4610000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "c220fe39-ca49-8fea-b60b-e0b8e484f4d4",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-10110000, -4110000],
+            "b": [-10110000, 4610000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "c224fe39-ca4c-88c1-838b-e0b8efe8d0d4",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [10110000, -4110000],
+            "b": [10110000, 4610000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "c226fe39-ca4d-8b98-910b-e0b8fb4cacd4",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-10550000, -4550000],
+            "b": [10550000, 5050000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "b653e540-2947-83be-87a7-a0409d06bc0f",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 5250000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-aebcafbd7702",
+      "name": "TerminalBlock_1x04_P3.50mm",
+      "category": "Through hole",
+      "description": "Screw terminal block, 4 positions, 3.5 mm pitch; generic, check the terminal's datasheet",
+      "pads": [
+        {
+          "id": "5ce10000-0000-4000-9000-97ab579f5b9f",
+          "name": "1",
+          "pos": [-5250000, 0],
+          "rotation": 0.0,
+          "size": [2200000, 2200000],
+          "shape": {
+            "type": "round_rect",
+            "ratio": 0.15
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1200000, 1200000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-96ab579f59ec",
+          "name": "2",
+          "pos": [-1750000, 0],
+          "rotation": 0.0,
+          "size": [2200000, 2200000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1200000, 1200000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-99ab579f5f05",
+          "name": "3",
+          "pos": [1750000, 0],
+          "rotation": 0.0,
+          "size": [2200000, 2200000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1200000, 1200000]
+          },
+          "paste": false
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-98ab579f5d52",
+          "name": "4",
+          "pos": [5250000, 0],
+          "rotation": 0.0,
+          "size": [2200000, 2200000],
+          "shape": {
+            "type": "circle"
+          },
+          "kind": {
+            "type": "through_hole",
+            "drill": [1200000, 1200000]
+          },
+          "paste": false
+        }
+      ],
+      "graphics": [
+        {
+          "id": "f117c20e-2368-8439-affc-4a62c0f4fdd4",
+          "layer": "fabrication",
+          "shape": {
+            "type": "rect",
+            "a": [-7000000, -3400000],
+            "b": [7000000, 3900000],
+            "width": 100000,
+            "fill": false
+          }
+        },
+        {
+          "id": "f11bc20e-236b-8d10-a27c-4a62b59121d4",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-7110000, -3510000],
+            "b": [7110000, -3510000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "f11fc20e-236f-85e7-94bc-4a62a9c085d4",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-7110000, 4010000],
+            "b": [7110000, 4010000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "f121c20e-2370-88be-873c-4a629e5ca9d4",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [-7110000, -3510000],
+            "b": [-7110000, 4010000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "f109c20e-235b-86dd-b9bc-4a6292f8cdd3",
+          "layer": "silkscreen",
+          "shape": {
+            "type": "line",
+            "a": [7110000, -3510000],
+            "b": [7110000, 4010000],
+            "width": 150000
+          }
+        },
+        {
+          "id": "f10dc20e-235f-8fb4-abfc-4a62872831d3",
+          "layer": "courtyard",
+          "shape": {
+            "type": "rect",
+            "a": [-7550000, -3950000],
+            "b": [7550000, 4450000],
+            "width": 50000,
+            "fill": false
+          }
+        }
+      ],
+      "texts": [
+        {
+          "id": "00b1695c-3ad1-886a-bb29-014fa29d7f3d",
+          "layer": "silkscreen",
+          "text": {
+            "text": "${REF}",
+            "pos": [0, 4650000],
+            "size": 1000000,
+            "bold": true,
+            "rotation": 0.0,
+            "halign": "center",
+            "valign": "bottom"
+          }
+        }
+      ]
+    }
+  ],
+  "parts": [
+    {
+      "id": "5ce10000-0000-4000-9000-1596e0022042",
+      "name": "Resistor",
+      "category": "Passives",
+      "description": "Resistor: chip 0402 to 2512, axial through-hole",
+      "prefix": "R",
+      "default_value": "10k",
+      "units": [
+        {
+          "name": "A",
+          "symbol": "5ce10000-0000-4000-9000-8f631552da92"
+        }
+      ],
+      "variants": [
+        {
+          "id": "5ce10000-0000-4000-9000-6c81ba07e676",
+          "name": "0603",
+          "footprint": "5ce10000-0000-4000-9000-e2e4cb0d746e",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-4979a3a490f3",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-521e1320a0e6"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-4879a3a48f40",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-511e13209f33"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-bf81c2c20c33",
+          "name": "0402",
+          "footprint": "5ce10000-0000-4000-9000-6835660428bc",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-5342096478e9",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-521e1320a0e6"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-524209647736",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-511e13209f33"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-b081af7ea7ee",
+          "name": "0805",
+          "footprint": "5ce10000-0000-4000-9000-9794df35a178",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-e49676be614d",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-521e1320a0e6"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-e39676be5f9a",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-511e13209f33"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-d17b61b4f7f8",
+          "name": "1206",
+          "footprint": "5ce10000-0000-4000-9000-4fe01ff4549d",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-284cd0ef9568",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-521e1320a0e6"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-294cd0ef971b",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-511e13209f33"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-629307483f33",
+          "name": "2512",
+          "footprint": "5ce10000-0000-4000-9000-83d4296ea97c",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-141c2f03c829",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-521e1320a0e6"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-131c2f03c676",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-511e13209f33"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-137d4171bcb6",
+          "name": "Axial DIN0207, 10.16 mm",
+          "footprint": "5ce10000-0000-4000-9000-296c05ced8c3",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-8ded8bd06536",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-521e1320a0e6"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-8eed8bd066e9",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-511e13209f33"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-3125416ac7d3",
+          "name": "Axial DIN0207, standing 2.54 mm",
+          "footprint": "5ce10000-0000-4000-9000-ba32e6749ab0",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-f69b362d4f65",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-521e1320a0e6"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-f59b362d4db2",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-511e13209f33"
+            }
+          ]
+        }
+      ],
+      "sim": {
+        "device": {
+          "type": "resistor"
+        }
+      },
+      "source": {
+        "library": "5ce10000-0000-4000-8000-000000000001",
+        "library_name": "Built-in",
+        "part": "5ce10000-0000-4000-9000-1596e0022042",
+        "content_hash": "b5e6d63bc90eea48"
+      }
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-f5f6c40b8a2b",
+      "name": "Capacitor",
+      "category": "Passives",
+      "description": "Ceramic capacitor: chip 0402 to 1210, through-hole disc",
+      "prefix": "C",
+      "default_value": "100n",
+      "units": [
+        {
+          "name": "A",
+          "symbol": "5ce10000-0000-4000-9000-81aceab07f5b"
+        }
+      ],
+      "variants": [
+        {
+          "id": "5ce10000-0000-4000-9000-66ec8b36d1f5",
+          "name": "0603",
+          "footprint": "5ce10000-0000-4000-9000-e2e4cb0d746e",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-4979a3a490f3",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-51864f4e96d7"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-4879a3a48f40",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-52864f4e988a"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-b7ec956288cc",
+          "name": "0402",
+          "footprint": "5ce10000-0000-4000-9000-6835660428bc",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-5342096478e9",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-51864f4e96d7"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-524209647736",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-52864f4e988a"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-eaeca902fc1d",
+          "name": "0805",
+          "footprint": "5ce10000-0000-4000-9000-9794df35a178",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-e49676be614d",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-51864f4e96d7"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-e39676be5f9a",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-52864f4e988a"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-e9f30a102d3b",
+          "name": "1206",
+          "footprint": "5ce10000-0000-4000-9000-4fe01ff4549d",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-284cd0ef9568",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-51864f4e96d7"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-294cd0ef971b",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-52864f4e988a"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-69f30a0d1de4",
+          "name": "1210",
+          "footprint": "5ce10000-0000-4000-9000-5f8e935ab8ba",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-a9e799ab2bb7",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-51864f4e96d7"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-a8e799ab2a04",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-52864f4e988a"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-116f320e235c",
+          "name": "Disc, 2.54 mm",
+          "footprint": "5ce10000-0000-4000-9000-57f5fd76f4d2",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-1ad6e445172f",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-51864f4e96d7"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-19d6e445157c",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-52864f4e988a"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-b4fdfae11286",
+          "name": "Disc, 5.08 mm",
+          "footprint": "5ce10000-0000-4000-9000-c6fd4fee5d0f",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-5fe217a7150a",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-51864f4e96d7"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-60e217a716bd",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-52864f4e988a"
+            }
+          ]
+        }
+      ],
+      "sim": {
+        "device": {
+          "type": "capacitor"
+        }
+      },
+      "source": {
+        "library": "5ce10000-0000-4000-8000-000000000001",
+        "library_name": "Built-in",
+        "part": "5ce10000-0000-4000-9000-f5f6c40b8a2b",
+        "content_hash": "e9b100266544ad69"
+      }
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-0ace831f67d6",
+      "name": "LED",
+      "category": "Diodes",
+      "description": "Light emitting diode: chip 0402 to 1206, Ø3 and Ø5 mm through-hole",
+      "prefix": "D",
+      "default_value": "red",
+      "units": [
+        {
+          "name": "A",
+          "symbol": "5ce10000-0000-4000-9000-2c3970174ae6"
+        }
+      ],
+      "variants": [
+        {
+          "id": "5ce10000-0000-4000-9000-574ecc369282",
+          "name": "0603",
+          "footprint": "5ce10000-0000-4000-9000-8f89102cfaa1",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-749352893a04",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-2fd98a90d592"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-759352893bb7",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-2ed98a90d3df"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-aa4ed54d8a1f",
+          "name": "0402",
+          "footprint": "5ce10000-0000-4000-9000-779265675947",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-8c0bd1634202",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-2fd98a90d592"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-8d0bd16343b5",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-2ed98a90d3df"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-4b4e9b26367a",
+          "name": "0805",
+          "footprint": "5ce10000-0000-4000-9000-15d3c406ce8f",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-e28332615a8a",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-2fd98a90d592"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-e38332615c3d",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-2ed98a90d3df"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-6c484d5c8684",
+          "name": "1206",
+          "footprint": "5ce10000-0000-4000-9000-8de84ff8f8de",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-0aefe9941ca3",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-2fd98a90d592"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-09efe9941af0",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-2ed98a90d3df"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-b2cd1cc6f0eb",
+          "name": "THT Ø3 mm",
+          "footprint": "5ce10000-0000-4000-9000-666973d5ba47",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-c6cdb7fcdb02",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-2fd98a90d592"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-c7cdb7fcdcb5",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-2ed98a90d3df"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-baff1fc75c59",
+          "name": "THT Ø5 mm",
+          "footprint": "5ce10000-0000-4000-9000-1b5d356232bd",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-cc1704ba9508",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-2fd98a90d592"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-cd1704ba96bb",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-2ed98a90d3df"
+            }
+          ]
+        }
+      ],
+      "sim": {
+        "device": {
+          "type": "primitive",
+          "kind": "diode",
+          "model": ".model DLED_RED D(IS=93.5p RS=2.2 N=3.7 CJO=10p BV=5 IBV=10u)"
+        }
+      },
+      "source": {
+        "library": "5ce10000-0000-4000-8000-000000000001",
+        "library_name": "Built-in",
+        "part": "5ce10000-0000-4000-9000-0ace831f67d6",
+        "content_hash": "df3eac3233c6f046"
+      }
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-447040fc7209",
+      "name": "Conn_01x04",
+      "category": "Connectors",
+      "description": "Generic connector, 1 row, 4 pins: pin header or socket, JST, screw terminal",
+      "prefix": "J",
+      "default_value": "Conn_01x04",
+      "units": [
+        {
+          "name": "A",
+          "symbol": "5ce10000-0000-4000-9000-a194becad2f9"
+        }
+      ],
+      "variants": [
+        {
+          "id": "5ce10000-0000-4000-9000-4b586ba8bdcc",
+          "name": "Pin header",
+          "footprint": "5ce10000-0000-4000-9000-6ffeec5cedcd",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-382cda898858",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-a1d5594adc89"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-392cda898a0b",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-9ed5594ad770"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-3a2cda898bbe",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-9fd5594ad923"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-3b2cda898d71",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-a4d5594ae1a2"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-3a183303c15d",
+          "name": "Pin header, right angle",
+          "footprint": "5ce10000-0000-4000-9000-6a44b6332e63",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-6827778bb3d6",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-a1d5594adc89"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-6927778bb589",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-9ed5594ad770"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-6627778bb070",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-9fd5594ad923"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-6727778bb223",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-a4d5594ae1a2"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-ba55f8d34498",
+          "name": "Pin socket",
+          "footprint": "5ce10000-0000-4000-9000-621b034719ed",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-7c42a47ac7f8",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-a1d5594adc89"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-7d42a47ac9ab",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-9ed5594ad770"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-7e42a47acb5e",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-9fd5594ad923"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-7f42a47acd11",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-a4d5594ae1a2"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-6c43166fed64",
+          "name": "Pin header SMD",
+          "footprint": "5ce10000-0000-4000-9000-506d2746fd04",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-0b7becc23fd1",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-a1d5594adc89"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-0a7becc23e1e",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-9ed5594ad770"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-097becc23c6b",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-9fd5594ad923"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-087becc23ab8",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-a4d5594ae1a2"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-c5d327fd3937",
+          "name": "JST PH",
+          "footprint": "5ce10000-0000-4000-9000-6a9f1126be88",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-83b545357bdd",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-a1d5594adc89"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-82b545357a2a",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-9ed5594ad770"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-81b545357877",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-9fd5594ad923"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-80b5453576c4",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-a4d5594ae1a2"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-e5d32814374f",
+          "name": "JST XH",
+          "footprint": "5ce10000-0000-4000-9000-a0b3ae4522d9",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-86f42d87c9dc",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-a1d5594adc89"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-87f42d87cb8f",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-9ed5594ad770"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-88f42d87cd42",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-9fd5594ad923"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-89f42d87cef5",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-a4d5594ae1a2"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-83d327f4748c",
+          "name": "JST SH",
+          "footprint": "5ce10000-0000-4000-9000-f71baaeb8f17",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-c0c2505506d2",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-a1d5594adc89"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-c1c250550885",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-9ed5594ad770"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-bec25055036c",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-9fd5594ad923"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-bfc25055051f",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-a4d5594ae1a2"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-3b1635469d6b",
+          "name": "Screw terminal 5.00 mm",
+          "footprint": "5ce10000-0000-4000-9000-5b11e4c33421",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-0a1e79f50784",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-a1d5594adc89"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-0b1e79f50937",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-9ed5594ad770"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-0c1e79f50aea",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-9fd5594ad923"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-0d1e79f50c9d",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-a4d5594ae1a2"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-37fc18efecfe",
+          "name": "Screw terminal 3.50 mm",
+          "footprint": "5ce10000-0000-4000-9000-aebcafbd7702",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-97ab579f5b9f",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-a1d5594adc89"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-96ab579f59ec",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-9ed5594ad770"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-99ab579f5f05",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-9fd5594ad923"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-98ab579f5d52",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-a4d5594ae1a2"
+            }
+          ]
+        }
+      ],
+      "sim": {
+        "device": {
+          "type": "ignore"
+        }
+      },
+      "source": {
+        "library": "5ce10000-0000-4000-8000-000000000001",
+        "library_name": "Built-in",
+        "part": "5ce10000-0000-4000-9000-447040fc7209",
+        "content_hash": "c969523c036d6f30"
+      }
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-c2699b2b9768",
+      "name": "VSource",
+      "category": "Simulation",
+      "description": "Voltage source for simulation only (not on the board): DC, sine, pulse, piecewise linear or exponential, picked in its properties",
+      "prefix": "V",
+      "default_value": "DC 0 V",
+      "units": [
+        {
+          "name": "A",
+          "symbol": "5ce10000-0000-4000-9000-42abe4f268b8"
+        }
+      ],
+      "variants": [
+        {
+          "id": "5ce10000-0000-4000-9000-b59e98b05d0d",
+          "name": "No footprint",
+          "connections": []
+        }
+      ],
+      "sim": {
+        "device": {
+          "type": "voltage_source"
+        }
+      },
+      "source": {
+        "library": "5ce10000-0000-4000-8000-000000000001",
+        "library_name": "Built-in",
+        "part": "5ce10000-0000-4000-9000-c2699b2b9768",
+        "content_hash": "50bf4125d029dcc0"
+      }
+    }
+  ]
+}
