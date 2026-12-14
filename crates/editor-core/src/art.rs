@@ -99,7 +99,8 @@ pub fn convert_uncached(svg: &str, invert: bool) -> Result<Art, String> {
     if svg.trim().is_empty() {
         return Err("the image file is missing or empty".into());
     }
-    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).map_err(|e| format!("not a usable SVG: {e}"))?;
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default())
+        .map_err(|e| format!("not a usable SVG: {e}"))?;
     let (width, height) = (tree.size().width() as f64, tree.size().height() as f64);
     let mut painter = Painter { invert, tolerance: width.max(height) * 1e-4, ink: Vec::new(), warnings: Vec::new() };
     if svg.contains("<text") {

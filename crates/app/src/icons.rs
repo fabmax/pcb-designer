@@ -159,7 +159,8 @@ fn texture(ctx: &Context, icon: Icon, px: u32) -> TextureHandle {
 /// The icon in white on transparent, `px`² pixels.
 fn rasterize(icon: Icon, px: u32) -> Result<ColorImage, String> {
     let svg = String::from_utf8_lossy(icon.svg()).replace("currentColor", "#fff");
-    let tree = resvg::usvg::Tree::from_str(&svg, &resvg::usvg::Options::default()).map_err(|e| e.to_string())?;
+    let tree = resvg::usvg::Tree::from_str(&svg, &resvg::usvg::Options::default(), &resvg::usvg::Resolvers::default())
+        .map_err(|e| e.to_string())?;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(px, px).ok_or("empty icon size")?;
     let size = tree.size();
     let transform = resvg::tiny_skia::Transform::from_scale(px as f32 / size.width(), px as f32 / size.height());
