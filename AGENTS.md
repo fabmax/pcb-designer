@@ -140,8 +140,8 @@ Dependency direction: `model` → `editor-core` → `view` → `session` → `mc
   only the keyboard settings' shortcut chips are small. Menus draw buttons without a
   background: a menu that wants real buttons draws them with the global style
   (`toolbar::layer_menu`).
-- **egui 0.37 deprecations:** use `IdSalt` instead of `Id::new`, and `ui.scope_id()`
-  instead of `ui.id()`.
+- **egui deprecations (0.37+):** use `IdSalt` instead of `Id::new`, `ui.scope_id()`
+  instead of `ui.id()`, and `ColorImage::resolution()` instead of `size`.
 - **Ids from a name alone:** `crate::ids::unique(…)`, never `egui::Id::unique(…)`: a
   project can have several windows, and a global id would make them share scroll
   positions and carets. Ids made from a `Ui` are per window already.

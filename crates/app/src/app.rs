@@ -6482,8 +6482,12 @@ impl WindowCtx<'_> {
         let path = path.clone();
         self.app.screenshot = None;
         ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |img| {
-            let rgba = img.pixels.iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
-            let image = render::offscreen::Image { width: img.size[0] as u32, height: img.size[1] as u32, rgba };
+            let rgba = img.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
+            let image = render::offscreen::Image {
+                width: img.resolution()[0] as u32,
+                height: img.resolution()[1] as u32,
+                rgba,
+            };
             match image.save_png(&path) {
                 Ok(()) => println!("screenshot saved to {path}"),
                 Err(e) => eprintln!("screenshot failed: {e}"),
@@ -7574,12 +7578,12 @@ impl Behavior<Tab> for TreeBehavior<'_> {
         painter.rect(preview_rect, 1.0, self.drag_preview_color(visuals), stroke, egui::StrokeKind::Inside);
     }
 
-    fn resize_stroke(&self, style: &egui::Style, state: egui_tiles::ResizeState) -> egui::Stroke {
+    fn resize_stroke(&self, ui: &egui::Ui, _resize_id: egui::Id, state: egui::HighlightState) -> egui::Stroke {
         match state {
             // The gap shows the window background.
-            egui_tiles::ResizeState::Idle => egui::Stroke::NONE,
-            egui_tiles::ResizeState::Hovering => egui::Stroke::new(2.0, style.visuals.widgets.hovered.bg_fill),
-            egui_tiles::ResizeState::Dragging => egui::Stroke::new(2.0, theme::accent()),
+            egui::HighlightState::Idle => egui::Stroke::NONE,
+            egui::HighlightState::Hovered => egui::Stroke::new(2.0, ui.visuals().widgets.hovered.bg_fill),
+            egui::HighlightState::Active => egui::Stroke::new(2.0, theme::accent()),
         }
     }
 

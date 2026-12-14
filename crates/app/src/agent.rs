@@ -519,8 +519,12 @@ impl Host for AppHost<'_> {
     fn window_screenshot(&mut self, reply: Responder) {
         let reply = Mutex::new(Some(reply));
         self.ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |img| {
-            let rgba = img.pixels.iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
-            let image = render::offscreen::Image { width: img.size[0] as u32, height: img.size[1] as u32, rgba };
+            let rgba = img.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
+            let image = render::offscreen::Image {
+                width: img.resolution()[0] as u32,
+                height: img.resolution()[1] as u32,
+                rgba,
+            };
             if let Some(reply) = reply.lock().unwrap().take() {
                 let _ = reply.send(Ok(Reply::Png(image.encode_png())));
             }

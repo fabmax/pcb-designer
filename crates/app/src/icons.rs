@@ -225,11 +225,11 @@ mod tests {
     fn every_icon_renders() {
         for &icon in Icon::ALL {
             let image = rasterize(icon, 24).unwrap_or_else(|e| panic!("{icon:?}: {e}"));
-            let opaque = image.pixels.iter().filter(|p| p.a() > 128).count();
+            let opaque = image.pixels().iter().filter(|p| p.a() > 128).count();
             assert!(opaque > 20, "{icon:?} is (nearly) empty: {opaque} pixels");
             // Drawn in white only (black where something is cut out), tinted when painted.
             assert!(
-                image.pixels.iter().all(|p| p.r() == p.g() && p.g() == p.b()),
+                image.pixels().iter().all(|p| p.r() == p.g() && p.g() == p.b()),
                 "{icon:?} has colours; draw it in currentColor"
             );
         }

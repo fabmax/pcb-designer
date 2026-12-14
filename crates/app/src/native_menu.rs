@@ -81,10 +81,10 @@ impl NativeMenu {
     pub fn new(ctx: &egui::Context) -> Self {
         let (tx, events) = channel();
         let ctx = ctx.clone();
-        MenuEvent::set_event_handler(Some(move |e| {
+        MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e| {
             let _ = tx.send(e);
             ctx.request_repaint();
-        }));
+        })));
         NativeMenu {
             bar: muda::Menu::new(),
             handles: Vec::new(),
