@@ -28,7 +28,7 @@ egui-wgpu = { version = "0.38", default-features = false, features = ["fragile-s
 egui_tiles = "0.19"
 resvg = { version = "0.51", default-features = false }
 usvg = { version = "0.51", default-features = false }
-wgpu = "30"
+wgpu = "31"
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "1"
 png = "0.18"
