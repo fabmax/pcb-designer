@@ -163,31 +163,66 @@ pub fn save_project(project: &Project, dir: impl AsRef<Path>) -> Result<(), File
         });
     }
     crate::fs::create_dir_all(dir).map_err(|e| FileError::Io { path: dir.into(), source: e })?;
-    let libraries = project.libraries.iter().map(|p| stored_path(p, dir)).collect();
-    let images = used_images(project);
-    if !images.is_empty() {
+    let files = project_texts(project, dir)?;
+    if files.iter().any(|(name, _)| name.starts_with(IMAGES_DIR)) {
         let folder = dir.join(IMAGES_DIR);
         crate::fs::create_dir_all(&folder).map_err(|e| FileError::Io { path: folder.clone(), source: e })?;
-        for image in images.iter().filter(|i| !i.svg.is_empty()) {
-            let path = folder.join(&image.name);
-            if crate::fs::read_to_string(&path).is_ok_and(|old| old == image.svg) {
+    }
+    for (name, text) in &files {
+        let path = dir.join(name);
+        if name.starts_with(IMAGES_DIR) {
+            // Images are written only when they changed (they're never deleted).
+            if crate::fs::read_to_string(&path).is_ok_and(|old| old == *text) {
                 continue;
             }
-            crate::fs::write(&path, &image.svg).map_err(|e| FileError::Io { path, source: e })?;
+            crate::fs::write(&path, text).map_err(|e| FileError::Io { path, source: e })?;
+        } else {
+            write_text(&path, text)?;
         }
     }
-    let images = images.into_iter().map(|i| ImageEntry { id: i.id, name: i.name }).collect();
-    let meta = ProjectFile { name: project.name.clone(), libraries, images };
-    write_file(&dir.join(PROJECT_FILE), FileKind::Project, &meta)?;
-    write_file(&dir.join(LIBRARY_FILE), FileKind::Library, &project.library)?;
-    write_file(&dir.join(SCHEMATIC_FILE), FileKind::Schematic, &project.schematic)?;
-    write_file(&dir.join(BOARD_FILE), FileKind::Board, &project.board)?;
     // An older project's file, now replaced by `project.pcbproj`.
     let old = dir.join(OLD_PROJECT_FILE);
     if crate::fs::read_to_string(&old).is_ok_and(|text| is_format(&text, FileKind::Project)) {
         crate::fs::remove_file(&old).map_err(|e| FileError::Io { path: old, source: e })?;
     }
     Ok(())
+}
+
+/// The files [`save_project`] writes into `dir`, by their paths relative to it (with `/`):
+/// the project, library, schematic and board files, then the images something shows.
+pub fn project_texts(project: &Project, dir: &Path) -> Result<Vec<(String, String)>, FileError> {
+    let text = |name: &str, kind, data: &dyn erased::Ser| {
+        data.to_text(kind)
+            .map(|t| (name.to_string(), t))
+            .map_err(|e| FileError::Json { path: dir.join(name), source: e })
+    };
+    let libraries = project.libraries.iter().map(|p| stored_path(p, dir)).collect();
+    let images = used_images(project);
+    let entries = images.iter().map(|i| ImageEntry { id: i.id, name: i.name.clone() }).collect();
+    let meta = ProjectFile { name: project.name.clone(), libraries, images: entries };
+    let mut files = vec![
+        text(PROJECT_FILE, FileKind::Project, &meta)?,
+        text(LIBRARY_FILE, FileKind::Library, &project.library)?,
+        text(SCHEMATIC_FILE, FileKind::Schematic, &project.schematic)?,
+        text(BOARD_FILE, FileKind::Board, &project.board)?,
+    ];
+    files.extend(images.into_iter().filter(|i| !i.svg.is_empty()).map(|i| (format!("{IMAGES_DIR}/{}", i.name), i.svg)));
+    Ok(files)
+}
+
+/// Serializing the four kinds of file through one closure.
+mod erased {
+    use super::{FileKind, to_file_string};
+
+    pub trait Ser {
+        fn to_text(&self, kind: FileKind) -> Result<String, serde_json::Error>;
+    }
+
+    impl<T: serde::Serialize> Ser for T {
+        fn to_text(&self, kind: FileKind) -> Result<String, serde_json::Error> {
+            to_file_string(kind, self)
+        }
+    }
 }
 
 /// Load the project folder `dir` (or the folder of a `project.pcbproj` it names).
@@ -380,6 +415,11 @@ pub fn upgrade(text: &str, kind: FileKind, migrations: &[Migration], path: &Path
 
 fn write_file<T: Serialize>(path: &Path, kind: FileKind, data: &T) -> Result<(), FileError> {
     let text = to_file_string(kind, data).map_err(|e| FileError::Json { path: path.into(), source: e })?;
+    write_text(path, &text)
+}
+
+/// Writes `text` to a temporary file first, then renames it: a crash leaves the old file.
+fn write_text(path: &Path, text: &str) -> Result<(), FileError> {
     let tmp = path.with_extension("json.tmp");
     let io_err = |e| FileError::Io { path: path.into(), source: e };
     crate::fs::write(&tmp, text).map_err(io_err)?;

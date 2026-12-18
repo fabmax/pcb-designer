@@ -50,7 +50,8 @@ don't rename those. Keymaps and MCP tools may still change; update tests and doc
 
 Dependency direction: `model` → `editor-core` → `view` → `session` → `mcp` → `app`. `font` and
 `render` (on `font`) are standalone, `gerber` sits on `editor-core` and `render` (under `view`), `sim` on
-`editor-core` (under `mcp`), `kicad` sits on `model` and `editor-core`, and `easyeda` on `model`.
+`editor-core` (under `mcp`), `kicad` sits on `model` and `editor-core`, `easyeda` on `model`, and `vcs`
+(standalone) under `session`.
 
 - `model`: pure data. Lengths are integer nanometres (`Coord`), every object has a UUID,
   and `Store` keeps insertion order so saved files diff well.
@@ -72,6 +73,8 @@ Dependency direction: `model` → `editor-core` → `view` → `session` → `mc
 - `gerber`: Gerber X2 and Excellon export of the board (and the zip and manifest).
 - `sim`: circuit simulation: the schematic as a SPICE netlist, run by ngspice (its
   shared library or a process), results read back by net and pin.
+- `vcs`: git through its command-line tool (status, branches, commit, push, a file-by-file
+  update). Blocking: run it off the frame. Not in the browser build.
 - `kicad`: imports KiCad symbols and footprints.
 - `easyeda`: LCSC parts from EasyEDA Pro's web API (search, fetch, decrypt) and its
   symbol and footprint format.

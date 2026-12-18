@@ -1,0 +1,13 @@
+[package]
+name = "vcs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Git through its command-line tool: status, branches, commit, push, update"
+
+[dependencies]
+thiserror.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

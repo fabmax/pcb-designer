@@ -3,6 +3,8 @@
 //! each held a copy of; see design/session.md.
 
 pub mod background;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod git;
 pub mod imports;
 pub mod interactions;
 pub mod kicad_libs;
