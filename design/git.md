@@ -53,7 +53,8 @@ update that merges file by file. Desktop only.
   changed on both sides, the plan comes back first and the dialog (`conflict_ui`) asks,
   before the work tree is touched. Merge, not rebase (decided with the user).
 - **Branch button:** laid out right to left after the Project header's buttons, in what's
-  left: at the default panel width only its icon (the name in the tooltip).
+  left: the default left width (300 points) fits a short name; narrower, the name is
+  shortened, then only the icon shows (the name in the tooltip).
 - The browser build has no git: `Panel::Git` isn't available there, `session::git` and
   `vcs` aren't compiled for wasm.
 

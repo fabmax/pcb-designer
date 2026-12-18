@@ -226,7 +226,7 @@ impl Default for Dock {
         Dock {
             groups,
             open,
-            left_width: 240.0,
+            left_width: 300.0,
             right_width: 300.0,
             bottom_height: 200.0,
             left_split: 0.5,
