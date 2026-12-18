@@ -80,6 +80,8 @@ pub struct Info {
     pub detail: String,
     /// The detail is a warning (a missing file, a changed library part).
     pub warn: bool,
+    /// Folders: something inside has a warning (a dot on the icon, see `mark_warnings`).
+    pub marked: bool,
     pub strong: bool,
     pub dim: bool,
     pub tip: String,
@@ -573,6 +575,18 @@ pub fn library_children(
     ]
 }
 
+/// Marks the folders above a node with a warning (`Info::marked`), so a collapsed folder
+/// still shows that something inside needs attention. Returns whether `node` or anything
+/// below it warns.
+pub fn mark_warnings(node: &mut TreeNode) -> bool {
+    let mut inside = false;
+    for c in &mut node.children {
+        inside |= mark_warnings(c);
+    }
+    node.data.marked = inside;
+    inside || node.data.warn
+}
+
 /// Items by category: a folder per category (`folder(name, items)`) in natural order,
 /// then the uncategorised items. Items are sorted by label.
 pub fn categorized<T>(
@@ -923,11 +937,15 @@ impl ProjectPanel {
         }
         let painter = ui.painter_at(rect);
         let visuals = ui.visuals();
-        if selected {
-            let fill = if focused { visuals.selection.bg_fill } else { visuals.widgets.inactive.weak_bg_fill };
-            painter.rect_filled(rect, 4.0, fill);
+        let row_bg = if selected {
+            if focused { visuals.selection.bg_fill } else { visuals.widgets.inactive.weak_bg_fill }
         } else if r.hovered() {
-            painter.rect_filled(rect, 4.0, visuals.widgets.hovered.weak_bg_fill);
+            visuals.widgets.hovered.weak_bg_fill
+        } else {
+            Color32::TRANSPARENT
+        };
+        if row_bg != Color32::TRANSPARENT {
+            painter.rect_filled(rect, 4.0, row_bg);
         }
         let text_color = if info.dim { theme::text_dim() } else { visuals.text_color() };
 
@@ -941,6 +959,14 @@ impl ProjectPanel {
         if let Some(icon) = info.icon {
             let r = egui::Rect::from_center_size(egui::pos2(x + 8.0, rect.center().y), vec2(15.0, 15.0));
             icons::paint(&painter, r, icon, if info.dim { theme::text_dim() } else { icon_color(icon) });
+            if info.marked {
+                // Something inside warns: a dot on the icon's upper right corner, cut out of
+                // the icon by a ring of the row's background.
+                let c = r.right_top() + vec2(-1.5, 2.5);
+                let bg = if row_bg == Color32::TRANSPARENT { visuals.panel_fill } else { row_bg };
+                painter.circle_filled(c, 4.5, bg);
+                painter.circle_filled(c, 3.0, theme::warn());
+            }
             x += 21.0;
         }
         let font = egui::FontId::proportional(13.0);
@@ -1268,6 +1294,34 @@ mod tests {
         assert!(menu(passives.id, &passives.data).is_empty());
         let editable = Info { editable: true, category: "Passives".into(), ..Default::default() };
         assert!(acts(menu(passives.id, &editable)).contains(&Act::RenameCategory(7, Group::Parts, "Passives".into())));
+    }
+
+    #[test]
+    fn folders_above_a_warning_are_marked() {
+        let lib = model::builtin::builtin_library();
+        let warned = lib.parts.iter().find(|p| p.category == "Passives").unwrap().id;
+        let detail = |id| {
+            (id == warned).then(|| PartDetail {
+                text: "library changed".into(),
+                warn: true,
+                update: true,
+                dim: false,
+                tip: String::new(),
+            })
+        };
+        let mut root = TreeNode::new(NodeId::Library(Owner::Project), "Project Library", Info::default())
+            .with_children(library_children(Owner::Project, &lib, true, detail));
+        assert!(mark_warnings(&mut root));
+        let marked = |n: &TreeNode| n.data.marked;
+        assert!(marked(&root), "the library");
+        let parts = &root.children[0];
+        assert!(marked(parts), "the group");
+        let passives = parts.children.iter().find(|c| c.label == "Passives").unwrap();
+        assert!(marked(passives), "the category");
+        assert!(parts.children.iter().filter(|c| c.label != "Passives").all(|c| !marked(c)), "other categories");
+        assert!(!marked(&root.children[1]), "symbols");
+        let part = passives.children.iter().find(|c| c.data.warn).unwrap();
+        assert!(!marked(part), "the part shows its own warning");
     }
 
     #[test]

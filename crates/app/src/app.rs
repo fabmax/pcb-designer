@@ -4896,8 +4896,8 @@ impl WindowCtx<'_> {
             tip: "The parts this design uses (copies, edited here for this project only)".into(),
             ..Info::icon(Icon::Library)
         };
-        let project_lib = TreeNode::new(NodeId::Library(Owner::Project), "Project Library", lib_info).with_children(
-            project_panel::library_children(Owner::Project, &p.library, true, |id| {
+        let mut project_lib = TreeNode::new(NodeId::Library(Owner::Project), "Project Library", lib_info)
+            .with_children(project_panel::library_children(Owner::Project, &p.library, true, |id| {
                 let s = statuses.iter().find(|s| s.part == id)?;
                 let (text, warn) = match s.state {
                     PartState::UpToDate => ("", false),
@@ -4915,8 +4915,8 @@ impl WindowCtx<'_> {
                 let tip = s.library_name.as_deref().map_or(String::new(), |n| format!("From {n}"));
                 let update = matches!(s.state, PartState::LibraryChanged | PartState::BothChanged);
                 Some(project_panel::PartDetail { text, warn, update, dim: !used(id), tip })
-            }),
-        );
+            }));
+        project_panel::mark_warnings(&mut project_lib);
         let schematic = p.schematic.root_sheet().map(|root| sheet_node(p, root));
         let project = TreeNode::new(NodeId::Project, p.name.clone(), project_info).with_children(
             vec![

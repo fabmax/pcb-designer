@@ -46,6 +46,9 @@ state:
 - **both changed**: Update asks first, because it drops the local edit.
 - **library not loaded**, **removed from library**, or **local** (made here).
 
+A dot marks the folders above a part whose library changed or that was removed from its
+library, up to the Project Library, so you see it with the folders collapsed.
+
 Parts nothing uses are dimmed, and **Remove unused parts** (right-click the Project
 Library) deletes them with the symbols and footprints only they needed. A part, unit or
 variant in use can't be removed, and neither can a symbol or footprint a used part needs.

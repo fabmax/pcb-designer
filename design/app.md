@@ -235,7 +235,10 @@ this file is what one window shows and how.
   as `Node::keywords`, so the search finds a category's items. "Rename category…" is
   `LibraryDoc::rename_category`: one `Update` of the group's items in it. Category
   fields (part form, symbol and footprint summaries) are `Fields::category`, suggesting
-  `fields::categories` (the library's and the Built-in's, cached). Gotcha: egui drops
+  `fields::categories` (the library's and the Built-in's, cached). `mark_warnings` sets
+  `Info::marked` on the folders above a warned part (library changed, removed from
+  library) up to the Project Library: a dot in the warning colour on the folder icon, so
+  collapsed folders still show it. Gotcha: egui drops
   focus on Esc before widgets run unless the focused widget's event filter claims Esc.
 
 ## Forms and dialogs
