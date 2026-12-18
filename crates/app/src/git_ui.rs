@@ -699,11 +699,13 @@ impl GitState {
 
     fn branch_menu_ui(&mut self, ui: &mut Ui) -> Option<GitAct> {
         let mut act = None;
-        let search = ui.add(
-            egui::TextEdit::singleline(&mut self.branch_filter)
-                .hint_text("Search branches")
-                .desired_width(f32::INFINITY),
-        );
+        // The app's field look: a menu's style has no padding for it.
+        let search = ui
+            .scope(|ui| {
+                *ui.style_mut() = (*ui.ctx().global_style()).clone();
+                crate::fields::search_field(ui, &mut self.branch_filter, |e| e.hint_text("Search branches"))
+            })
+            .inner;
         if ui.memory(|m| m.focused().is_none()) {
             search.request_focus();
         }

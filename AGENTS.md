@@ -141,8 +141,9 @@ Dependency direction: `model` → `editor-core` → `view` → `session` → `mc
   macOS); use `file_dialog::Dialog` (`design/app.md`, "Native file dialogs").
 - **Buttons:** `ui.button`, not `small_button` (it looks squashed next to our fields);
   only the keyboard settings' shortcut chips are small. Menus draw buttons without a
-  background: a menu that wants real buttons draws them with the global style
-  (`toolbar::layer_menu`).
+  background and text fields without padding: a menu that wants real buttons or a field
+  (`fields::search_field`) draws them with the global style (`toolbar::layer_menu`, the
+  branch menu in `git_ui.rs`).
 - **egui deprecations (0.37+):** use `IdSalt` instead of `Id::new`, `ui.scope_id()`
   instead of `ui.id()`, and `ColorImage::resolution()` instead of `size`.
 - **Ids from a name alone:** `crate::ids::unique(…)`, never `egui::Id::unique(…)`: a
