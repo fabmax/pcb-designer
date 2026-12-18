@@ -157,6 +157,28 @@ impl DocCore {
         Ok(doc)
     }
 
+    /// Read the project from its folder again (git changed its files): the history goes,
+    /// as when opening. The revision keeps going up and the instance changes, so what
+    /// follows the document starts over. On an error nothing changes.
+    pub fn reload(&mut self) -> Result<(), FileError> {
+        let path = self.path.clone().ok_or_else(|| FileError::Io {
+            path: PathBuf::new(),
+            source: std::io::Error::new(std::io::ErrorKind::NotFound, "document has no path"),
+        })?;
+        let fresh = DocCore::open(path)?;
+        self.take_over(fresh);
+        Ok(())
+    }
+
+    /// Become `fresh` (the same document read again), keeping the revision going up and
+    /// the settings that aren't the document's.
+    pub fn take_over(&mut self, mut fresh: DocCore) {
+        fresh.revision = self.revision + 1;
+        fresh.slow = self.slow;
+        fresh.read_only = self.read_only.take();
+        *self = fresh;
+    }
+
     /// Save to the current path. Fails if the document has none yet.
     pub fn save(&mut self) -> Result<(), FileError> {
         let path = self.path.clone().ok_or_else(|| FileError::Io {

@@ -44,6 +44,18 @@ impl LibraryDoc {
         Ok(lib)
     }
 
+    /// Read the library file again (git changed it): the history goes. On an error
+    /// nothing changes.
+    pub fn reload(&mut self) -> Result<(), FileError> {
+        let path = self.path.clone().ok_or_else(|| FileError::Io {
+            path: PathBuf::new(),
+            source: std::io::Error::new(std::io::ErrorKind::NotFound, "library has no file yet"),
+        })?;
+        let fresh = LibraryDoc::open(path)?;
+        self.doc.take_over(fresh.doc);
+        Ok(())
+    }
+
     pub fn library(&self) -> &Library {
         &self.doc.project().library
     }

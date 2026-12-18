@@ -21,6 +21,14 @@ pub use sim_runner::SimRunner;
 
 use view::{DocCore, LibraryDoc};
 
+/// What [`Session::reload`] did besides reading the project.
+pub struct Reloaded {
+    /// Libraries unloaded: the project no longer lists them.
+    pub dropped: Vec<Lib>,
+    /// Why libraries failed to load again.
+    pub failed: Vec<String>,
+}
+
 /// One open project: its document and the libraries loaded with it. Nothing in here is
 /// per window.
 pub struct Session {
@@ -68,6 +76,24 @@ impl Session {
         self.libraries.sync(&self.project.doc.project().libraries)
     }
 
+    /// Read the project and the library files `libraries` again (git changed them; their
+    /// unsaved edits are lost). Simulation results go. On an error the project stays as it
+    /// was; a library that fails to load stays as it was too ([`Reloaded::failed`]).
+    pub fn reload(&mut self, libraries: &[std::path::PathBuf]) -> Result<Reloaded, model::io::FileError> {
+        self.project.doc.reload()?;
+        self.sim.clear();
+        let mut failed = Vec::new();
+        for lib in self.libraries.iter_mut() {
+            if lib.doc.path.as_ref().is_some_and(|p| libraries.contains(p))
+                && let Err(e) = lib.doc.reload()
+            {
+                failed.push(e.to_string());
+            }
+        }
+        self.libraries.resync();
+        Ok(Reloaded { dropped: self.sync_libraries(), failed })
+    }
+
     /// Replace the project (another one was opened): the libraries follow its list.
     pub fn replace_project(&mut self, doc: DocCore) -> Vec<Lib> {
         self.project = LibraryDoc { doc, path: None };
@@ -93,5 +119,41 @@ mod tests {
         assert!(s.sync_libraries().is_empty());
         assert_eq!(s.libraries.remove(key).map(|l| l.doc.name().to_string()).as_deref(), Some("Mine"));
         assert_eq!(s.libraries.contents().len(), 1);
+    }
+
+    #[test]
+    fn reload_reads_the_project_and_its_libraries_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("p");
+        let lib_path = tmp.path().join("mine.pcblib");
+        model::io::save_library(&model::Library::new("mine"), &lib_path).unwrap();
+        let mut project = view::demo::demo_project();
+        project.libraries = vec![lib_path.clone()];
+        model::io::save_project(&project, &dir).unwrap();
+        let mut s = Session::new(DocCore::open(&dir).unwrap());
+        let lib_key = s.libraries.iter().find(|l| l.doc.path.as_ref() == Some(&lib_path)).unwrap().key;
+
+        // An edit, then the files change underneath (as a checkout would).
+        let track = s.doc().project().board.tracks.iter().next().unwrap().id;
+        s.doc_mut().execute(editor_core::Command::Delete { ids: vec![model::ObjectId::Track(track)] }).unwrap();
+        let (revision, instance) = (s.doc().revision, s.doc().instance());
+        project.name = "Renamed".into();
+        model::io::save_project(&project, &dir).unwrap();
+        let mut lib = model::Library::new("mine");
+        lib.parts.insert(view::demo::demo_library().parts.iter().next().unwrap().clone());
+        model::io::save_library(&lib, &lib_path).unwrap();
+
+        let done = s.reload(std::slice::from_ref(&lib_path)).unwrap();
+        assert!(done.dropped.is_empty() && done.failed.is_empty());
+        assert_eq!(s.doc().project().name, "Renamed");
+        assert!(s.doc().project().board.tracks.contains(track), "the edit went with the history");
+        assert!(!s.doc().is_modified() && s.doc().editor().history().undo_label().is_none());
+        assert!(s.doc().revision > revision && s.doc().instance() != instance, "followers start over");
+        assert_eq!(s.libraries.by_key(lib_key).map(|l| l.doc.library().parts.len()), Some(1), "same key");
+
+        // A broken file leaves the project as it was.
+        std::fs::write(dir.join(model::io::BOARD_FILE), "{").unwrap();
+        assert!(s.reload(&[]).is_err());
+        assert_eq!(s.doc().project().name, "Renamed");
     }
 }
