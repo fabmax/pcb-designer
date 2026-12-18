@@ -26,6 +26,10 @@ where you drop it. Right-click for more: place a part, copy it to the Project Li
 changed for this design only), create, duplicate, rename or delete items, and save, reveal
 or remove libraries.
 
+- **Warnings:** what needs attention shows its state in amber (a part whose library
+  changed, an outdated or failed simulation, outdated outputs, a modified or missing
+  library). Everything above it carries an amber dot on its icon, so you see it with the
+  tree collapsed.
 - **Keys:** ↑/↓ move, ←/→ collapse and expand, P places the selected part, Delete deletes
   an item, a sheet or a simulation.
 - **Search:** type, or click the search button, to filter the tree. ↑/↓ step through the
@@ -46,8 +50,6 @@ state:
 - **both changed**: Update asks first, because it drops the local edit.
 - **library not loaded**, **removed from library**, or **local** (made here).
 
-A dot marks the folders above a part whose library changed or that was removed from its
-library, up to the Project Library, so you see it with the folders collapsed.
 
 Parts nothing uses are dimmed, and **Remove unused parts** (right-click the Project
 Library) deletes them with the symbols and footprints only they needed. A part, unit or

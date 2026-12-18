@@ -80,7 +80,8 @@ pub struct Info {
     pub detail: String,
     /// The detail is a warning (a missing file, a changed library part).
     pub warn: bool,
-    /// Folders: something inside has a warning (a dot on the icon, see `mark_warnings`).
+    /// Something inside has a warning, this node's detail doesn't (a dot on the icon, see
+    /// `mark_warnings`).
     pub marked: bool,
     pub strong: bool,
     pub dim: bool,
@@ -575,15 +576,16 @@ pub fn library_children(
     ]
 }
 
-/// Marks the folders above a node with a warning (`Info::marked`), so a collapsed folder
-/// still shows that something inside needs attention. Returns whether `node` or anything
+/// Marks the nodes above a warning (`Info::marked`: a dot on the icon), up to the roots,
+/// so a collapsed node still shows that something inside needs attention. A node whose
+/// own detail warns isn't marked: it says so already. Returns whether `node` or anything
 /// below it warns.
 pub fn mark_warnings(node: &mut TreeNode) -> bool {
     let mut inside = false;
     for c in &mut node.children {
         inside |= mark_warnings(c);
     }
-    node.data.marked = inside;
+    node.data.marked = inside && !node.data.warn;
     inside || node.data.warn
 }
 
@@ -1322,6 +1324,22 @@ mod tests {
         assert!(!marked(&root.children[1]), "symbols");
         let part = passives.children.iter().find(|c| c.data.warn).unwrap();
         assert!(!marked(part), "the part shows its own warning");
+    }
+
+    #[test]
+    fn a_node_that_warns_itself_has_no_dot() {
+        let setup = model::Simulation {
+            analyses: vec![model::Analysis::new("Bias", model::AnalysisKind::Op)],
+            ..Default::default()
+        };
+        let outdated = |_: &model::Analysis| AnalysisDetail { text: OUTDATED.into(), warn: true };
+        let errors = |_: &model::Analysis| AnalysisDetail { text: "2 errors".into(), warn: true };
+        let mut node = simulation_node(&setup, outdated);
+        assert!(mark_warnings(&mut node));
+        assert!(!node.data.marked, "\"1 outdated\" says it");
+        let mut node = simulation_node(&setup, errors);
+        assert!(mark_warnings(&mut node));
+        assert!(node.data.marked, "the count doesn't");
     }
 
     #[test]
