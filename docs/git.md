@@ -7,7 +7,7 @@ helpers, hooks, signing. Without git, the panel says so. (The browser version ha
 
 ## The Git panel
 
-The panel lists what changed, by what it is rather than by file:
+The panel lists what changed as a tree, by what it is rather than by file:
 
 | Item | Files |
 | --- | --- |
@@ -16,17 +16,21 @@ The panel lists what changed, by what it is rather than by file:
 | Images | `images/` |
 | Gerber, Assembly, Outputs | `output/gerber/`, `output/assembly/`, the rest of `output/` (the schematic PDF) |
 | a library | its `.pcblib` file |
-| any other file | by its path |
+| any other file | in its folders, by its path |
 
-Each item says how: **new**, **modified** or **deleted**, and **unsaved** when the open
-project or library has edits not saved yet. Hover over an item for its files.
+Images, Gerber, Assembly and Outputs open to their files (click the row), and so do the
+folders of other files. Each row says how it changed: **new**, **modified** or
+**deleted**, and an item **unsaved** when the open project or library has edits not saved
+yet. Hover over an item for its files.
 
-A library can be in another repository than the project (or in none): the panel then
-shows a group per repository, each with its branch. **↑2 ↓1** next to a branch counts the
-commits to push and those to update from its remote branch.
+The title row shows the project's branch; **↑2 ↓1** next to it counts the commits to push
+and those to update from its remote branch. A library can be in another repository than
+the project (or in none): the panel then shows a group per repository, each with its
+branch.
 
 - **Commit:** tick what to commit, type a message, and click **Commit** (⌘Enter in the
-  message). What's ticked and unsaved is saved first, so the commit has what you see.
+  message). A group's or folder's box ticks everything in it (a dash: some of it). What's
+  ticked and unsaved is saved first, so the commit has what you see.
   Items of several repositories make a commit in each, with the same message. Unticked
   items stay as they are.
 - **Commit and Push** pushes right after.
@@ -34,11 +38,13 @@ commits to push and those to update from its remote branch.
   edit, and the ticked items go in too (nothing ticked: a new message only). If the last
   commit was pushed already, the panel warns: pushing the amended one needs a forced
   push, which the app doesn't do.
-- **Discard changes…** (right-click an item) puts its files back to the last commit and
+- **Discard changes…** (right-click a row) puts its files back to the last commit and
   reads them again. Unsaved edits of the project or library go too. This can't be undone.
 
 The header's buttons: **Update project** (↙), **Push** (↗) and **Refresh**. A project that
-isn't in a repository yet gets **Create repository** (`git init` in the project folder).
+isn't in a repository yet gets **Create repository** (`git init` in the project folder,
+with a `.gitignore` for the files operating systems leave in folders, such as macOS's
+`.DS_Store`).
 
 The panel looks at the files again when you come back to the app, after saving, and after
 each git action; Refresh does it now.

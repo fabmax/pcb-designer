@@ -6,7 +6,7 @@
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 
-use session::git::{Input, LibraryInput, What};
+use session::git::{Input, LibraryInput, Pick, What};
 
 use super::*;
 use crate::git_ui::{Done, GitAct};
@@ -186,7 +186,7 @@ impl WindowCtx<'_> {
             GitAct::NewBranch => {
                 self.win.rename = Some(Rename { what: Naming::NewBranch, text: String::new(), focused: false });
             }
-            GitAct::Discard(root, what) => self.git_discard(root, what),
+            GitAct::Discard(root, picks, label) => self.git_discard(root, picks, label),
             GitAct::Init => {
                 if let Some(dir) = self.doc().path.clone() {
                     self.proj.git.init(dir);
@@ -210,8 +210,8 @@ impl WindowCtx<'_> {
         let mut project = false;
         for (_, what, unsaved) in &selection {
             match what {
-                What::Project(_) if *unsaved => project = true,
-                What::Library(path) if *unsaved => {
+                Pick::Item(What::Project(_)) if *unsaved => project = true,
+                Pick::Item(What::Library(path)) if *unsaved => {
                     let key =
                         self.proj.session.libraries.iter().find(|l| l.doc.path.as_ref() == Some(path)).map(|l| l.key);
                     if let Some(key) = key
@@ -265,19 +265,18 @@ impl WindowCtx<'_> {
         ));
     }
 
-    /// Discard an item's changes, asking first: the files go back to the last commit.
-    fn git_discard(&mut self, root: PathBuf, what: What) {
-        let Some(item) = self.proj.git.repo(&root).and_then(|r| r.items.iter().find(|i| i.what == what)) else {
-            return;
+    /// Discard changes (`picks` of the repository `root`, called `label`), asking first:
+    /// the files go back to the last commit.
+    fn git_discard(&mut self, root: PathBuf, picks: Vec<Pick>, label: String) {
+        let touched = self.proj.git.touched(&root, &picks);
+        let lib_unsaved = |p: &PathBuf| {
+            self.proj.session.libraries.iter().any(|l| l.doc.path.as_ref() == Some(p) && l.doc.is_modified())
         };
-        let label = item.label.clone();
-        let unsaved = match &what {
+        let unsaved = touched.iter().any(|w| match w {
             What::Project(_) => self.doc().is_modified(),
-            What::Library(p) => {
-                self.proj.session.libraries.iter().any(|l| l.doc.path.as_ref() == Some(p) && l.doc.is_modified())
-            }
+            What::Library(p) => lib_unsaved(p),
             What::File(_) => false,
-        };
+        });
         let mut question = format!("Discard the changes of {label}? Its files go back to the last commit.");
         if unsaved {
             question += " The unsaved edits of the project or library are lost too.";
@@ -288,7 +287,7 @@ impl WindowCtx<'_> {
             "Discard",
             Box::new(move |a, answer| {
                 if answer == crate::ask::Answer::Primary {
-                    a.proj.git.discard(root, what);
+                    a.proj.git.discard(root, picks, label);
                 }
             }),
         ));

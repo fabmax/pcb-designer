@@ -45,6 +45,11 @@ impl Part {
         }
     }
 
+    /// A folder of files, each listed: ticked or discarded one by one.
+    pub fn has_files(self) -> bool {
+        matches!(self, Part::Images | Part::Gerber | Part::Assembly | Part::Outputs)
+    }
+
     /// The part a project file belongs to, by its path relative to the project folder.
     pub fn of(rel: &str) -> Option<Part> {
         let in_dir = |dir: &str| rel.strip_prefix(dir).is_some_and(|r| r.starts_with('/'));
@@ -87,6 +92,166 @@ impl Item {
     pub fn paths(&self) -> impl Iterator<Item = &str> {
         self.changes.iter().flat_map(Change::paths)
     }
+}
+
+/// What a tick (or a discard) is about, in a repository: an item, or one file (of an
+/// item with files, or another file).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Pick {
+    Item(What),
+    /// By its path in the repository.
+    File(String),
+}
+
+/// A row of the change tree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Node {
+    /// Tells rows apart for their expanded state ("item:…", "dir:…", "file:…").
+    pub id: String,
+    pub label: String,
+    pub row: Row,
+    pub children: Vec<Node>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Row {
+    /// An item; one with files has them as children.
+    Item(Item),
+    /// A file of an item, or another file.
+    File(Change),
+    /// A folder of other files.
+    Folder,
+}
+
+impl Node {
+    /// What ticking this row (without children) ticks.
+    pub fn pick(&self) -> Option<Pick> {
+        match &self.row {
+            Row::Item(item) => Some(Pick::Item(item.what.clone())),
+            Row::File(c) => Some(Pick::File(c.path.clone())),
+            Row::Folder => None,
+        }
+    }
+
+    /// The picks of the rows without children below (or of this one).
+    pub fn leaves(&self) -> Vec<Pick> {
+        if self.children.is_empty() {
+            return self.pick().into_iter().collect();
+        }
+        self.children.iter().flat_map(Node::leaves).collect()
+    }
+}
+
+/// A repository's items as a tree: the items (those with files as groups of them), then
+/// the other files in their folders (folders first).
+pub fn tree(items: &[Item]) -> Vec<Node> {
+    let mut nodes = Vec::new();
+    let mut files = Vec::new();
+    for item in items {
+        match &item.what {
+            What::File(_) => files.extend(item.changes.iter().cloned()),
+            What::Project(part) if part.has_files() => {
+                let children = item
+                    .changes
+                    .iter()
+                    .map(|c| Node {
+                        id: format!("file:{}", c.path),
+                        label: c.path.rsplit('/').next().unwrap_or(&c.path).to_string(),
+                        row: Row::File(c.clone()),
+                        children: Vec::new(),
+                    })
+                    .collect();
+                let id = format!("item:{}", item.label);
+                nodes.push(Node { id, label: item.label.clone(), row: Row::Item(item.clone()), children });
+            }
+            _ => {
+                let id = format!("item:{}", item.label);
+                nodes.push(Node { id, label: item.label.clone(), row: Row::Item(item.clone()), children: Vec::new() });
+            }
+        }
+    }
+    nodes.extend(folders(&files, ""));
+    nodes
+}
+
+/// The files below `prefix` (`""` or `"dir/"`): a node per folder, then the files.
+fn folders(files: &[Change], prefix: &str) -> Vec<Node> {
+    let mut dirs: Vec<&str> = Vec::new();
+    let mut leaves = Vec::new();
+    for c in files.iter().filter(|c| c.path.starts_with(prefix)) {
+        match c.path[prefix.len()..].split_once('/') {
+            Some((dir, _)) => {
+                if !dirs.contains(&dir) {
+                    dirs.push(dir);
+                }
+            }
+            None => leaves.push(Node {
+                id: format!("file:{}", c.path),
+                label: c.path[prefix.len()..].to_string(),
+                row: Row::File(c.clone()),
+                children: Vec::new(),
+            }),
+        }
+    }
+    dirs.sort_by(|a, b| model::natural_cmp(a, b));
+    leaves.sort_by(|a, b| model::natural_cmp(&a.label, &b.label));
+    let mut nodes: Vec<Node> = dirs
+        .into_iter()
+        .map(|dir| {
+            let path = format!("{prefix}{dir}/");
+            let children = folders(files, &path);
+            Node { id: format!("dir:{path}"), label: dir.to_string(), row: Row::Folder, children }
+        })
+        .collect();
+    nodes.extend(leaves);
+    nodes
+}
+
+/// What a commit of a repository's `items` takes, from which rows are ticked: an item
+/// whose files are all ticked (or with nothing but unsaved edits) whole, with whether it
+/// has unsaved edits (saved first); else the ticked files one by one.
+pub fn picks(items: &[Item], ticked: impl Fn(&Pick) -> bool) -> Vec<(Pick, bool)> {
+    let mut out = Vec::new();
+    for item in items {
+        let whole = Pick::Item(item.what.clone());
+        let files = match &item.what {
+            What::File(_) => true,
+            What::Project(part) => part.has_files() && !item.changes.is_empty(),
+            What::Library(_) => false,
+        };
+        if !files {
+            if ticked(&whole) {
+                out.push((whole, item.unsaved));
+            }
+            continue;
+        }
+        let each: Vec<Pick> = item.changes.iter().map(|c| Pick::File(c.path.clone())).collect();
+        let on: Vec<&Pick> = each.iter().filter(|p| ticked(p)).collect();
+        if on.len() == each.len() && !matches!(item.what, What::File(_)) {
+            out.push((whole, item.unsaved));
+        } else {
+            out.extend(on.into_iter().map(|p| (p.clone(), false)));
+        }
+    }
+    out
+}
+
+/// The changes `picks` stand for among `items` (as scanned now: an item is taken whole,
+/// with what saving added).
+pub fn changes(items: &[Item], picks: &[Pick]) -> Vec<Change> {
+    let mut out: Vec<Change> = Vec::new();
+    for pick in picks {
+        let found: Vec<&Change> = match pick {
+            Pick::Item(w) => items.iter().filter(|i| i.what == *w).flat_map(|i| &i.changes).collect(),
+            Pick::File(p) => items.iter().flat_map(|i| &i.changes).filter(|c| c.path == *p).collect(),
+        };
+        for c in found {
+            if !out.contains(c) {
+                out.push(c.clone());
+            }
+        }
+    }
+    out
 }
 
 /// A repository the project or a library is in, with its changes.
@@ -260,6 +425,21 @@ fn sort(repo: &Repo, changes: &[Change], project_dir: Option<&Path>, libs: &[&Li
     items
 }
 
+/// What a repository made for a project ignores: the files operating systems leave in
+/// folders.
+pub const GITIGNORE: &str = ".DS_Store\nThumbs.db\ndesktop.ini\n";
+
+/// Makes the project folder `dir` a repository, with a [`GITIGNORE`] unless it has a
+/// `.gitignore` already.
+pub fn init(git: &Git, dir: &Path) -> vcs::Result<Repo> {
+    let repo = git.init(dir)?;
+    let ignore = dir.join(".gitignore");
+    if !ignore.exists() {
+        std::fs::write(&ignore, GITIGNORE)?;
+    }
+    Ok(repo)
+}
+
 /// The project parts whose files saving `project` into `dir` would change.
 pub fn unsaved_parts(project: &model::Project, dir: &Path) -> Vec<Part> {
     let Ok(files) = model::io::project_texts(project, dir) else {
@@ -371,6 +551,74 @@ mod tests {
         assert!(main.items[0].unsaved && main.items[0].changes.is_empty());
         assert_eq!(main.items[0].what, What::Project(Part::Board));
         assert!(main.status.branch.is_some());
+    }
+
+    fn change(path: &str) -> Change {
+        Change { path: path.into(), kind: ChangeKind::New, from: None }
+    }
+
+    fn item(what: What, label: &str, paths: &[&str], unsaved: bool) -> Item {
+        Item { what, label: label.into(), changes: paths.iter().map(|p| change(p)).collect(), unsaved }
+    }
+
+    #[test]
+    fn the_tree_groups_files_and_folders() {
+        let r = vec![
+            item(What::Project(Part::Schematic), "Schematic", &["schematic.json"], false),
+            item(What::Project(Part::Gerber), "Gerber", &["output/gerber/a.gbr", "output/gerber/b.gbr"], false),
+            item(What::File(".DS_Store".into()), ".DS_Store", &[".DS_Store"], false),
+            item(What::File("datasheets/a.pdf".into()), "datasheets/a.pdf", &["datasheets/a.pdf"], false),
+            item(What::File("datasheets/old/b.pdf".into()), "datasheets/old/b.pdf", &["datasheets/old/b.pdf"], false),
+        ];
+        let t = tree(&r);
+        let labels = |n: &[Node]| n.iter().map(|n| n.label.clone()).collect::<Vec<_>>();
+        assert_eq!(labels(&t), ["Schematic", "Gerber", "datasheets", ".DS_Store"]);
+        assert_eq!(labels(&t[1].children), ["a.gbr", "b.gbr"]);
+        assert_eq!(labels(&t[2].children), ["old", "a.pdf"], "folders first");
+        assert_eq!(labels(&t[2].children[0].children), ["b.pdf"]);
+        assert_eq!(t[2].leaves(), [Pick::File("datasheets/old/b.pdf".into()), Pick::File("datasheets/a.pdf".into())]);
+        assert_eq!(t[0].leaves(), [Pick::Item(What::Project(Part::Schematic))]);
+    }
+
+    #[test]
+    fn picks_take_an_item_whole_or_its_ticked_files() {
+        let gerber = What::Project(Part::Gerber);
+        let images = What::Project(Part::Images);
+        let r = vec![
+            item(What::Project(Part::Board), "PCB", &[], true),
+            item(images.clone(), "Images", &[], true),
+            item(gerber.clone(), "Gerber", &["output/gerber/a.gbr", "output/gerber/b.gbr"], false),
+            item(What::File("notes.txt".into()), "notes.txt", &["notes.txt"], false),
+        ];
+        let all = picks(&r, |_| true);
+        assert_eq!(
+            all,
+            [
+                (Pick::Item(What::Project(Part::Board)), true),
+                (Pick::Item(images), true),
+                (Pick::Item(gerber.clone()), false),
+                (Pick::File("notes.txt".into()), false),
+            ]
+        );
+        let some = picks(&r, |p| *p == Pick::File("output/gerber/b.gbr".into()));
+        assert_eq!(some, [(Pick::File("output/gerber/b.gbr".into()), false)]);
+        let paths: Vec<String> =
+            changes(&r, &[Pick::Item(gerber), Pick::File("notes.txt".into())]).into_iter().map(|c| c.path).collect();
+        assert_eq!(paths, ["output/gerber/a.gbr", "output/gerber/b.gbr", "notes.txt"]);
+    }
+
+    #[test]
+    fn a_new_repository_ignores_system_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join(".DS_Store"), "x").unwrap();
+        std::fs::write(tmp.path().join("board.json"), "{}").unwrap();
+        let repo = init(&git(), tmp.path()).unwrap();
+        let paths: Vec<String> = repo.status().unwrap().changes.into_iter().map(|c| c.path).collect();
+        assert_eq!(paths, [".gitignore", "board.json"]);
+        // An existing one stays.
+        std::fs::write(tmp.path().join(".gitignore"), "mine\n").unwrap();
+        init(&git(), tmp.path()).unwrap();
+        assert_eq!(std::fs::read_to_string(tmp.path().join(".gitignore")).unwrap(), "mine\n");
     }
 
     #[test]

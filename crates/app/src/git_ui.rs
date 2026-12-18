@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use egui::{Color32, RichText, Sense, Ui, vec2};
 use session::background::{self, Job};
-use session::git::{self as sg, Input, Item, Part, RepoState, Scan, What};
+use session::git::{self as sg, Input, Item, Node, Part, Pick, RepoState, Row, Scan, What};
 use vcs::{Branch, ChangeKind, Repo, Side, UpdatePlan};
 use web_time::Instant;
 
@@ -28,8 +28,8 @@ pub enum GitAct {
     /// Ask for a branch name, then make the branch and check it out.
     NewBranch,
     Checkout(Branch),
-    /// Throw an item's changes away (asking first).
-    Discard(PathBuf, What),
+    /// Throw changes away (asking first): of a repository, what they are, and their name.
+    Discard(PathBuf, Vec<Pick>, String),
     /// `git init` the project folder.
     Init,
     /// Look at the files again.
@@ -81,7 +81,9 @@ pub struct GitState {
     /// The message typed before Amend put the last commit's in.
     typed: String,
     /// Items not to commit, by repository root (all are ticked at first).
-    unticked: HashSet<(PathBuf, What)>,
+    unticked: HashSet<(PathBuf, Pick)>,
+    /// The tree's open groups and folders, by repository root and node id.
+    expanded: HashSet<(PathBuf, String)>,
     /// The last operation's outcome, and whether it failed.
     pub outcome: Option<(String, bool)>,
     pub conflict: Option<Conflict>,
@@ -105,6 +107,7 @@ impl Default for GitState {
             amend: false,
             typed: String::new(),
             unticked: HashSet::new(),
+            expanded: HashSet::new(),
             outcome: None,
             conflict: None,
             focus_message: false,
@@ -224,19 +227,30 @@ impl GitState {
         self.scan.as_ref()?.repos.iter().find(|r| r.repo.root() == root)
     }
 
-    fn ticked(&self, root: &std::path::Path, what: &What) -> bool {
-        !self.unticked.contains(&(root.to_path_buf(), what.clone()))
+    fn ticked(&self, root: &std::path::Path, pick: &Pick) -> bool {
+        !self.unticked.contains(&(root.to_path_buf(), pick.clone()))
     }
 
-    /// The ticked items: their repository's root and what they are, unsaved or not.
-    pub fn selection(&self) -> Vec<(PathBuf, What, bool)> {
+    fn set_ticked(&mut self, root: &std::path::Path, pick: Pick, on: bool) {
+        let key = (root.to_path_buf(), pick);
+        if on {
+            self.unticked.remove(&key);
+        } else {
+            self.unticked.insert(key);
+        }
+    }
+
+    /// What a commit takes ([`sg::picks`]): by repository root, with whether it has
+    /// unsaved edits.
+    pub fn selection(&self) -> Vec<(PathBuf, Pick, bool)> {
         let Some(scan) = &self.scan else { return Vec::new() };
-        scan.repos
-            .iter()
-            .flat_map(|r| r.items.iter().map(move |i| (r.repo.root(), i)))
-            .filter(|(root, i)| self.ticked(root, &i.what))
-            .map(|(root, i)| (root.to_path_buf(), i.what.clone(), i.unsaved))
-            .collect()
+        let mut out = Vec::new();
+        for r in &scan.repos {
+            let root = r.repo.root();
+            let picks = sg::picks(&r.items, |p| self.ticked(root, p));
+            out.extend(picks.into_iter().map(|(p, unsaved)| (root.to_path_buf(), p, unsaved)));
+        }
+        out
     }
 
     /// Why Commit can't go now, if it can't.
@@ -257,7 +271,7 @@ impl GitState {
     /// Commits the ticked items (saved by now) with the message, one commit per
     /// repository, and pushes those if `push`. `input` is what is open, all saved.
     pub fn commit(&mut self, input: Input, push: bool) -> bool {
-        let selection: Vec<(PathBuf, What)> = self.selection().into_iter().map(|(r, w, _)| (r, w)).collect();
+        let selection: Vec<(PathBuf, Pick)> = self.selection().into_iter().map(|(r, p, _)| (r, p)).collect();
         let (message, amend) = (self.message.clone(), self.amend);
         // Amending with nothing ticked: the project's repository (its message only).
         let amend_root = selection
@@ -270,10 +284,9 @@ impl GitState {
             let mut done = Vec::new();
             for r in &scan.repos {
                 let root = r.repo.root();
-                let paths: Vec<String> = (r.items.iter())
-                    .filter(|i| selection.iter().any(|(sr, w)| sr == root && *w == i.what))
-                    .flat_map(|i| i.paths().map(str::to_string))
-                    .collect();
+                let picks: Vec<Pick> = selection.iter().filter(|(sr, _)| sr == root).map(|(_, p)| p.clone()).collect();
+                let changes = sg::changes(&r.items, &picks);
+                let paths: Vec<String> = changes.iter().flat_map(|c| c.paths().map(str::to_string)).collect();
                 let amending = amend && amend_root.as_deref() == Some(root);
                 if paths.is_empty() && !amending {
                     continue;
@@ -411,15 +424,23 @@ impl GitState {
     }
 
     /// Throws away an item's changes in its files.
-    pub fn discard(&mut self, root: PathBuf, what: What) -> bool {
+    /// The items of a repository `picks` touch: what reading again after a discard takes.
+    pub fn touched(&self, root: &std::path::Path, picks: &[Pick]) -> Vec<What> {
+        let Some(r) = self.repo(root) else { return Vec::new() };
+        let changes = sg::changes(&r.items, picks);
+        let hit =
+            |i: &&Item| picks.contains(&Pick::Item(i.what.clone())) || i.changes.iter().any(|c| changes.contains(c));
+        r.items.iter().filter(hit).map(|i| i.what.clone()).collect()
+    }
+
+    /// Throws away the changes `picks` stand for (`label` names them).
+    pub fn discard(&mut self, root: PathBuf, picks: Vec<Pick>, label: String) -> bool {
         let Some(r) = self.repo(&root) else { return false };
-        let Some(item) = r.items.iter().find(|i| i.what == what) else { return false };
-        let (repo, changes, label) = (r.repo.clone(), item.changes.clone(), item.label.clone());
-        let reload_project = matches!(what, What::Project(_));
-        let reload_libraries = match &what {
-            What::Library(p) => vec![p.clone()],
-            _ => Vec::new(),
-        };
+        let (repo, changes) = (r.repo.clone(), sg::changes(&r.items, &picks));
+        let touched = self.touched(&root, &picks);
+        let reload_project = touched.iter().any(|w| matches!(w, What::Project(_)));
+        let reload_libraries =
+            touched.into_iter().filter_map(|w| if let What::Library(p) = w { Some(p) } else { None }).collect();
         self.start("Discarding…", move |_| {
             repo.discard(&changes).map_err(|e| e.to_string())?;
             Ok(Done {
@@ -433,7 +454,7 @@ impl GitState {
 
     pub fn init(&mut self, dir: PathBuf) -> bool {
         self.start("Creating the repository…", move |git| {
-            git.init(&dir).map_err(|e| e.to_string())?;
+            sg::init(git, &dir).map_err(|e| e.to_string())?;
             Ok(Done { status: format!("Created a git repository in {}", dir.display()), ..Default::default() })
         })
     }
@@ -489,14 +510,18 @@ impl GitState {
             }
             ui.add_space(8.0);
         }
-        let several = scan.repos.len() > 1;
+        // One repository: its branch is in the title row. Several: a header each.
+        let several = scan.repos.len() > 1 || scan.repos.first().is_some_and(|r| !r.has_project);
         for r in &scan.repos {
-            repo_header_ui(ui, r, several);
+            if several {
+                repo_header_ui(ui, r);
+            }
             if r.items.is_empty() {
                 ui.label(RichText::new("No changes").color(theme::text_dim()));
             }
-            for item in &r.items {
-                if let Some(a) = self.item_ui(ui, r, item) {
+            let root = r.repo.root().to_path_buf();
+            for node in sg::tree(&r.items) {
+                if let Some(a) = self.node_ui(ui, &root, &node, 0) {
                     act = Some(a);
                 }
             }
@@ -512,34 +537,61 @@ impl GitState {
         act
     }
 
-    fn item_ui(&mut self, ui: &mut Ui, r: &RepoState, item: &Item) -> Option<GitAct> {
+    /// A row of the change tree, with its children when open.
+    fn node_ui(&mut self, ui: &mut Ui, root: &std::path::Path, node: &Node, depth: usize) -> Option<GitAct> {
         let mut act = None;
-        let root = r.repo.root().to_path_buf();
-        let key = (root.clone(), item.what.clone());
+        let group = !node.children.is_empty();
+        let key = (root.to_path_buf(), node.id.clone());
+        let open = self.expanded.contains(&key);
+        let leaves = node.leaves();
+        let on = leaves.iter().filter(|p| self.ticked(root, p)).count();
         let row = ui.scope_builder(egui::UiBuilder::new().sense(Sense::click()), |ui| {
             ui.horizontal(|ui| {
-                let mut on = !self.unticked.contains(&key);
-                if ui.checkbox(&mut on, "").changed() {
-                    if on {
-                        self.unticked.remove(&key);
-                    } else {
-                        self.unticked.insert(key.clone());
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.add_space(depth as f32 * INDENT);
+                let (chevron, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                if group {
+                    crate::project_panel::chevron_paint(ui.painter(), chevron, open, theme::text_dim());
+                }
+                // A group's box ticks all below it; some ticked shows as mixed.
+                let mut all = on == leaves.len() && on > 0;
+                let check = egui::Checkbox::new(&mut all, "").indeterminate(on > 0 && on < leaves.len());
+                if ui.add(check).changed() {
+                    let tick = on < leaves.len();
+                    for p in &leaves {
+                        self.set_ticked(root, p.clone(), tick);
                     }
                 }
-                let icon = item_icon(&item.what);
+                let icon = node_icon(node);
                 let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                 icons::paint(ui.painter(), rect, icon, crate::project_panel::icon_color(icon));
-                ui.label(&item.label);
-                let (text, color) = item_state(item);
-                ui.label(RichText::new(text).color(color).size(11.5));
+                ui.add(egui::Label::new(&node.label).selectable(false));
+                let (text, color) = node_state(node);
+                ui.add_space(2.0);
+                ui.add(egui::Label::new(RichText::new(text).color(color).size(11.5)).selectable(false));
             });
         });
-        let files: Vec<&str> = item.paths().collect();
-        let tip = if files.is_empty() { "Unsaved: saved when committed".to_string() } else { files.join("\n") };
-        let response = row.response.on_hover_text(tip);
+        let tip = match &node.row {
+            Row::Item(item) if item.changes.is_empty() => "Unsaved: saved when committed".to_string(),
+            Row::Item(item) => item.paths().collect::<Vec<_>>().join("\n"),
+            Row::File(c) => c.paths().collect::<Vec<_>>().join(" ← "),
+            Row::Folder => String::new(),
+        };
+        let response = if tip.is_empty() { row.response } else { row.response.on_hover_text(tip) };
+        if group && response.clicked() {
+            if open {
+                self.expanded.remove(&key);
+            } else {
+                self.expanded.insert(key);
+            }
+        }
+        let has_changes = match &node.row {
+            Row::Item(item) => !item.changes.is_empty(),
+            Row::File(_) | Row::Folder => true,
+        };
         response.context_menu(|ui| {
-            if !item.changes.is_empty() && ui.button("Discard changes…").clicked() {
-                act = Some(GitAct::Discard(root.clone(), item.what.clone()));
+            if has_changes && ui.button("Discard changes…").clicked() {
+                act = Some(GitAct::Discard(root.to_path_buf(), leaves.clone(), node.label.clone()));
                 ui.close();
             }
             if ui.button("Refresh").clicked() {
@@ -547,6 +599,13 @@ impl GitState {
                 ui.close();
             }
         });
+        if group && open {
+            for child in &node.children {
+                if let Some(a) = self.node_ui(ui, root, child, depth + 1) {
+                    act = Some(a);
+                }
+            }
+        }
         act
     }
 
@@ -637,6 +696,14 @@ impl GitState {
         if scan.project_repo().is_some() && header(ui, Icon::Update, "Update project: fetch and merge", false).clicked()
         {
             act = Some(GitAct::Update);
+        }
+        // The project's branch next to the title, in what the buttons leave.
+        if let Some(r) = scan.project_repo() {
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.add_space(4.0);
+                branch_label_ui(ui, r);
+            });
         }
         act
     }
@@ -812,36 +879,37 @@ impl GitState {
     }
 }
 
-fn repo_header_ui(ui: &mut Ui, r: &RepoState, several: bool) {
+/// A repository's name and branch, above its changes (when there are several).
+fn repo_header_ui(ui: &mut Ui, r: &RepoState) {
     ui.horizontal(|ui| {
-        if several || !r.has_project {
-            ui.label(RichText::new(r.name()).strong()).on_hover_text(r.repo.root().display().to_string());
-        }
-        let branch = r.status.branch.as_deref().unwrap_or("detached");
-        let (rect, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-        icons::paint(ui.painter(), rect, Icon::Branch, theme::text_dim());
-        ui.label(RichText::new(branch).color(theme::text_dim()));
-        let s = &r.status;
-        let mut sync = String::new();
-        if s.ahead > 0 {
-            sync += &format!("↑{} ", s.ahead);
-        }
-        if s.behind > 0 {
-            sync += &format!("↓{}", s.behind);
-        }
-        if !sync.is_empty() {
-            let tip = format!(
-                "{} to push, {} to update from {}",
-                s.ahead,
-                s.behind,
-                s.upstream.as_deref().unwrap_or("upstream")
-            );
-            ui.label(RichText::new(sync.trim()).color(theme::accent())).on_hover_text(tip);
-        } else if s.upstream.is_none() && r.last_message.is_some() {
-            ui.label(RichText::new("not pushed").color(theme::text_dim()).small())
-                .on_hover_text("The branch has no upstream branch yet: Push makes one");
-        }
+        ui.label(RichText::new(r.name()).strong()).on_hover_text(r.repo.root().display().to_string());
+        branch_label_ui(ui, r);
     });
+}
+
+/// A repository's branch, with the commits to push (↑) and to update from (↓).
+fn branch_label_ui(ui: &mut Ui, r: &RepoState) {
+    let branch = r.status.branch.as_deref().unwrap_or("detached");
+    let (rect, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+    icons::paint(ui.painter(), rect, Icon::Branch, theme::text_dim());
+    let s = &r.status;
+    let mut sync = Vec::new();
+    if s.ahead > 0 {
+        sync.push(format!("↑{}", s.ahead));
+    }
+    if s.behind > 0 {
+        sync.push(format!("↓{}", s.behind));
+    }
+    let name = egui::Label::new(RichText::new(branch).color(theme::text_dim())).truncate();
+    ui.add(name).on_hover_text(branch);
+    if !sync.is_empty() {
+        let upstream = s.upstream.as_deref().unwrap_or("upstream");
+        let tip = format!("{} to push, {} to update from {upstream}", s.ahead, s.behind);
+        ui.label(RichText::new(sync.join(" ")).color(theme::accent())).on_hover_text(tip);
+    } else if s.upstream.is_none() && r.last_message.is_some() {
+        ui.label(RichText::new("not pushed").color(theme::text_dim()).small())
+            .on_hover_text("The branch has no upstream branch yet: Push makes one");
+    }
 }
 
 /// A row of the branch menu: an icon, a label, and dim text at the right.
@@ -875,6 +943,45 @@ fn branch_row_ui(ui: &mut Ui, b: &Branch) -> Option<GitAct> {
     let response = menu_row(ui, icon, color, &b.name, &detail);
     let tip = if b.current { "Checked out" } else { "Check out" };
     (response.on_hover_text(tip).clicked() && !b.current).then(|| GitAct::Checkout(b.clone()))
+}
+
+/// How far a tree row goes in per level.
+const INDENT: f32 = 16.0;
+
+fn node_icon(node: &Node) -> Icon {
+    match &node.row {
+        Row::Item(item) => item_icon(&item.what),
+        Row::Folder => Icon::Folder,
+        Row::File(c) => match c.path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).as_deref() {
+            Some("pdf") => Icon::FilePdf,
+            Some("csv") => Icon::Spreadsheet,
+            Some("svg" | "png" | "jpg" | "jpeg") => Icon::Image,
+            _ => Icon::File,
+        },
+    }
+}
+
+/// A row's state and its colour: an item's, a file's change, a folder's count.
+fn node_state(node: &Node) -> (String, Color32) {
+    match &node.row {
+        Row::Item(item) => item_state(item),
+        Row::File(c) => change_state(c.kind),
+        Row::Folder => {
+            let n = node.leaves().len();
+            (if n == 1 { "1 file".into() } else { format!("{n} files") }, theme::text_dim())
+        }
+    }
+}
+
+fn change_state(kind: ChangeKind) -> (String, Color32) {
+    let (text, color) = match kind {
+        ChangeKind::New => ("new", theme::success()),
+        ChangeKind::Modified => ("modified", theme::accent()),
+        ChangeKind::Deleted => ("deleted", theme::text_dim()),
+        ChangeKind::Renamed => ("renamed", theme::accent()),
+        ChangeKind::Conflicted => ("conflict", theme::error()),
+    };
+    (text.into(), color)
 }
 
 fn item_icon(what: &What) -> Icon {

@@ -19,6 +19,11 @@ update that merges file by file. Desktop only.
   path, else a file). `unsaved_parts` serializes the project (`model::io::project_texts`,
   what `save_project` writes) and compares with the files: which parts saving would
   change. That's how unsaved edits show per item without saving.
+  `tree` lays the items out for the panel (an item with files, `Part::has_files`, as a group
+  of them; other files in folders), `picks` turns the ticks (`Pick`: an item, or a file by
+  path) into what a commit takes: an item whose files are all ticked goes whole (so files
+  saving adds go too), else its ticked files one by one. `init` writes a `GITIGNORE` for
+  the files operating systems leave (`.DS_Store`) unless there is a `.gitignore`.
 - **`app::git_ui`** (`GitState`, one per project in `ProjectState`): the scan and
   operation jobs (`background::spawn`), the message, ticks, the conflict dialog; returns
   `GitAct`s. **`app/git.rs`** (a child module of `app`, so it reaches `WindowCtx`'s
@@ -52,6 +57,9 @@ update that merges file by file. Desktop only.
   line by line: valid JSON from two versions can still not fit together. When files
   changed on both sides, the plan comes back first and the dialog (`conflict_ui`) asks,
   before the work tree is touched. Merge, not rebase (decided with the user).
+- **Ticks** are kept as the unticked picks per repository root: what's new is ticked.
+  A group's box ticks its leaves; some ticked shows as indeterminate. The panel's title
+  row has the project repository's branch; repository headers only show with several.
 - **Branch button:** laid out right to left after the Project header's buttons, in what's
   left: the default left width (300 points) fits a short name; narrower, the name is
   shortened, then only the icon shows (the name in the tooltip).
