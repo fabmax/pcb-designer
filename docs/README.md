@@ -17,6 +17,7 @@ project through MCP. Download it from the
 - [Libraries and parts](libraries.md): the Project panel, Project and Built-in Libraries,
   the Parts panel, part editors
 - [Manufacturing files](manufacturing.md): Gerber, drill, BOM, positions, schematic PDF
+- [Git](git.md): the Git panel, commit, push, branches, update
 - [Simulation](simulation.md): ngspice, analyses, probes, plots, tuner, sweeps, models
 - [KiCad](kicad.md): importing KiCad libraries and projects, exporting to KiCad
 - [Agents (MCP)](agents.md): letting an AI agent use the app, in a window or headless

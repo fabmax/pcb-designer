@@ -299,6 +299,7 @@ dependencies = [
  "sim",
  "tempfile",
  "ureq",
+ "vcs",
  "view",
  "wasm-bindgen",
  "wasm-bindgen-futures",

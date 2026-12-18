@@ -23,6 +23,8 @@ use crate::keymap::Action;
 #[serde(rename_all = "snake_case")]
 pub enum Panel {
     Project,
+    /// Git: the changes, commit and push (not in the browser).
+    Git,
     Messages,
     Properties,
     /// Gone: tool settings show in Properties. Kept so saved layouts naming it still
@@ -72,8 +74,9 @@ impl Group {
 }
 
 impl Panel {
-    pub const ALL: [Panel; 12] = [
+    pub const ALL: [Panel; 13] = [
         Panel::Project,
+        Panel::Git,
         Panel::Messages,
         Panel::Properties,
         Panel::ToolSettings,
@@ -92,6 +95,7 @@ impl Panel {
     pub fn available(self) -> bool {
         match self {
             Panel::Files => cfg!(target_arch = "wasm32"),
+            Panel::Git => cfg!(not(target_arch = "wasm32")),
             Panel::ToolSettings => false,
             Panel::Project
             | Panel::Messages
@@ -109,7 +113,7 @@ impl Panel {
     /// Where the panel is by default (and after Reset layout).
     pub fn default_group(self) -> Group {
         match self {
-            Panel::Project => Group::LeftTop,
+            Panel::Project | Panel::Git => Group::LeftTop,
             Panel::Files => Group::LeftBottom,
             Panel::Messages | Panel::Activity => Group::Bottom,
             Panel::Properties | Panel::ToolSettings | Panel::BoardSetup | Panel::SchematicSetup | Panel::Overview => {
@@ -122,6 +126,7 @@ impl Panel {
     pub fn title(self) -> &'static str {
         match self {
             Panel::Project => "Project",
+            Panel::Git => "Git",
             Panel::Messages => "Messages",
             Panel::Properties => "Properties",
             Panel::ToolSettings => "Tool settings",
@@ -139,6 +144,7 @@ impl Panel {
     pub fn icon(self) -> Icon {
         match self {
             Panel::Project => Icon::Tree,
+            Panel::Git => Icon::Commit,
             Panel::Messages => Icon::Messages,
             Panel::Properties => Icon::Properties,
             Panel::ToolSettings => Icon::Wrench,
@@ -157,6 +163,7 @@ impl Panel {
     pub fn action(self) -> Action {
         match self {
             Panel::Project => Action::PanelProject,
+            Panel::Git => Action::PanelGit,
             Panel::Messages => Action::PanelMessages,
             Panel::Properties => Action::PanelProperties,
             Panel::ToolSettings => Action::PanelToolSettings,
@@ -563,7 +570,10 @@ mod tests {
         )
         .unwrap();
         old.normalize();
-        assert_eq!(old.panels(Group::LeftTop), [Panel::Project, Panel::Nets], "the first place wins");
+        // (The Git panel, newer than the file, joins its default group at the end.)
+        let left: Vec<Panel> =
+            [Panel::Project, Panel::Nets, Panel::Git].into_iter().filter(|p| p.available()).collect();
+        assert_eq!(old.panels(Group::LeftTop), left, "the first place wins");
         assert_eq!(old.panels(Group::RightTop)[..2], [Panel::Properties, Panel::BoardSetup]);
         assert!(old.panels(Group::Bottom).contains(&Panel::Messages));
         let placed: usize = Group::ALL.iter().map(|&g| old.panels(g).len()).sum();

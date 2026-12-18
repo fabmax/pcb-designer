@@ -11,6 +11,7 @@
 - [Design checks](checks.md)
 - [Libraries and parts](libraries.md)
 - [Manufacturing files](manufacturing.md)
+- [Git](git.md)
 - [Simulation](simulation.md)
 - [KiCad](kicad.md)
 - [Agents (MCP)](agents.md)

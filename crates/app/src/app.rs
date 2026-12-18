@@ -60,6 +60,9 @@ use crate::units::{self, GridKind};
 use crate::workspace::{self, ItemRef, ItemState, LibRef, TabRef, TreeRef, ViewState, Workspace};
 use view::sim_overlay::{self, ProbeTarget};
 
+#[cfg(not(target_arch = "wasm32"))]
+mod git;
+
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub enum Startup {
     Open(PathBuf),
@@ -160,6 +163,9 @@ enum Naming {
     /// A file or folder of the Files panel.
     #[cfg(target_arch = "wasm32")]
     RenamePath(PathBuf),
+    /// A new git branch of the project's repository.
+    #[cfg(not(target_arch = "wasm32"))]
+    NewBranch,
 }
 
 /// Content of a dock tab.
@@ -714,12 +720,18 @@ struct ProjectState {
     outputs_outdated: bool,
     /// This app's recovery copy of unsaved changes (not in scripted runs).
     recovery: Option<recovery::Slot>,
+    /// The project in git: the changes, the jobs (driven by the lead window).
+    #[cfg(not(target_arch = "wasm32"))]
+    git: crate::git_ui::GitState,
 }
 
 /// One window of a project: its tabs and what is in them, its panels and dialogs.
 struct WindowState {
     /// The OS window (`ROOT`: the one the process started with).
     id: egui::ViewportId,
+    /// It had the keyboard last frame (coming back to it, git looks at the files again).
+    #[cfg(not(target_arch = "wasm32"))]
+    git_focused: bool,
     /// Its number in titles and menus ("Window 2"); the first is 1.
     number: u64,
     /// The colours it is drawn in ([`AppState::style_epoch`]).
@@ -1109,6 +1121,8 @@ impl ProjectState {
             tools_changed: None,
             tools: Default::default(),
             import_report,
+            #[cfg(not(target_arch = "wasm32"))]
+            git: Default::default(),
         }
     }
 }
@@ -1126,6 +1140,8 @@ impl WindowState {
     ) -> Self {
         WindowState {
             id,
+            #[cfg(not(target_arch = "wasm32"))]
+            git_focused: false,
             number: 1,
             styled: 0,
             selection_seen: 0,
@@ -4290,6 +4306,8 @@ impl WindowCtx<'_> {
             Action::RunSimulation => self.run_simulation(None),
             Action::RunAllSimulations => self.run_all_simulations(),
             Action::StopSimulation => self.proj.session.sim.stop(),
+            #[cfg(not(target_arch = "wasm32"))]
+            Action::GitCommit | Action::GitPush | Action::GitUpdate => self.git_action(action),
             Action::ShowSimNetlist => self.win.sim.show_window(false),
             Action::ShowSimPlot => self.show_sim_output(),
             Action::ToggleCrosshair => {
@@ -5318,6 +5336,8 @@ impl WindowCtx<'_> {
             Naming::Item(..) => ("Rename", "Rename"),
             Naming::Category(..) => ("Rename category", "Rename"),
             Naming::Analysis(_) => ("Rename simulation", "Rename"),
+            #[cfg(not(target_arch = "wasm32"))]
+            Naming::NewBranch => ("New branch", "Create"),
             #[cfg(target_arch = "wasm32")]
             Naming::NewFolder(_) => ("New folder", "Create"),
             #[cfg(target_arch = "wasm32")]
@@ -5346,6 +5366,8 @@ impl WindowCtx<'_> {
             }
             Naming::Project if r.text.trim().is_empty() => Some("A project needs a name".to_string()),
             Naming::Item(..) | Naming::Category(..) | Naming::Project => None,
+            #[cfg(not(target_arch = "wasm32"))]
+            Naming::NewBranch => self.proj.git.branch_name_issue(&r.text),
             #[cfg(target_arch = "wasm32")]
             Naming::NewFolder(ref dir) => crate::files_panel::name_issue(dir, &r.text, None),
             #[cfg(target_arch = "wasm32")]
@@ -5442,6 +5464,10 @@ impl WindowCtx<'_> {
                 if let Err(e) = self.doc_mut().set_simulation(setup) {
                     self.set_status(e.to_string());
                 }
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Naming::NewBranch => {
+                self.proj.git.new_branch(text.trim().to_string());
             }
             Naming::NewSheet(parent) => {
                 // The symbol follows the cursor on the parent sheet; a click adds the sheet.
@@ -5715,10 +5741,21 @@ impl WindowCtx<'_> {
                     ui.add_space(6.0);
                     files_act = self.win.files.header_ui(ui);
                 }
+                #[cfg(not(target_arch = "wasm32"))]
+                if panel == Panel::Git {
+                    ui.add_space(6.0);
+                    self.git_header_ui(ui);
+                }
                 if panel == Panel::Project {
                     ui.add_space(6.0);
                     let roots = self.tree_nodes();
                     header_act = self.win.project_tree.header_ui(ui, &roots);
+                    // The branch, in what the buttons leave.
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        ui.add_space(4.0);
+                        self.git_branch_ui(ui);
+                    }
                 }
                 if panel == Panel::Activity {
                     // After a gap behind the title, up to the hide button.
@@ -5753,7 +5790,7 @@ impl WindowCtx<'_> {
         ui.add_space(8.0);
         // These scroll themselves.
         // One label column per panel (`fields::form_scope`).
-        if matches!(panel, Panel::Messages | Panel::Nets | Panel::Activity) {
+        if matches!(panel, Panel::Messages | Panel::Nets | Panel::Activity | Panel::Git) {
             crate::fields::form_scope(ui, panel, |ui| self.panel_ui(ui, panel));
         } else {
             egui::ScrollArea::vertical()
@@ -5895,6 +5932,10 @@ impl WindowCtx<'_> {
                     Some(SimAct::ShowPlot(id)) => self.open_analysis(id, false, true),
                     None => {}
                 }
+            }
+            Panel::Git => {
+                #[cfg(not(target_arch = "wasm32"))]
+                self.git_panel_ui(ui);
             }
             Panel::Files =>
             {
@@ -8045,6 +8086,8 @@ impl WindowCtx<'_> {
         self.answer_agents(&ctx);
         self.follow_project(&ctx);
         self.run_simulations(&ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.git_frame(&ctx);
         self.dialogs(&ctx);
         self.update_title(&ctx);
         self.screenshot_tick(&ctx);
@@ -8342,6 +8385,8 @@ impl WindowCtx<'_> {
         if self.lead() {
             self.answer_agents(&ctx);
             self.run_simulations(&ctx);
+            #[cfg(not(target_arch = "wasm32"))]
+            self.git_frame(&ctx);
         }
         self.dialogs(&ctx);
         self.update_title(&ctx);

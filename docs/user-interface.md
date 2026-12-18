@@ -140,6 +140,7 @@ layout** puts them all back: Project on the left, Properties over Parts on the r
 | Bar | Panel | Shortcut |
 | --- | --- | --- |
 | left | Project: the project tree and its libraries ([Libraries](libraries.md#the-project-panel)) | ⌘1 |
+| left | Git: the changes, the commit message, commit and push (not in the browser version; [Git](git.md)) | ⌘5 |
 | left, bottom panel | Messages: schematic problems, board problems with the DRC, library issues, the last simulation's problems, one tab each ([Design checks](checks.md)) | ⌘3 |
 | right | Properties: the selection, or the active tool's settings | ⌘4 |
 | right | Board setup (with DRC severities) | ⌘6 |

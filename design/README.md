@@ -17,6 +17,7 @@ current design of each area with the gotchas a change needs to know, and the thi
 - [Windows of a project](windows.md)
 - [Session and MCP](session.md)
 - [App (`app`)](app.md)
+- [Git (`vcs`, `session::git`, `git_ui`)](git.md)
 - [Web (browser build)](web.md)
 - [Performance (Apple M4, release)](performance.md)
 

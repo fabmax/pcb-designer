@@ -107,12 +107,21 @@ icons! {
     FilePdf => "tabler/file-type-pdf",
     /// The Files panel (the browser's storage) and its actions.
     Files => "tabler/folders",
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     File => "tabler/file",
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     NewFolder => "tabler/folder-plus",
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     Upload => "tabler/upload",
+    /// Git: the panel, the branch menu.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Branch => "tabler/git-branch",
+    Commit => "tabler/git-commit",
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Push => "tabler/arrow-up-right",
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Update => "tabler/arrow-down-left",
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Refresh => "tabler/refresh",
     /// Corner styles of drawn wires and tracks.
     Corner90 => "corner-90",
     Corner45 => "corner-45",

@@ -77,6 +77,8 @@ mod file_dialog;
 #[cfg(any(target_arch = "wasm32", test))]
 mod files_panel;
 mod frame_stats;
+#[cfg(not(target_arch = "wasm32"))]
+mod git_ui;
 mod icons;
 mod ids;
 mod item_tabs;

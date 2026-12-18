@@ -103,9 +103,30 @@ pub struct RepoState {
     /// Some remote branch has the last commit (amending means a forced push).
     pub head_pushed: bool,
     pub last_message: Option<String>,
+    /// Local branches, then remote ones.
+    pub branches: Vec<vcs::Branch>,
+    /// The project folder in the repository (`""`: its root).
+    project_path: Option<String>,
+    /// The libraries' paths in the repository, with their names.
+    library_paths: Vec<(String, String)>,
 }
 
 impl RepoState {
+    /// What a repository path is called in the change list (a merge's files).
+    pub fn label(&self, path: &str) -> String {
+        if let Some((_, name)) = self.library_paths.iter().find(|(p, _)| p == path) {
+            return name.clone();
+        }
+        let in_project = self.project_path.as_deref().and_then(|p| match p {
+            "" => Some(path),
+            p => path.strip_prefix(p).and_then(|r| r.strip_prefix('/')),
+        });
+        match in_project.and_then(Part::of) {
+            Some(part) => part.label().to_string(),
+            None => path.to_string(),
+        }
+    }
+
     /// The folder's name, to tell repositories apart.
     pub fn name(&self) -> String {
         self.repo
@@ -192,6 +213,9 @@ pub fn scan(git: &Git, input: &Input) -> vcs::Result<Scan> {
         out.repos.push(RepoState {
             head_pushed: repo.head_pushed()?,
             last_message: repo.last_message()?,
+            branches: repo.branches()?,
+            project_path: project_dir.and_then(|d| repo.relative(d)),
+            library_paths: libs.iter().filter_map(|l| Some((repo.relative(&l.path)?, l.name.clone()))).collect(),
             status,
             items,
             has_project: project_dir.is_some(),
@@ -331,6 +355,9 @@ mod tests {
         let shared = &scan.repos[1];
         assert_eq!(shared.items.len(), 1);
         assert!(shared.items[0].unsaved && shared.items[0].changes.len() == 1, "new and unsaved");
+        assert_eq!(main.label("board/board.json"), "PCB");
+        assert_eq!(main.label("parts.pcblib"), "parts");
+        assert_eq!(main.label("README.md"), "README.md");
 
         // Committed, then edited without saving: the PCB is unsaved, not changed.
         let all: Vec<String> = main.items.iter().flat_map(|i| i.paths().map(str::to_string)).collect();

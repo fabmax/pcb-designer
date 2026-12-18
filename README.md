@@ -39,6 +39,7 @@ Also as a website: [fabmax.github.io/pcb-designer](https://fabmax.github.io/pcb-
 - [Design checks (ERC and DRC)](docs/checks.md)
 - [Libraries and parts](docs/libraries.md)
 - [Manufacturing files](docs/manufacturing.md)
+- [Git](docs/git.md)
 - [Simulation](docs/simulation.md)
 - [KiCad import and export](docs/kicad.md)
 - [Agents (MCP)](docs/agents.md)

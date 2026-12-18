@@ -101,6 +101,7 @@ pub enum Action {
     PanelBoardSetup,
     PanelSchematicSetup,
     PanelNets,
+    PanelGit,
     PanelParts,
     PanelActivity,
     PanelOverview,
@@ -108,6 +109,9 @@ pub enum Action {
     PanelFiles,
     RunSimulation,
     RunAllSimulations,
+    GitCommit,
+    GitPush,
+    GitUpdate,
     StopSimulation,
     ShowSimNetlist,
     ShowSimPlot,
@@ -218,6 +222,7 @@ impl Action {
         Action::PanelBoardSetup,
         Action::PanelSchematicSetup,
         Action::PanelNets,
+        Action::PanelGit,
         Action::PanelParts,
         Action::PanelActivity,
         Action::PanelOverview,
@@ -225,6 +230,9 @@ impl Action {
         Action::PanelFiles,
         Action::RunSimulation,
         Action::RunAllSimulations,
+        Action::GitCommit,
+        Action::GitPush,
+        Action::GitUpdate,
         Action::StopSimulation,
         Action::ShowSimNetlist,
         Action::ShowSimPlot,
@@ -314,6 +322,7 @@ impl Action {
             Action::PanelBoardSetup => "Show/hide Board setup panel",
             Action::PanelSchematicSetup => "Show/hide Schematic setup panel",
             Action::PanelNets => "Show/hide Nets panel",
+            Action::PanelGit => "Show/hide Git panel",
             Action::PanelParts => "Show/hide Parts panel",
             Action::PanelActivity => "Show/hide Agent activity panel",
             Action::PanelOverview => "Show/hide Overview panel",
@@ -321,6 +330,9 @@ impl Action {
             Action::PanelFiles => "Show/hide Files panel",
             Action::RunSimulation => "Run simulation",
             Action::RunAllSimulations => "Run all simulations",
+            Action::GitCommit => "Commit (Git panel)",
+            Action::GitPush => "Push",
+            Action::GitUpdate => "Update project from its remote",
             Action::StopSimulation => "Stop simulation",
             Action::ShowSimNetlist => "Show SPICE netlist and log",
             Action::ShowSimPlot => "Show simulation output",
@@ -339,6 +351,7 @@ impl Action {
             | Action::PanelBoardSetup
             | Action::PanelSchematicSetup
             | Action::PanelNets
+            | Action::PanelGit
             | Action::PanelParts
             | Action::PanelActivity
             | Action::PanelOverview
@@ -358,7 +371,10 @@ impl Action {
             | Action::RunAllSimulations
             | Action::StopSimulation
             | Action::ShowSimNetlist
-            | Action::ShowSimPlot => Scope::Global,
+            | Action::ShowSimPlot
+            | Action::GitCommit
+            | Action::GitPush
+            | Action::GitUpdate => Scope::Global,
             Action::Cut | Action::Copy | Action::Paste | Action::Duplicate => Scope::Clipboard,
             Action::Save
             | Action::SaveAs
@@ -501,6 +517,9 @@ impl Action {
                 | Action::SaveAs
                 | Action::RunSimulation
                 | Action::RunAllSimulations
+                | Action::GitCommit
+                | Action::GitPush
+                | Action::GitUpdate
                 | Action::StopSimulation
         ) || crate::dock::Panel::of_action(self).is_some()
     }
@@ -707,6 +726,10 @@ impl Default for Keymap {
             (Action::PanelOverview, vec![S::cmd(Key::Num7)]),
             (Action::PanelSchematicSetup, vec![S::cmd(Key::Num8)]),
             (Action::PanelNets, vec![S::cmd(Key::Num9)]),
+            (Action::PanelGit, vec![S::cmd(Key::Num5)]),
+            (Action::GitCommit, vec![S::cmd(Key::K)]),
+            (Action::GitPush, vec![S::cmd_shift(Key::K)]),
+            (Action::GitUpdate, vec![S::cmd(Key::T)]),
             (Action::PanelParts, vec![S::cmd(Key::Num0)]),
             (Action::PanelSimulation, vec![S::cmd(Key::Num2)]),
             (Action::RunSimulation, vec![S::cmd(Key::R)]),
