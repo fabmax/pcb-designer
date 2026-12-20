@@ -64,6 +64,10 @@ icons! {
     SpaceDown => "tabler/layout-distribute-horizontal",
     Layers => "tabler/stack-2",
     Grid => "tabler/grid-4x4",
+    /// The Gerber tab: the board as a solid, its colours, turning it over.
+    Board3d => "tabler/cube-3d-sphere",
+    Palette => "tabler/palette",
+    TurnOver => "tabler/flip-horizontal",
     /// Zoom to fit.
     Fit => "tabler/zoom-scan",
     Schematic => "schematic",

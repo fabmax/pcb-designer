@@ -106,9 +106,11 @@ pub enum Request {
         view: ViewSpec,
         ids: Vec<ObjectId>,
     },
-    /// The last Gerber export, read back from disk; `layers`: file names or labels.
+    /// The last Gerber export, read back from disk; `layers`: file names or labels;
+    /// `board`: as the finished board, seen from there.
     GerberScreenshot {
         layers: Option<Vec<String>>,
+        board: Option<BoardAngle>,
         width: u32,
         height: u32,
     },
@@ -536,6 +538,15 @@ pub trait Host {
         scene: &Scene,
         editor: view::style::Editor,
         camera: Option<Camera>,
+        width: u32,
+        height: u32,
+    ) -> Result<Vec<u8>, String>;
+    /// Render a finished board offscreen, in the materials of `stackup`.
+    fn render_board(
+        &mut self,
+        scene: &render::BoardScene,
+        stackup: &Stackup,
+        camera: &render::OrbitCamera,
         width: u32,
         height: u32,
     ) -> Result<Vec<u8>, String>;
@@ -1113,13 +1124,23 @@ fn respond(request: Request, host: &mut dyn Host) -> Result<Reply, String> {
             return host.render_view(view, area, w, h).map(Reply::Png);
         }
         Request::Screenshot { target: None, .. } => unreachable!("handled by the host"),
-        Request::GerberScreenshot { layers, width, height } => {
+        Request::GerberScreenshot { layers, board, width, height } => {
             let dir = host.document().path.clone().ok_or("the project has no folder, so no export")?;
             let dir = view::gerber::gerber_dir(&dir);
             if !model::fs::is_dir(&dir) {
                 return Err("no Gerber export yet: run export_gerber first".into());
             }
             let mut gv = view::GerberView::load(&dir).map_err(|e| e.to_string())?;
+            if let Some(angle) = board {
+                if layers.is_some() {
+                    return Err("`layers` picks files for the flat view; leave it out with `board`".into());
+                }
+                let scene = gv.board().ok_or("the files show no board")?;
+                let (w, h) = (width.clamp(64, 4096), height.clamp(64, 4096));
+                let mut camera = angle.camera();
+                scene.fit(&mut camera, [w as f64, h as f64]);
+                return host.render_board(&scene, &gv.stackup, &camera, w, h).map(Reply::Png);
+            }
             if let Some(names) = layers {
                 for f in &gv.files {
                     let shown =
@@ -1573,6 +1594,43 @@ pub fn render_png(
         cam
     });
     Ok(renderer.render(scene, &camera, background, width, height).encode_png())
+}
+
+/// [`render_png`] for a finished board.
+pub fn render_board_png(
+    offscreen: &mut Option<Offscreen>,
+    scene: &render::BoardScene,
+    look: &render::BoardLook,
+    camera: &render::OrbitCamera,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, String> {
+    if offscreen.is_none() {
+        *offscreen = Some(Offscreen::new()?);
+    }
+    let renderer = offscreen.as_ref().expect("created above");
+    Ok(renderer.render_board(scene, look, camera, width, height).encode_png())
+}
+
+/// From where a finished board is seen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BoardAngle {
+    Top,
+    /// Turned over sideways.
+    Bottom,
+    /// The top at an angle.
+    Angled,
+}
+
+impl BoardAngle {
+    fn camera(self) -> render::OrbitCamera {
+        match self {
+            BoardAngle::Top => render::OrbitCamera::top(),
+            BoardAngle::Bottom => render::OrbitCamera::bottom(),
+            BoardAngle::Angled => render::OrbitCamera::angled(),
+        }
+    }
 }
 
 /// ERC and DRC severities and pin conflict matrix cells to change.

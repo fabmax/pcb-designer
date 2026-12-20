@@ -69,7 +69,7 @@ Settings path and choice).
 | `tidy_up` | Tidies up existing board tracks or schematic wires/buses (by `ids`, or `view`/`sheet` with optional `rect`/`crossing`, and `remove_stubs`, `remove_loops`, `chamfer_corners` options) |
 | `undo`, `redo` | As in the app |
 | `get_selection`, `set_selection` | The app's selection |
-| `screenshot` | A schematic sheet or the board (whole, a `rect` or around some `parts`), the last Gerber export, a simulation's plot (`spectrum` for a transient's) or the whole window |
+| `screenshot` | A schematic sheet or the board (whole, a `rect` or around some `parts`), the last Gerber export (`board`: as the finished board), a simulation's plot (`spectrum` for a transient's) or the whole window |
 | `save_project` | Saves the project |
 
 Wherever a sheet is asked for (`sheet`, `parent`), an id, a name or a path like

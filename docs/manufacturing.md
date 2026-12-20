@@ -53,12 +53,25 @@ The Project panel lists the files under Outputs › Gerber and Outputs › Assem
 system's app, and so does Outputs › Schematic PDF (double-click; it exports the PDF when
 there is none yet).
 
-Double-clicking the Gerber files opens them, read back from disk, in a read-only Gerber
-tab, stacked like the board in its colours (solder mask inverted, drills as holes).
-Double-clicking a single file shows only that one, the layers button toggles them, and
-hovering names the file, aperture and its function, and the pad and net. The Measure tool
-works there too. Open the PCB tab side by side to compare. Agents can look too:
-`screenshot` with target `gerber`.
+Double-clicking Outputs › Gerber opens the files, read back from disk, in a read-only
+Gerber tab. It shows the **finished board** as the fab would make it from them: solder mask
+over copper and laminate, the surface finish on the pads, silkscreen, plated holes,
+cutouts and castellated edges, in the thickness and colours of Board setup › Stack-up.
+
+- Drag turns the board, right-drag (or Shift-drag) moves it, the wheel zooms.
+- **Turn over** (F) shows the other side, **Straight on** looks at it squarely, **Fit
+  view** (V) shows all of it.
+- **Colours** tries out other mask, silkscreen and finish choices, for this view only.
+- Hovering names the pad, net and hole under the pointer.
+
+Vias up to 0.65 mm without a mask opening are shown covered by the mask. A finish that isn't
+specified shows as lead-free HASL. Components aren't shown: they aren't in the files.
+
+**Layers** (the arrow in the tool bar) shows the files themselves, stacked like the board
+in the editor's colours (solder mask inverted, drills as holes). The layers button toggles
+them, hovering names the file, aperture and its function, and the Measure tool works there.
+Double-clicking a single file shows only that one. Agents can look too: `screenshot` with
+target `gerber`, and `board` (`top`, `bottom`, `angled`) for the finished board.
 
 ## Without a window
 

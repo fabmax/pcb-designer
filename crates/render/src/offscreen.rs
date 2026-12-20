@@ -3,8 +3,10 @@
 
 use std::path::Path;
 
+use crate::board3d::{BoardLook, BoardRenderer, BoardScene, GpuBoard};
 use crate::camera::Camera;
 use crate::gpu::{Background, GpuScene, Renderer, ViewUniform};
+use crate::orbit::OrbitCamera;
 use crate::scene::Scene;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -13,6 +15,8 @@ pub struct Offscreen {
     device: wgpu::Device,
     queue: wgpu::Queue,
     renderer: Renderer,
+    /// Made for the first board drawn.
+    boards: std::cell::OnceCell<BoardRenderer>,
 }
 
 #[derive(Debug)]
@@ -42,7 +46,7 @@ impl Offscreen {
                 .await
                 .map_err(|e| format!("no GPU device: {e}"))?;
             let renderer = Renderer::new(&device, FORMAT);
-            Ok(Self { device, queue, renderer })
+            Ok(Self { device, queue, renderer, boards: Default::default() })
         })
     }
 
@@ -65,13 +69,6 @@ impl Offscreen {
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
-        let padded_row = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("offscreen readback"),
-            size: (padded_row * height) as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
 
         let mut encoder = device.create_command_encoder(&Default::default());
         {
@@ -90,9 +87,40 @@ impl Offscreen {
             });
             gpu.draw(&self.renderer, &mut pass, &layers);
         }
+        self.read(encoder, &texture)
+    }
+
+    /// A picture of a board as a solid object.
+    pub fn render_board(
+        &self,
+        scene: &BoardScene,
+        look: &BoardLook,
+        camera: &OrbitCamera,
+        width: u32,
+        height: u32,
+    ) -> Image {
+        let renderer = self.boards.get_or_init(|| BoardRenderer::new(&self.device, FORMAT));
+        let mut board = GpuBoard::default();
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        board.draw(&self.device, &self.queue, &mut encoder, renderer, scene, look, camera, [width, height]);
+        self.read(encoder, board.picture().expect("drawn"))
+    }
+
+    /// Run `encoder`'s commands and read `texture` back.
+    fn read(&self, mut encoder: wgpu::CommandEncoder, texture: &wgpu::Texture) -> Image {
+        let device = &self.device;
+        let (width, height) = (texture.width(), texture.height());
+        let padded_row = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("offscreen readback"),
+            size: (padded_row * height) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
-                texture: &texture,
+                texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,

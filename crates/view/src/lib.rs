@@ -12,6 +12,7 @@
 pub mod arrange;
 pub mod array;
 pub mod bend;
+pub mod board3d;
 pub mod canvas_tool;
 pub mod clipboard;
 pub mod demo;

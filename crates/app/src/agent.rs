@@ -481,6 +481,18 @@ impl Host for AppHost<'_> {
         render_png(self.offscreen, scene, camera, &background, width, height)
     }
 
+    fn render_board(
+        &mut self,
+        scene: &render::BoardScene,
+        stackup: &model::Stackup,
+        camera: &render::OrbitCamera,
+        width: u32,
+        height: u32,
+    ) -> Result<Vec<u8>, String> {
+        let look = view::board3d::look(stackup, crate::theme::styles().theme_of(view::style::Editor::Pcb));
+        mcp::host::render_board_png(self.offscreen, scene, &look, camera, width, height)
+    }
+
     fn shown_analysis(&self) -> Option<model::Id> {
         self.sim.current(&self.session.doc().project().schematic.simulation).map(|a| a.id)
     }

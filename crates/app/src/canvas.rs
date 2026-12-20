@@ -335,22 +335,9 @@ impl Canvas {
                     if modifiers.command || modifiers.ctrl {
                         continue; // handled as zoom_delta by egui
                     }
-                    let is_wheel = match source {
-                        egui::MouseWheelSource::Wheel => true,
-                        egui::MouseWheelSource::Trackpad | egui::MouseWheelSource::Momentum => false,
-                        egui::MouseWheelSource::Unknown => *unit != egui::MouseWheelUnit::Point,
-                    };
-                    if is_wheel {
+                    if let Some(factor) = wheel_zoom(*source, *unit, delta.y) {
                         // Mouse wheel zooms around the cursor, like most CAD tools.
-                        let steps = match unit {
-                            // A browser sends an event per notch, its pixels depending on
-                            // the system and acceleration: a step each, as on the desktop.
-                            egui::MouseWheelUnit::Point if cfg!(target_arch = "wasm32") => delta.y.signum() as f64,
-                            egui::MouseWheelUnit::Point => delta.y as f64 / 50.0,
-                            egui::MouseWheelUnit::Line => delta.y as f64,
-                            egui::MouseWheelUnit::Page => delta.y as f64 * 10.0,
-                        };
-                        self.camera.zoom_at(1.18f64.powf(steps), anchor, vp);
+                        self.camera.zoom_at(factor, anchor, vp);
                     } else {
                         // Two-finger trackpad scroll pans.
                         self.camera.pan_pixels([delta.x as f64, delta.y as f64]);
@@ -370,6 +357,48 @@ impl Canvas {
             }
         });
     }
+}
+
+/// What a mouse wheel's event zooms by. `None`: a trackpad's two fingers, which pan.
+fn wheel_zoom(source: egui::MouseWheelSource, unit: egui::MouseWheelUnit, delta: f32) -> Option<f64> {
+    let is_wheel = match source {
+        egui::MouseWheelSource::Wheel => true,
+        egui::MouseWheelSource::Trackpad | egui::MouseWheelSource::Momentum => false,
+        egui::MouseWheelSource::Unknown => unit != egui::MouseWheelUnit::Point,
+    };
+    let steps = match unit {
+        // A browser sends an event per notch, its pixels depending on the system and
+        // acceleration: a step each, as on the desktop.
+        egui::MouseWheelUnit::Point if cfg!(target_arch = "wasm32") => delta.signum() as f64,
+        egui::MouseWheelUnit::Point => delta as f64 / 50.0,
+        egui::MouseWheelUnit::Line => delta as f64,
+        egui::MouseWheelUnit::Page => delta as f64 * 10.0,
+    };
+    is_wheel.then(|| 1.18f64.powf(steps))
+}
+
+/// The wheel, trackpad and pinch input of this frame for a canvas under the pointer that
+/// has no Cmd+wheel of its own: the zoom factor, and how far two fingers pan.
+pub fn zoom_and_scroll(ui: &egui::Ui) -> (f64, egui::Vec2) {
+    ui.input(|i| {
+        let (mut zoom, mut pan) = (i.zoom_delta() as f64, egui::Vec2::ZERO);
+        for e in &i.events {
+            let egui::Event::MouseWheel { unit, delta, source, modifiers, .. } = e else { continue };
+            #[cfg(target_arch = "wasm32")]
+            let source = &match source {
+                egui::MouseWheelSource::Unknown => crate::web::wheel_source(),
+                s => *s,
+            };
+            if modifiers.command || modifiers.ctrl {
+                continue; // in egui's zoom_delta
+            }
+            match wheel_zoom(*source, *unit, delta.y) {
+                Some(factor) => zoom *= factor,
+                None => pan += *delta,
+            }
+        }
+        (zoom, pan)
+    })
 }
 
 /// Some mouse drivers send a burst of events per wheel notch: in one direction, a notch

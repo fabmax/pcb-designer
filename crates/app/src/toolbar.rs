@@ -286,6 +286,19 @@ pub fn header<R>(ui: &mut Ui, canvas: Rect, left: f32, id: Id, add: impl FnOnce(
 /// Width of the view buttons block at the bottom left.
 const VIEW_BUTTONS_WIDTH: f32 = 3.0 * BUTTON + 2.0 * PAD;
 
+/// What a popup shows.
+type Content<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
+
+/// A button of [`view_row`].
+pub struct ViewButton<'a> {
+    pub icon: Icon,
+    pub name: &'static str,
+    pub about: &'static str,
+    pub action: Option<Action>,
+    /// What it opens in a popup (else it is clicked).
+    pub popup: Option<Content<'a>>,
+}
+
 /// The view buttons at the bottom left of `canvas`: the layer and grid buttons open
 /// `layers` and `grid` in popups, fit view is returned as clicked.
 pub fn view_buttons(
@@ -296,59 +309,66 @@ pub fn view_buttons(
     layers: impl FnOnce(&mut Ui),
     grid: impl FnOnce(&mut Ui),
 ) -> bool {
-    let height = BUTTON + 2.0 * PAD;
-    let rect = Rect::from_min_size(
-        Pos2::new(canvas.left() + INSET, canvas.bottom() - INSET - height),
-        vec2(VIEW_BUTTONS_WIDTH, height),
-    );
-    if canvas.width() < VIEW_BUTTONS_WIDTH + 2.0 * INSET || canvas.height() < 3.0 * height {
-        return false;
+    let popup = |icon, name, about, content| ViewButton { icon, name, about, action: None, popup: Some(content) };
+    let buttons = vec![
+        popup(Icon::Layers, "Layers", "Show or hide layers.", Box::new(layers) as Content),
+        popup(Icon::Grid, "Grid", "Grid size, units and visibility.", Box::new(grid)),
+        fit_button(),
+    ];
+    view_row(ui, canvas, id, keymap, buttons) == Some(2)
+}
+
+pub fn fit_button<'a>() -> ViewButton<'a> {
+    ViewButton {
+        icon: Icon::Fit,
+        name: "Fit view",
+        about: "Zoom to show everything.",
+        action: Some(Action::FitView),
+        popup: None,
+    }
+}
+
+/// A row of buttons at the bottom left of `canvas`. Returns the one clicked.
+pub fn view_row(ui: &mut Ui, canvas: Rect, id: Id, keymap: &Keymap, buttons: Vec<ViewButton>) -> Option<usize> {
+    let size = vec2(buttons.len() as f32 * BUTTON + 2.0 * PAD, BUTTON + 2.0 * PAD);
+    let rect = Rect::from_min_size(Pos2::new(canvas.left() + INSET, canvas.bottom() - INSET - size.y), size);
+    if canvas.width() < size.x + 2.0 * INSET || canvas.height() < 3.0 * size.y {
+        return None;
     }
     ui.interact(rect, id.with("bg"), Sense::click_and_drag());
     let painter = ui.painter_at(canvas);
     paint_block(&painter, rect);
-    let button = |i: usize| Rect::from_min_size(rect.min + vec2(PAD + i as f32 * BUTTON, PAD), vec2(BUTTON, BUTTON));
-
-    let popup_button =
-        |ui: &mut Ui, i: usize, icon: Icon, name: &str, about: &str, content: &mut dyn FnMut(&mut Ui)| {
-            let bid = id.with(name);
-            let was_open = Popup::is_id_open(ui.ctx(), bid.with("popup"));
-            // Clicks toggle the popup this frame; show the state it will have.
-            let clicked = ui.ctx().read_response(bid).is_some_and(|r| r.clicked());
-            let response = icon_button(ui, &painter, button(i), bid, icon, was_open != clicked);
-            if !was_open {
-                let mut tip = egui::Tooltip::for_enabled(&response);
-                tip.popup = tip.popup.align(RectAlign::TOP_START).gap(GAP + PAD);
-                tip.show(|ui| tooltip(ui, name, about, None, keymap));
+    let mut chosen = None;
+    for (i, b) in buttons.into_iter().enumerate() {
+        let r = Rect::from_min_size(rect.min + vec2(PAD + i as f32 * BUTTON, PAD), vec2(BUTTON, BUTTON));
+        let bid = id.with(b.name);
+        let was_open = b.popup.is_some() && Popup::is_id_open(ui.ctx(), bid.with("popup"));
+        // Clicks toggle the popup this frame; show the state it will have.
+        let clicked = b.popup.is_some() && ui.ctx().read_response(bid).is_some_and(|r| r.clicked());
+        let response = icon_button(ui, &painter, r, bid, b.icon, was_open != clicked);
+        if !was_open {
+            let mut tip = egui::Tooltip::for_enabled(&response);
+            tip.popup = tip.popup.align(RectAlign::TOP_START).gap(GAP + PAD);
+            tip.show(|ui| tooltip(ui, b.name, b.about, b.action, keymap));
+        }
+        match b.popup {
+            Some(content) => {
+                Popup::menu(&response)
+                    .id(bid.with("popup"))
+                    .align(RectAlign::TOP_START)
+                    .gap(GAP + PAD)
+                    .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+                    .show(|ui| {
+                        ui.set_min_width(180.0);
+                        ui.set_max_width(220.0);
+                        content(ui)
+                    });
             }
-            Popup::menu(&response)
-                .id(bid.with("popup"))
-                .align(RectAlign::TOP_START)
-                .gap(GAP + PAD)
-                .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-                .show(|ui| {
-                    ui.set_min_width(180.0);
-                    ui.set_max_width(220.0);
-                    content(ui)
-                });
-        };
-    let mut layers = Some(layers);
-    let mut grid = Some(grid);
-    popup_button(ui, 0, Icon::Layers, "Layers", "Show or hide layers.", &mut |ui| {
-        if let Some(f) = layers.take() {
-            f(ui)
+            None if response.clicked() => chosen = Some(i),
+            None => {}
         }
-    });
-    popup_button(ui, 1, Icon::Grid, "Grid", "Grid size, units and visibility.", &mut |ui| {
-        if let Some(f) = grid.take() {
-            f(ui)
-        }
-    });
-    let fit = icon_button(ui, &painter, button(2), id.with("fit"), Icon::Fit, false);
-    let mut tip = egui::Tooltip::for_enabled(&fit);
-    tip.popup = tip.popup.align(RectAlign::TOP_START).gap(GAP + PAD);
-    tip.show(|ui| tooltip(ui, "Fit view", "Zoom to show everything.", Some(Action::FitView), keymap));
-    fit.clicked()
+    }
+    chosen
 }
 
 /// Layer menu: a checkbox per layer with its colour, groups separated, and buttons to

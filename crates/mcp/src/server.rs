@@ -474,6 +474,10 @@ pub struct ScreenshotParams {
     /// Gerber: only these files (file names or labels like "Top Copper"). Default: all.
     #[serde(default)]
     pub layers: Option<Vec<String>>,
+    /// Gerber: show the finished board, realistically, in the job file's colours (mask over
+    /// copper, finish, holes) from the top, bottom or angled, instead of the flat layers.
+    #[serde(default)]
+    pub board: Option<crate::host::BoardAngle>,
     /// Simulation: the analysis (name). Default: the one the Simulation panel shows,
     /// else the first.
     #[serde(default)]
@@ -922,7 +926,8 @@ impl PcbTools {
 
     #[tool(
         description = "PNG image of the schematic or the board (all of it, a rect or around some parts), the last Gerber export (read \
-        back from the files, to check them; mask layers drawn inverted, drills as holes), the \
+        back from the files, to check them; mask layers drawn inverted, drills as holes, or with \
+        `board` the finished board), the \
         plot of a simulation's last run, or the whole application window."
     )]
     async fn screenshot(&self, Parameters(p): Parameters<ScreenshotParams>) -> Result<CallToolResult, ErrorData> {
@@ -938,7 +943,7 @@ impl PcbTools {
         };
         match p.target {
             ScreenshotTarget::Gerber => {
-                return self.call(Request::GerberScreenshot { layers: p.layers, width, height }).await;
+                return self.call(Request::GerberScreenshot { layers: p.layers, board: p.board, width, height }).await;
             }
             ScreenshotTarget::Simulation => {
                 return self
