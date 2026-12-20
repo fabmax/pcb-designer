@@ -712,6 +712,22 @@ fn the_files_make_a_board() {
     assert!((area(&board.top) - area(&board.bottom)).abs() < 1e-2);
 }
 
+/// Half holes drilled exactly on the edge are cut out of it on every side.
+#[test]
+fn holes_on_the_edge_are_castellations() {
+    use render::board3d::MATERIAL_PLATED;
+    let dir = tempfile::tempdir().unwrap();
+    let outline = "%TF.FileFunction,Profile,NP*%\n%FSLAX46Y46*%\n%MOMM*%\n%ADD10C,0.1*%\nD10*\nX0Y0D02*\nX10000000D01*\n\
+                   Y10000000D01*\nX0D01*\nY0D01*\nM02*\n";
+    std::fs::write(dir.path().join("b.gko"), outline).unwrap();
+    for (x, y) in [(0, 5), (10, 5), (5, 0), (5, 10)] {
+        let drill = format!("M48\nMETRIC\nT1C2.0\n%\nT1\nX{x}.0Y{y}.0\nM30\n");
+        std::fs::write(dir.path().join("b.drl"), drill).unwrap();
+        let board = view::GerberView::load(dir.path()).unwrap().board().unwrap();
+        assert!(board.vertices.iter().any(|v| v.material == MATERIAL_PLATED), "{x}, {y}");
+    }
+}
+
 /// Drawn: gold on the pads, blue mask, and the backdrop beside the board.
 #[test]
 fn a_board_is_drawn() {

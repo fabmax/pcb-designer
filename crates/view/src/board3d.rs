@@ -443,7 +443,15 @@ impl GerberView {
                 let radius = width as f64 * 0.5e-6;
                 let center = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
                 let reach = radius + len(sub(b, a)) * 0.5;
-                if radius <= 0.0 || (!inside(board, center) && !inside(board, a) && !inside(board, b)) {
+                // Over the edge counts too: half holes are drilled exactly on it.
+                let on_edge = || {
+                    board
+                        .iter()
+                        .flatten()
+                        .flat_map(|c| segments(c))
+                        .any(|(p, q)| distance_to_segment(center, p, q) <= reach)
+                };
+                if radius <= 0.0 || (!inside(board, center) && !on_edge()) {
                     continue;
                 }
                 let mut outline: Contour = prim.outline(HOLE_SEGMENTS).into_iter().flatten().map(mm).collect();
