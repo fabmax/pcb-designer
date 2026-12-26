@@ -123,6 +123,36 @@ fn t_connection_joins_and_gets_a_dot() {
 }
 
 #[test]
+fn power_ports_and_flags_count_like_pins_for_dots() {
+    let corner = Point::mm(0.0, 0.0);
+    let (left, down) = (Point::mm(-10.16, 0.0), Point::mm(0.0, -10.16));
+    let dots = |wires: &[&[Point]], kind: Option<LabelKind>, flag: bool| {
+        let mut s = Sch::new();
+        for w in wires {
+            s.wire(w);
+        }
+        if let Some(kind) = kind {
+            s.label(corner, "+5V", kind);
+        }
+        if flag {
+            s.ed.execute(Command::AddPowerFlag { sheet: None, pos: corner, rotation: Angle::ZERO }).unwrap();
+        }
+        s.conn().dots.iter().map(|d| d.1).collect::<Vec<_>>()
+    };
+    let bend: &[&[Point]] = &[&[left, corner], &[corner, down]];
+    let end: &[&[Point]] = &[&[left, corner]];
+    // Two wires at a port or a flag branch there, one just ends.
+    assert_eq!(dots(bend, Some(LabelKind::Power), false), vec![corner]);
+    assert_eq!(dots(bend, None, true), vec![corner]);
+    assert!(dots(end, Some(LabelKind::Power), false).is_empty());
+    assert!(dots(end, None, true).is_empty());
+    assert_eq!(dots(end, Some(LabelKind::Power), true), vec![corner]);
+    // A label only names the bend.
+    assert!(dots(bend, Some(LabelKind::Global), false).is_empty());
+    assert!(dots(bend, Some(LabelKind::Local), false).is_empty());
+}
+
+#[test]
 fn crossing_wires_connect_only_with_a_junction() {
     let mut s = Sch::new();
     let r1 = s.place(PART_RESISTOR, 0.0, 0.0, 0.0);

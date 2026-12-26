@@ -144,8 +144,8 @@ pub struct Connectivity {
     /// Buses sorted by name, unnamed ones last.
     pub buses: Vec<Bus>,
     bus_of: HashMap<ObjectId, usize>,
-    /// Automatic junction dots: (sheet, point) where three or more wire ends / pins meet,
-    /// or where something connects to the inside of a wire.
+    /// Automatic junction dots: (sheet, point) where three or more wire ends / pins /
+    /// power ports and flags meet, or where something connects to the inside of a wire.
     pub dots: Vec<(Id, Point)>,
     /// Pins connected to nothing: (symbol instance, pin, position). Pins under a
     /// no-connect flag and pins of kind "not connected" are left out: they are meant to
@@ -300,6 +300,8 @@ impl Connectivity {
             nodes: Vec<usize>,
             wire_ends: u32,
             pins: u32,
+            /// Power ports and flags: drawn with a stem, they count like pins for the dots.
+            power: u32,
             junction: bool,
         }
         let mut points: HashMap<(Id, Point), At> = HashMap::default();
@@ -317,7 +319,9 @@ impl Connectivity {
             }
         }
         for l in s.labels.iter().filter(|l| !bus_label(l)) {
-            points.entry((l.sheet, l.pos)).or_default().nodes.push(index[&Node::Label(l.id)]);
+            let at = points.entry((l.sheet, l.pos)).or_default();
+            at.nodes.push(index[&Node::Label(l.id)]);
+            at.power += u32::from(l.kind == LabelKind::Power);
         }
         for e in s.bus_entries.iter() {
             points.entry((e.sheet, e.wire_end())).or_default().nodes.push(index[&Node::Entry(e.id)]);
@@ -328,7 +332,9 @@ impl Connectivity {
             at.junction = true;
         }
         for f in s.power_flags.iter() {
-            points.entry((f.sheet, f.pos)).or_default().nodes.push(index[&Node::PowerFlag(f.id)]);
+            let at = points.entry((f.sheet, f.pos)).or_default();
+            at.nodes.push(index[&Node::PowerFlag(f.id)]);
+            at.power += 1;
         }
         for (i, (_, parent, pin)) in sheet_pins.iter().enumerate() {
             let at = points.entry((*parent, pin.pos)).or_default();
@@ -367,7 +373,7 @@ impl Connectivity {
             if inside > 0 {
                 on_wire.insert((sheet, p));
             }
-            let count = at.wire_ends + 2 * inside + at.pins;
+            let count = at.wire_ends + 2 * inside + at.pins + at.power;
             if count >= 3 && (at.wire_ends > 0 || inside > 0) && !at.junction {
                 dots.push((sheet, p));
             }
