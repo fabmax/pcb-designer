@@ -33,7 +33,7 @@ fn examples_are_found_by_name() {
 #[test]
 fn amp_passes_erc_and_drc() {
     let mut host = amp();
-    let n = ask(&mut host, Request::Netlist { include_excluded: false }).unwrap();
+    let n = ask(&mut host, Request::Netlist(Default::default())).unwrap();
     assert_eq!(n["problems"].as_array().unwrap().len(), 0, "{}", n["problems"]);
     let drc = ask(&mut host, Request::Drc { limit: 50, include_excluded: false }).unwrap();
     assert_eq!(drc["violations"].as_array().unwrap().len(), 0, "{drc}");

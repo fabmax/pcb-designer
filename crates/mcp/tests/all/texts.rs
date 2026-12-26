@@ -17,7 +17,7 @@ fn ask(host: &mut HeadlessHost, request: Request) -> Result<Value, String> {
 }
 
 fn execute(host: &mut HeadlessHost, command: Value) -> Result<Value, String> {
-    ask(host, Request::Execute { commands: vec![command] })
+    ask(host, Request::Execute { commands: vec![command], verbose: false })
 }
 
 #[test]

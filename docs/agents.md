@@ -62,9 +62,9 @@ Settings path and choice).
 | --- | --- |
 | `get_project` | Overview: sheets with their paths, libraries, unsaved changes, undo state |
 | `list_objects`, `get_objects`, `get_component` | Read the design |
-| `get_netlist` | Nets, buses and their members, schematic and ERC problems |
+| `get_netlist` | Nets, buses and their members, schematic and ERC problems (`nets` for some nets only, `problems_only`, `positions` for the pins' pads and positions) |
 | `get_routing` | The board's routing state |
-| `execute` | Any editor command as one undo step (e.g. `add_text` on a sheet or a board layer, `add_image` with an SVG's text, `add_sheet`, `update`, `delete`, `move_to_sheet`, `duplicate`, `add_cutout`, `transform_elements` / `delete_elements` (pins, pads and drawings inside a library symbol or footprint), `add_analysis`, `set_probes`, `set_sim_circuit`, `assign_net_class`, `set_project_name`) |
+| `execute` | Any editor command as one undo step (e.g. `add_text` on a sheet or a board layer, `add_image` with an SVG's text, `add_sheet`, `update`, `delete`, `move_to_sheet`, `duplicate`, `add_cutout`, `transform_elements` / `delete_elements` (pins, pads and drawings inside a library symbol or footprint), `add_analysis`, `set_probes`, `set_sim_circuit`, `assign_net_class`, `set_project_name`). Answers the placed components and how many objects changed; `verbose` adds all ids and the created objects |
 | `route` | A track laid by the router (shove, walk around or highlight); returns what it pushed |
 | `tidy_up` | Tidies up existing board tracks or schematic wires/buses (by `ids`, or `view`/`sheet` with optional `rect`/`crossing`, and `remove_stubs`, `remove_loops`, `chamfer_corners` options) |
 | `undo`, `redo` | As in the app |
@@ -103,7 +103,7 @@ fits several pins (an op amp's two `OUT`s) is an error that lists them.
 
 | Tool | What it does |
 | --- | --- |
-| `list_library_parts` | Parts of all open libraries |
+| `list_library_parts` | Parts of all open libraries; with a `query` the matching ones with their pins and variants |
 | `import_parts`, `update_parts` | Copy parts into the Project Library, update them from their library; answer the parts' ids, pin names and variants |
 | `search_kicad`, `import_kicad`, `download_kicad_libraries` | KiCad's libraries ([KiCad](kicad.md)) |
 | `search_lcsc`, `import_lcsc` | LCSC parts, online, unless turned off in Settings ([LCSC parts](libraries.md#lcsc-parts)) |

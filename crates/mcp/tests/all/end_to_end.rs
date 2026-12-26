@@ -130,10 +130,9 @@ async fn agent_session() {
         )
         .await,
     );
-    let created = r["created"].as_array().unwrap();
-    let component = created.iter().find(|o| o["type"] == "component").expect("component created");
-    let refdes = component["refdes"].as_str().unwrap().to_string();
-    assert!(created.iter().any(|o| o["type"] == "footprint"), "footprint created by live sync");
+    let component = &r["components"][0];
+    let refdes = component["refdes"].as_str().expect("component created").to_string();
+    assert!(component["footprint"].is_string(), "footprint created by live sync");
 
     let info = ok_json(call("get_component", json!({ "refdes": refdes })).await);
     assert_eq!(info["symbols"][0]["pins"].as_array().unwrap().len(), 2);
@@ -151,14 +150,14 @@ async fn agent_session() {
         )
         .await,
     );
-    assert_eq!(r["created"].as_array().unwrap().len(), 2);
+    assert_eq!(r["counts"]["inserted"], json!({ "label": 2 }));
     let netlist = ok_json(call("get_netlist", Value::Null).await);
     let nets = netlist["nets"].as_array().unwrap();
     let net = |name: &str| nets.iter().find(|n| n["name"] == name).cloned();
     let a = net("/TEST_A").expect("labelled net (local labels are named by the sheet path)");
     assert_eq!(a["pins"].as_array().unwrap().len(), 1);
-    assert_eq!(a["pins"][0]["ref"], refdes.as_str());
-    assert!(net("+5V").unwrap()["pins"].as_array().unwrap().iter().any(|p| p["ref"] == refdes.as_str()));
+    assert!(a["pins"][0].as_str().unwrap().starts_with(&format!("{refdes}.")), "{a}");
+    assert!(net("+5V").unwrap()["pins"].as_array().unwrap().iter().any(|p| p == &format!("{refdes}.2")));
     assert!(netlist["unconnected_pins"].is_array());
     ok_json(call("undo", Value::Null).await);
 
@@ -179,7 +178,7 @@ async fn agent_session() {
         )
         .await,
     );
-    assert_eq!(r["created"].as_array().unwrap().len(), 5);
+    assert_eq!(r["counts"]["inserted"], json!({ "bus_wire": 1, "label": 2, "bus_entry": 1, "wire": 1 }));
     let netlist = ok_json(call("get_netlist", Value::Null).await);
     let bus = &netlist["buses"][0];
     assert_eq!(bus["name"], "D[0..1]", "{netlist}");
@@ -225,7 +224,7 @@ async fn agent_session() {
                 { "command": "add_track", "layer": 0, "points": [[0, 0], [5_000_000, 0], [7_000_000, 2_000_000]],
                   "mids": [null, [6_200_000, 600_000]] },
                 { "command": "add_track", "layer": 0, "points": [[0, 10_000_000], [10_000_000, 10_000_000], [10_000_000, 20_000_000]] }
-            ]}),
+            ], "verbose": true }),
         )
         .await,
     );
@@ -235,7 +234,7 @@ async fn agent_session() {
         call("execute", json!({ "commands": [{ "command": "round_corners", "tracks": ids, "radius": 1_000_000 }] }))
             .await,
     );
-    assert_eq!(r["executed"][0], "Round corners", "{r}");
+    assert_eq!(r["executed"], 1, "{r}");
     let r = call("execute", json!({ "commands": [{ "command": "add_via", "pos": [0, 0], "span": [0, 1] }] })).await;
     assert_eq!(r.is_error, Some(true), "no inner layer 1 on the demo board");
     for _ in 0..2 {
@@ -279,7 +278,7 @@ async fn agent_session() {
             json!({ "commands": [
                 { "command": "add_sheet", "parent": "/", "name": "Power", "pos": [100_000_000, 0] },
                 { "command": "add_wire", "sheet": "Power", "points": [[0, 0], [5_080_000, 0]] }
-            ]}),
+            ], "verbose": true }),
         )
         .await,
     );

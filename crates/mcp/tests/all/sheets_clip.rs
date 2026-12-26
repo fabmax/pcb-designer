@@ -2,7 +2,7 @@
 
 use mcp::headless::HeadlessHost;
 use mcp::{Call, Reply, Request, handle};
-use model::{ObjectId, Point};
+use model::{Id, ObjectId, Point};
 use serde_json::{Value, json};
 use view::Document;
 
@@ -16,7 +16,7 @@ fn ask(host: &mut HeadlessHost, request: Request) -> Result<Value, String> {
 }
 
 fn execute(host: &mut HeadlessHost, commands: Vec<Value>) -> Result<Value, String> {
-    ask(host, Request::Execute { commands })
+    ask(host, Request::Execute { commands, verbose: false })
 }
 
 #[test]
@@ -55,9 +55,7 @@ fn duplicate_copies_with_new_references() {
     .unwrap();
     let p = host.session.project.doc.project();
     assert_eq!(p.schematic.components.len(), components + 1);
-    let copy = r["changes"]["inserted"].as_array().unwrap().iter().find(|i| i["type"] == "symbol").unwrap();
-    let copy: ObjectId = serde_json::from_value(copy.clone()).unwrap();
-    let ObjectId::Symbol(copy) = copy else { panic!() };
+    let copy: Id = serde_json::from_value(r["components"][0]["symbols"][0].clone()).unwrap();
     let s = p.schematic.symbols.get(copy).unwrap();
     assert_eq!(s.pos, pos + Point::new(10_160_000, 0));
     let refs: std::collections::HashSet<&str> = p.schematic.components.iter().map(|c| c.refdes.as_str()).collect();

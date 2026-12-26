@@ -375,13 +375,13 @@ fn board_parts() {
     let id: Id = part["id"].as_str().unwrap().parse().unwrap();
     ask(&mut host, Request::ImportParts { parts: vec![id] }).unwrap();
     let place = json!({ "command": "place_board_part", "part": id, "pos": [5_000_000, 5_000_000], "side": "bottom" });
-    ask(&mut host, Request::Execute { commands: vec![place] }).unwrap();
+    ask(&mut host, Request::Execute { commands: vec![place], verbose: false }).unwrap();
     let Reply::Json(c) = ask(&mut host, Request::Component { refdes: "H1".into() }).unwrap() else { panic!() };
     assert_eq!(c["part"]["board_part"], true, "{c}");
     assert_eq!(c["symbols"], json!([]));
     let fp = c["footprint"]["footprint"]["id"].clone();
     let delete = json!({ "command": "delete", "ids": [{ "type": "footprint", "id": fp }] });
-    ask(&mut host, Request::Execute { commands: vec![delete] }).unwrap();
+    ask(&mut host, Request::Execute { commands: vec![delete], verbose: false }).unwrap();
     assert!(host.document().project().schematic.component_by_refdes("H1").is_none());
 }
 

@@ -2,6 +2,7 @@
 //! changing severities.
 
 use mcp::headless::HeadlessHost;
+use mcp::host::NetlistRequest;
 use mcp::{Call, Reply, Request, handle};
 use serde_json::{Value, json};
 use view::Document;
@@ -16,7 +17,7 @@ fn ask(host: &mut HeadlessHost, request: Request) -> Result<Value, String> {
 }
 
 fn problems(host: &mut HeadlessHost, include_excluded: bool) -> Vec<Value> {
-    let n = ask(host, Request::Netlist { include_excluded }).unwrap();
+    let n = ask(host, Request::Netlist(NetlistRequest { include_excluded, ..Default::default() })).unwrap();
     n["problems"].as_array().unwrap().clone()
 }
 
@@ -26,7 +27,7 @@ fn findings_are_excluded_by_key_and_rated() {
     assert!(problems(&mut host, false).is_empty(), "the demo is clean");
     // A stray power flag: a warning with a key.
     let cmd = json!({"command": "add_power_flag", "pos": [150_000_000, 50_000_000]});
-    ask(&mut host, Request::Execute { commands: vec![cmd] }).unwrap();
+    ask(&mut host, Request::Execute { commands: vec![cmd], verbose: false }).unwrap();
     let p = problems(&mut host, false);
     assert_eq!(p.len(), 1);
     assert_eq!((p[0]["rule"].as_str(), p[0]["severity"].as_str()), (Some("power_flag_misplaced"), Some("warning")));

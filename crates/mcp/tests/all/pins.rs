@@ -11,7 +11,7 @@ use view::Document;
 fn execute(host: &mut HeadlessHost, commands: Value) -> Result<Value, String> {
     let (tx, mut rx) = tokio::sync::oneshot::channel();
     let commands = commands.as_array().unwrap().clone();
-    handle(Call::new(Request::Execute { commands }, tx), host);
+    handle(Call::new(Request::Execute { commands, verbose: false }, tx), host);
     match rx.try_recv().expect("answered at once")? {
         Reply::Json(v) => Ok(v),
         Reply::Png(_) => panic!("expected JSON"),

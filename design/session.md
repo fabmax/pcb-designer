@@ -117,5 +117,7 @@ selections, tabs, panel state) or reach for egui.
   errors, never another project's. A call for another project stays queued and repaints that lead.
   LCSC imports carry their project id back. Headless has no `project` argument.
 - Replies are compact JSON (an agent pays for every character, and clients cut long
-  ones). A reply never drops part of a list silently: page it, or count it.
+  ones). A reply never drops part of a list silently: page it, or count it. Lists answer in short
+  and take an argument for more (`execute` `verbose`, `get_netlist` `positions`,
+  `list_library_parts` `query`). Pins in replies are what `find_pin` takes (`PinNames`).
 - Tools are listed in [docs/agents.md](../docs/agents.md).

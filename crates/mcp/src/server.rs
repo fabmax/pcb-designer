@@ -25,7 +25,7 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use view::ViewKind;
 
-use crate::host::{Call, PIN_COMMANDS, Reply, Request, ViewSpec};
+use crate::host::{Call, NetlistRequest, PIN_COMMANDS, Reply, Request, ViewSpec};
 use crate::library::LibraryRequest;
 use crate::simulation::{self, SimulateRequest};
 
@@ -73,7 +73,7 @@ angles are degrees, counter-clockwise; Y points up.
 
 Typical workflow:
 1. get_project for an overview (components, layers, design rules, outline).
-2. list_library_parts, then import_parts to copy parts into the project. Parts nobody has \
+2. list_library_parts (with a query for pins and variants), then import_parts to copy parts into the project. Parts nobody has \
    (e.g. from a datasheet): create_library (or open_library), edit_library to add the symbol, \
    footprints and part, render_library_item to check them, save_library, then import_parts.
 3. execute commands (place_part, add_wire, add_label, add_track, move, rotate, ...). Several \
@@ -185,6 +185,12 @@ pub enum ScreenshotTarget {
     Simulation,
 }
 
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct LibraryPartsParams {
+    /// Words that must all be in a part's name, description or category, e.g. "conn 01x04".
+    pub query: Option<String>,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ImportPartsParams {
     /// Part ids from list_library_parts.
@@ -292,6 +298,16 @@ pub struct DrcParams {
 pub struct NetlistParams {
     /// List excluded problems too (marked excluded).
     pub include_excluded: Option<bool>,
+    /// Only these nets, without buses and problems: full names ("/Power/OUT"), or the last
+    /// part ("OUT": on every sheet).
+    #[serde(default)]
+    pub nets: Vec<String>,
+    /// Only unconnected pins and problems, no nets and buses.
+    #[serde(default)]
+    pub problems_only: bool,
+    /// Pins as {ref, pin, pads, pos} instead of "U3.QA".
+    #[serde(default)]
+    pub positions: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -417,6 +433,10 @@ pub struct ExecuteParams {
     /// Places on the schematic can be given by a pin: "U3.QA".
     #[schemars(schema_with = "commands_schema")]
     pub commands: Vec<serde_json::Value>,
+    /// Also return the commands' labels, the ids of all changed objects (`changes`) and the
+    /// created objects in full (`created`). Long: for the ids of wires, tracks and the like.
+    #[serde(default)]
+    pub verbose: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -653,11 +673,15 @@ impl PcbTools {
         self.call(Request::Project).await
     }
 
-    #[tool(description = "Parts of all open libraries (ids, pin names per unit, footprint variants), \
+    #[tool(description = "Parts of all open libraries (id, name, description; with a query \
+        the matching parts with pin names per unit and footprint variants), \
         plus the parts already in the project and whether their library has a newer version \
         (state LibraryChanged: use update_parts).")]
-    async fn list_library_parts(&self) -> Result<CallToolResult, ErrorData> {
-        self.call(Request::LibraryParts).await
+    async fn list_library_parts(
+        &self,
+        Parameters(p): Parameters<LibraryPartsParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Request::LibraryParts { query: p.query }).await
     }
 
     #[tool(description = "Copy parts from the library into the project so they can be placed with \
@@ -748,7 +772,8 @@ impl PcbTools {
     }
 
     #[tool(description = "Schematic netlist: every net with at least two pins or a label, with \
-        its pins (reference, pin name, footprint pads, position), plus unconnected pins (without \
+        its pins (\"U3.QA\", as execute takes them; by pad where several pins have the name; with \
+        positions also pads and position), plus unconnected pins (without \
         those under a no-connect flag or of kind not_connected) and \
         connectivity and ERC problems (e.g. two different labels on one net, misused buses, \
         pin kinds that conflict per the pin conflict matrix, undriven inputs, power inputs \
@@ -760,7 +785,13 @@ impl PcbTools {
         crossing wires connect only with a junction. Also lists buses with their members and \
         the net and pins of each member (null if no such net).")]
     async fn get_netlist(&self, Parameters(p): Parameters<NetlistParams>) -> Result<CallToolResult, ErrorData> {
-        self.call(Request::Netlist { include_excluded: p.include_excluded.unwrap_or(false) }).await
+        self.call(Request::Netlist(NetlistRequest {
+            include_excluded: p.include_excluded.unwrap_or(false),
+            nets: p.nets,
+            problems_only: p.problems_only,
+            positions: p.positions,
+        }))
+        .await
     }
 
     #[tool(description = "Exclude ERC or DRC findings the design means (e.g. an intended \
@@ -890,9 +921,10 @@ impl PcbTools {
     }
 
     #[tool(description = "Execute editing commands (the same ones the GUI uses) as a single undo \
-        step, all-or-nothing. Returns the changed object ids and the created objects.")]
+        step, all-or-nothing. Returns the placed components (refdes, id, symbol and footprint ids) \
+        and how many objects of each kind changed; more with verbose.")]
     async fn execute(&self, Parameters(p): Parameters<ExecuteParams>) -> Result<CallToolResult, ErrorData> {
-        self.call(Request::Execute { commands: p.commands }).await
+        self.call(Request::Execute { commands: p.commands, verbose: p.verbose }).await
     }
 
     #[tool(description = "Undo the last change (made by the user or an agent).")]

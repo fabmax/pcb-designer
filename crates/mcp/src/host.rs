@@ -24,7 +24,10 @@ use crate::simulation::{SimJob, SimulateRequest};
 #[derive(Debug)]
 pub enum Request {
     Project,
-    LibraryParts,
+    /// Parts of the open libraries: in short, or with `query` the matching ones in full.
+    LibraryParts {
+        query: Option<String>,
+    },
     ImportParts {
         parts: Vec<Id>,
     },
@@ -44,9 +47,7 @@ pub enum Request {
         refdes: String,
     },
     /// Nets of the schematic.
-    Netlist {
-        include_excluded: bool,
-    },
+    Netlist(NetlistRequest),
     /// Board routing state: ratsnest, shorts, layers, rules.
     Routing,
     /// Design rule check (also marks the violations in the GUI).
@@ -93,6 +94,8 @@ pub enum Request {
     /// Commands as JSON: they may name sheets and pins (see [`resolve_command`]).
     Execute {
         commands: Vec<Value>,
+        /// Answer the ids of all changed objects and the created ones in full.
+        verbose: bool,
     },
     Undo,
     Redo,
@@ -164,6 +167,18 @@ pub enum Request {
         width: u32,
         height: u32,
     },
+}
+
+/// What to answer of the netlist.
+#[derive(Clone, Debug, Default)]
+pub struct NetlistRequest {
+    pub include_excluded: bool,
+    /// Only these nets, by name (with or without the sheet path), and no problems.
+    pub nets: Vec<String>,
+    /// Leave out nets and buses.
+    pub problems_only: bool,
+    /// Pins as objects with reference, name, pads and position.
+    pub positions: bool,
 }
 
 /// A view as an agent names it: the board, or a schematic sheet by id, name or path
@@ -303,14 +318,15 @@ impl Request {
     pub fn describe(&self) -> String {
         match self {
             Request::Project => "read project".into(),
-            Request::LibraryParts => "list library parts".into(),
+            Request::LibraryParts { query: None } => "list library parts".into(),
+            Request::LibraryParts { query: Some(q) } => format!("search library parts for {q:?}"),
             Request::ImportParts { parts } => format!("import {} part(s)", parts.len()),
             Request::UpdateParts { parts } if parts.is_empty() => "update parts".into(),
             Request::UpdateParts { parts } => format!("update {} part(s)", parts.len()),
             Request::ListObjects { .. } => "list objects".into(),
             Request::GetObjects { ids } => format!("read {} object(s)", ids.len()),
             Request::Component { refdes } => format!("read {refdes}"),
-            Request::Netlist { .. } => "read netlist".into(),
+            Request::Netlist(_) => "read netlist".into(),
             Request::ExcludeFindings { keys, include: false, .. } => format!("exclude {} finding(s)", keys.len()),
             Request::ExcludeFindings { keys, include: true, .. } => format!("include {} finding(s)", keys.len()),
             Request::SetCheckSettings(_) => "change check settings".into(),
@@ -326,7 +342,7 @@ impl Request {
             Request::Straighten { .. } => "tidy up connections".into(),
             Request::ExportGerber { .. } => "export Gerber files".into(),
             Request::ExportSchematicPdf => "export the schematic as PDF".into(),
-            Request::Execute { commands } => match &commands[..] {
+            Request::Execute { commands, .. } => match &commands[..] {
                 [one] => one.get("command").and_then(Value::as_str).unwrap_or("command").replace('_', " "),
                 many => format!("{} commands", many.len()),
             },
@@ -364,13 +380,13 @@ impl Request {
     pub fn tool(&self) -> &'static str {
         match self {
             Request::Project => "get_project",
-            Request::LibraryParts => "list_library_parts",
+            Request::LibraryParts { .. } => "list_library_parts",
             Request::ImportParts { .. } => "import_parts",
             Request::UpdateParts { .. } => "update_parts",
             Request::ListObjects { .. } => "list_objects",
             Request::GetObjects { .. } => "get_objects",
             Request::Component { .. } => "get_component",
-            Request::Netlist { .. } => "get_netlist",
+            Request::Netlist(_) => "get_netlist",
             Request::Routing => "get_routing",
             Request::Drc { .. } => "run_drc",
             Request::ExcludeFindings { .. } => "exclude_findings",
@@ -798,9 +814,9 @@ fn respond(request: Request, host: &mut dyn Host) -> Result<Reply, String> {
             }
             summary
         }
-        Request::LibraryParts => {
+        Request::LibraryParts { query } => {
             let refs = host.libraries();
-            let libraries: Vec<Value> = refs.iter().copied().map(library_parts).collect();
+            let libraries: Vec<Value> = refs.iter().filter_map(|lib| library_parts(lib, query.as_deref())).collect();
             let statuses = part_statuses(host.document().project(), &refs);
             let project_parts: Vec<Value> = statuses
                 .iter()
@@ -863,10 +879,10 @@ fn respond(request: Request, host: &mut dyn Host) -> Result<Reply, String> {
             json!(ids.iter().map(|&id| p.get(id)).collect::<Vec<_>>())
         }
         Request::Component { refdes } => component(host.document().project(), &refdes)?,
-        Request::Netlist { include_excluded } => {
+        Request::Netlist(request) => {
             let doc = host.document_mut();
             doc.update_connectivity(false);
-            netlist(doc.project(), doc.connectivity(), include_excluded)
+            netlist(doc.project(), doc.connectivity(), &request)?
         }
         Request::Routing => {
             let doc = host.document_mut();
@@ -1001,7 +1017,7 @@ fn respond(request: Request, host: &mut dyn Host) -> Result<Reply, String> {
                     })?;
             return host.render_scene(&scene, editor, Some(camera), w, h).map(Reply::Png);
         }
-        Request::Execute { commands } => execute_json(host.document_mut(), commands)?,
+        Request::Execute { commands, verbose } => execute_json(host.document_mut(), commands, verbose)?,
         Request::ExcludeFindings { keys, comment, include } => {
             exclude_findings(host.document_mut(), &keys, &comment, include)?
         }
@@ -1010,13 +1026,13 @@ fn respond(request: Request, host: &mut dyn Host) -> Result<Reply, String> {
             let doc = host.document_mut();
             let label = doc.editor().history().undo_label().map(str::to_string).ok_or("nothing to undo")?;
             let changes = doc.undo().unwrap_or_default();
-            json!({ "undone": label, "changes": summarize(&changes) })
+            json!({ "undone": label, "counts": counts(&changes) })
         }
         Request::Redo => {
             let doc = host.document_mut();
             let label = doc.editor().history().redo_label().map(str::to_string).ok_or("nothing to redo")?;
             let changes = doc.redo().unwrap_or_default();
-            json!({ "redone": label, "changes": summarize(&changes) })
+            json!({ "redone": label, "counts": counts(&changes) })
         }
         Request::GetSelection { view } => {
             let view = view.resolve(host.document().project())?;
@@ -1172,19 +1188,61 @@ fn straighten(
     }))
 }
 
-/// Run commands as one undo step. If any fails, the earlier ones are undone.
+/// Run commands as one undo step. If any fails, the earlier ones are undone. Answers
+/// every change ([`full_outcome`]).
 fn execute(doc: &mut DocCore, commands: Vec<Command>) -> Result<Value, String> {
-    run_commands(doc, commands.into_iter().map(Ok).collect())
+    let batch = run_commands(doc, commands.into_iter().map(Ok).collect())?;
+    Ok(full_outcome(doc.project(), &batch))
 }
 
 /// [`execute`] for an agent's commands: each is parsed just before it runs, so it can name
-/// a sheet or a pin an earlier one added.
-fn execute_json(doc: &mut DocCore, commands: Vec<Value>) -> Result<Value, String> {
-    run_commands(doc, commands.into_iter().map(Err).collect())
+/// a sheet or a pin an earlier one added. Answers in short unless `verbose`.
+fn execute_json(doc: &mut DocCore, commands: Vec<Value>, verbose: bool) -> Result<Value, String> {
+    let batch = run_commands(doc, commands.into_iter().map(Err).collect())?;
+    let p = doc.project();
+    Ok(if verbose { full_outcome(p, &batch) } else { outcome(p, &batch) })
+}
+
+/// What a batch did, in short: placed components with the ids later commands need, and
+/// how many objects of each kind changed.
+fn outcome(p: &Project, batch: &editor_core::Batch) -> Value {
+    let mut placed: Vec<Id> = Vec::new();
+    for c in batch.changes.changes.iter().filter(|c| c.is_insert()) {
+        let component = match c.id {
+            ObjectId::Component(id) => Some(id),
+            ObjectId::Symbol(id) => p.schematic.symbols.get(id).map(|s| s.component),
+            _ => None,
+        };
+        placed.extend(component.filter(|id| !placed.contains(id)));
+    }
+    let components: Vec<Value> = placed
+        .iter()
+        .filter_map(|&id| p.schematic.components.get(id))
+        .map(|c| {
+            json!({
+                "refdes": c.refdes,
+                "id": c.id,
+                "symbols": p.schematic.symbols_of(c.id).map(|s| s.id).collect::<Vec<_>>(),
+                "footprint": p.board.footprint_of(c.id).map(|f| f.id),
+            })
+        })
+        .collect();
+    json!({ "executed": batch.labels.len(), "components": components, "counts": counts(&batch.changes) })
+}
+
+/// [`outcome`] with the commands' labels, the ids of all changed objects and the created
+/// objects in full.
+fn full_outcome(p: &Project, batch: &editor_core::Batch) -> Value {
+    let mut out = outcome(p, batch);
+    let inserted = batch.changes.changes.iter().filter(|c| c.is_insert());
+    out["labels"] = json!(batch.labels);
+    out["changes"] = summarize(&batch.changes);
+    out["created"] = json!(inserted.filter_map(|c| p.get(c.id)).collect::<Vec<Object>>());
+    out
 }
 
 /// Commands, parsed (`Ok`) or still JSON (`Err`), as one transaction and one undo step.
-fn run_commands(doc: &mut DocCore, commands: Vec<Result<Command, Value>>) -> Result<Value, String> {
+fn run_commands(doc: &mut DocCore, commands: Vec<Result<Command, Value>>) -> Result<editor_core::Batch, String> {
     if commands.is_empty() {
         return Err("no commands given".into());
     }
@@ -1200,16 +1258,28 @@ fn run_commands(doc: &mut DocCore, commands: Vec<Result<Command, Value>>) -> Res
             })
         }
     });
-    let batch = doc.execute_all(steps).map_err(|e| {
+    doc.execute_all(steps).map_err(|e| {
         let which = if n > 1 { format!("command {} of {n} failed", e.index + 1) } else { "command failed".into() };
         let why = unresolved.take().unwrap_or_else(|| e.error.to_string());
         format!("{which}: {why}. Nothing was changed.")
-    })?;
-    let (all, labels) = (batch.changes, batch.labels);
-    let project = doc.project();
-    // Return created objects in full (agents need their ids and generated refdes).
-    let created: Vec<Object> = all.changes.iter().filter(|c| c.is_insert()).filter_map(|c| project.get(c.id)).collect();
-    Ok(json!({ "executed": labels, "changes": summarize(&all), "created": created }))
+    })
+}
+
+/// How many objects of each kind changed.
+fn counts(changes: &ChangeSet) -> Value {
+    let count = |f: fn(&editor_core::Change) -> bool| -> std::collections::BTreeMap<String, usize> {
+        let mut out = std::collections::BTreeMap::new();
+        for c in changes.changes.iter().filter(|c| f(c)) {
+            let kind = serde_json::to_value(c.id.kind()).ok().and_then(|k| k.as_str().map(str::to_string));
+            *out.entry(kind.unwrap_or_default()).or_default() += 1;
+        }
+        out
+    };
+    json!({
+        "inserted": count(|c| c.is_insert()),
+        "updated": count(|c| !c.is_insert() && !c.is_remove()),
+        "removed": count(|c| c.is_remove()),
+    })
 }
 
 fn summarize(changes: &ChangeSet) -> Value {
@@ -1284,9 +1354,20 @@ fn sheet_summary(p: &Project, s: &Sheet) -> Value {
     v
 }
 
-fn library_parts(lib: &Library) -> Value {
-    let parts: Vec<Value> = lib.parts.iter().map(|part| part_details(lib, part)).collect();
-    json!({ "library": lib.name, "parts": parts })
+/// The parts of `lib`: name and description, or with a `query` the details of those with
+/// all its words in name, description or category (`None` when there are none).
+fn library_parts(lib: &Library, query: Option<&str>) -> Option<Value> {
+    let Some(query) = query else {
+        let short = |p: &Part| json!({ "id": p.id, "name": p.name, "description": p.description });
+        return Some(json!({ "library": lib.name, "parts": lib.parts.iter().map(short).collect::<Vec<_>>() }));
+    };
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let matches = |p: &&Part| {
+        let text = format!("{} {} {}", p.name, p.description, p.category).to_lowercase();
+        words.iter().all(|w| text.contains(w))
+    };
+    let parts: Vec<Value> = lib.parts.iter().filter(matches).map(|p| part_details(lib, p)).collect();
+    (!parts.is_empty()).then(|| json!({ "library": lib.name, "parts": parts }))
 }
 
 /// What placing a part of `lib` takes: ids, the pin names of each unit and the variants.
@@ -1489,15 +1570,64 @@ fn exclude_findings(doc: &mut DocCore, keys: &[String], comment: &str, include: 
     Ok(json!({ "changed": changed, "keys": keys, "excluded": !include }))
 }
 
-fn netlist(project: &Project, c: &editor_core::connectivity::Connectivity, include_excluded: bool) -> Value {
+/// How the netlist names pins: `U3.QA`, or by the pad where the name alone fits several of
+/// the component's pins. Always what `query::find_pin` finds the pin by, where one exists.
+struct PinNames<'a>(std::collections::HashMap<(Id, &'a str), usize>);
+
+impl<'a> PinNames<'a> {
+    fn new(c: &'a editor_core::connectivity::Connectivity) -> Self {
+        let mut uses = std::collections::HashMap::new();
+        for p in c.nets.iter().flat_map(|n| &n.pins) {
+            let pads = p.pads.iter().filter(|&pad| *pad != p.pin_name);
+            for name in std::iter::once(&p.pin_name).chain(pads) {
+                *uses.entry((p.component, name.as_str())).or_default() += 1;
+            }
+        }
+        PinNames(uses)
+    }
+
+    fn of(&self, p: &'a editor_core::connectivity::NetPin) -> String {
+        let mut names = std::iter::once(&p.pin_name).chain(&p.pads);
+        let unique = names.find(|n| self.0.get(&(p.component, n.as_str())) == Some(&1));
+        format!("{}.{}", p.refdes, unique.unwrap_or(&p.pin_name))
+    }
+}
+
+fn netlist(
+    project: &Project,
+    c: &editor_core::connectivity::Connectivity,
+    request: &NetlistRequest,
+) -> Result<Value, String> {
+    if request.problems_only && !request.nets.is_empty() {
+        return Err("give nets or problems_only, not both".into());
+    }
+    let names = PinNames::new(c);
+    // "OUT" is every sheet's /…/OUT, "/OUT" the root sheet's.
+    let is_named = |net: &str, wanted: &str| net == wanted || net.rsplit('/').next() == Some(wanted);
+    let listed = |n: &&editor_core::connectivity::Net| {
+        if request.nets.is_empty() {
+            n.pins.len() > 1 || n.named
+        } else {
+            request.nets.iter().any(|w| is_named(&n.name, w))
+        }
+    };
+    if let Some(missing) = request.nets.iter().find(|w| !c.netlist().any(|n| is_named(&n.name, w))) {
+        return Err(format!("no net {missing:?} with pins"));
+    }
     let nets: Vec<Value> = c
         .netlist()
-        .filter(|n| n.pins.len() > 1 || n.named)
+        .filter(listed)
         .map(|n| {
             let pins: Vec<Value> = n
                 .pins
                 .iter()
-                .map(|p| json!({ "ref": p.refdes, "pin": p.pin_name, "pads": p.pads, "pos": p.pos }))
+                .map(|p| {
+                    if request.positions {
+                        json!({ "ref": p.refdes, "pin": p.pin_name, "pads": p.pads, "pos": p.pos })
+                    } else {
+                        json!(names.of(p))
+                    }
+                })
                 .collect();
             let mut net = json!({ "name": n.name, "pins": pins });
             if !n.sheet_pins.is_empty() {
@@ -1512,8 +1642,13 @@ fn netlist(project: &Project, c: &editor_core::connectivity::Connectivity, inclu
         })
         .collect();
     let open: std::collections::HashSet<(Id, Id)> = c.unconnected.iter().map(|&(s, p, _)| (s, p)).collect();
-    let unconnected: Vec<String> =
-        c.nets.iter().flat_map(|n| &n.pins).filter(|p| open.contains(&(p.symbol, p.pin))).map(|p| p.label()).collect();
+    let unconnected: Vec<String> = c
+        .nets
+        .iter()
+        .flat_map(|n| &n.pins)
+        .filter(|p| open.contains(&(p.symbol, p.pin)))
+        .map(|p| names.of(p))
+        .collect();
     let buses: Vec<Value> = c
         .buses
         .iter()
@@ -1523,7 +1658,8 @@ fn netlist(project: &Project, c: &editor_core::connectivity::Connectivity, inclu
                 .iter()
                 .map(|m| {
                     let net = c.member_net(project, b, m);
-                    let pins: Vec<String> = net.map(|n| n.pins.iter().map(|p| p.label()).collect()).unwrap_or_default();
+                    let pins: Vec<String> =
+                        net.map(|n| n.pins.iter().map(|p| names.of(p)).collect()).unwrap_or_default();
                     json!({ "name": m, "net": net.map(|n| n.name.as_str()), "pins": pins })
                 })
                 .collect();
@@ -1536,17 +1672,24 @@ fn netlist(project: &Project, c: &editor_core::connectivity::Connectivity, inclu
         })
         .collect();
     let problems: Vec<&editor_core::connectivity::Problem> =
-        c.problems.iter().filter(|p| include_excluded || !p.excluded).collect();
+        c.problems.iter().filter(|p| request.include_excluded || !p.excluded).collect();
     let count = |s: Severity| c.problems.iter().filter(|p| !p.excluded && p.severity == s).count();
-    json!({
-        "nets": nets,
-        "buses": buses,
-        "unconnected_pins": unconnected,
-        "problems": problems,
+    let mut out = json!({
         "errors": count(Severity::Error),
         "warnings": count(Severity::Warning),
         "excluded": c.problems.iter().filter(|p| p.excluded).count(),
-    })
+    });
+    if !request.problems_only {
+        out["nets"] = json!(nets);
+    }
+    if request.nets.is_empty() {
+        if !request.problems_only {
+            out["buses"] = json!(buses);
+        }
+        out["unconnected_pins"] = json!(unconnected);
+        out["problems"] = json!(problems);
+    }
+    Ok(out)
 }
 
 fn routing(p: &Project, c: &editor_core::copper::BoardConnectivity) -> Value {
