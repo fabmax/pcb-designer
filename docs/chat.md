@@ -29,9 +29,10 @@ haven't seen. The panel's button in the bar has a dot for the last two as well.
 ## Messages
 
 Enter sends, Shift+Enter starts a new line. While the agent works, the send button stops
-it. Below the text are the menus for the model, the effort and the mode (what the agent may
-do without asking), as far as the agent offers them; your choices are kept for its next
-sessions. The percentage is how much of the model's memory the conversation fills.
+it. **Agent settings** below the text has the model, the effort, the mode (what the agent may
+do without asking) and whatever else the agent offers; your choices are kept for its next
+sessions. The ring next to the send button shows how much of the model's memory the
+conversation fills; point at it for the numbers.
 
 The agent's thoughts and tool calls are single lines: click one for its details. When the
 agent asks for a permission, the call opens with the buttons to answer it.

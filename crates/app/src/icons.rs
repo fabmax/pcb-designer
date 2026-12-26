@@ -129,6 +129,10 @@ icons! {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Think => "tabler/brain",
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Model => "tabler/cpu",
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Mode => "tabler/shield-check",
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Terminal => "tabler/terminal-2",
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Web => "tabler/world",

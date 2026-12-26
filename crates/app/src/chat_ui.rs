@@ -641,22 +641,19 @@ impl ChatView {
             let filled = !draft.trim().is_empty();
             ui.add_space(2.0);
             let usage = chat.usage.filter(|(u, s)| *u > 0 && *s > 0);
-            let row = ui.horizontal_wrapped(|ui| {
-                ui.set_max_width(ui.available_width() - if usage.is_some() { 66.0 } else { 32.0 });
-                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            let row = ui.horizontal(|ui| {
+                ui.set_min_height(26.0);
                 ui.add_enabled_ui(ready && !matches!(chat.state, ChatState::Failed(_)), |ui| {
-                    choosers(ui, &chat.choices, ops);
+                    choices_menu(ui, &chat.choices, ops);
                 });
             });
             let corner = egui::pos2(ui.max_rect().right(), row.response.rect.bottom().max(ui.min_rect().bottom()));
             let button = egui::Rect::from_min_max(corner - vec2(26.0, 26.0), corner);
             if let Some((used, size)) = usage {
+                let ring = egui::Rect::from_center_size(button.left_center() - vec2(17.0, 0.0), vec2(22.0, 22.0));
                 let percent = (used * 100).div_ceil(size);
-                let at = button.left_center() - vec2(6.0, 0.0);
-                let font = egui::FontId::proportional(12.0);
-                let align = egui::Align2::RIGHT_CENTER;
-                let rect = ui.painter().text(at, align, format!("{percent} %"), font, theme::text_dim());
-                ui.interact(rect, id.with("usage"), Sense::hover()).on_hover_text(format!(
+                usage_ring(ui, ring.center(), used as f32 / size as f32);
+                ui.interact(ring, id.with("usage"), Sense::hover()).on_hover_text(format!(
                     "The conversation fills {percent} % of what the model can take in ({used} of {size} tokens)"
                 ));
             }
@@ -939,50 +936,117 @@ fn diff_lines<'a>(old: &'a str, new: &'a str) -> Vec<(char, &'a str)> {
     out
 }
 
-/// The menus for model, effort and mode, and one for the rest.
-fn choosers(ui: &mut Ui, choices: &[Choice], ops: &mut Vec<Op>) {
-    for kind in [ChoiceKind::Model, ChoiceKind::Effort, ChoiceKind::Mode] {
-        if let Some(c) = choices.iter().find(|c| c.kind == kind) {
-            let tip = c.description.clone().unwrap_or_else(|| c.name.clone());
-            let button = egui::Button::new(RichText::new(short(c.current_name())).size(12.5)).right_text("▼");
-            menu(ui, button, &tip, |ui| picks(ui, c, ops));
+/// How full the model's context is: a ring that fills clockwise from the top.
+fn usage_ring(ui: &Ui, center: egui::Pos2, part: f32) {
+    let (radius, width) = (7.0, 3.5);
+    let part = part.clamp(0.02, 1.0);
+    let color = match part {
+        p if p >= 0.9 => theme::error(),
+        p if p >= 0.75 => theme::warn(),
+        _ => theme::success(),
+    };
+    let track = theme::text_dim().gamma_multiply(0.25);
+    ui.painter().circle_stroke(center, radius, egui::Stroke::new(width, track));
+    let steps = (part * 48.0).ceil().max(2.0) as usize;
+    let at = |i: usize| {
+        let angle = std::f32::consts::TAU * part * i as f32 / steps as f32;
+        center + radius * vec2(angle.sin(), -angle.cos())
+    };
+    ui.painter().line((0..=steps).map(at).collect(), egui::Stroke::new(width, color));
+}
+
+/// The "Agent settings" button: its menu has a line for each choice (model, effort, mode,
+/// then the agent's others). It stays open, to change several.
+fn choices_menu(ui: &mut Ui, choices: &[Choice], ops: &mut Vec<Op>) {
+    if choices.is_empty() {
+        return;
+    }
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let g = ui.painter().layout_no_wrap("Agent settings".into(), font, Color32::PLACEHOLDER);
+    let (rect, r) = ui.allocate_exact_size(vec2(g.size().x + 32.0, 26.0), Sense::click());
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&r));
+    let color = if r.hovered() || open { ui.visuals().widgets.inactive.text_color() } else { theme::text_dim() };
+    if r.hovered() || open {
+        ui.painter().rect_filled(rect, 6.0, ui.visuals().widgets.inactive.weak_bg_fill);
+    }
+    let icon = egui::Rect::from_center_size(rect.left_center() + vec2(13.0, 0.0), vec2(16.0, 16.0));
+    icons::paint(ui.painter(), icon, Icon::Properties, color);
+    ui.painter().galley(egui::pos2(rect.left() + 25.0, rect.center().y - g.size().y / 2.0), g, color);
+    egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        ui.set_width(250.0);
+        let kinds = [ChoiceKind::Model, ChoiceKind::Effort, ChoiceKind::Mode, ChoiceKind::Other];
+        for c in kinds.iter().flat_map(|k| choices.iter().filter(move |c| c.kind == *k)) {
+            choice_row(ui, c, ops);
+        }
+    });
+    // What is set, without opening it.
+    let set = |c: &Choice| format!("{}: {}", choice_label(c), c.current_name());
+    r.on_hover_text(choices.iter().map(set).collect::<Vec<_>>().join("\n"));
+}
+
+/// The same words for every agent, else the agent's own.
+fn choice_label(c: &Choice) -> &str {
+    match c.kind {
+        ChoiceKind::Model => "Model",
+        ChoiceKind::Effort => "Effort",
+        ChoiceKind::Mode => "Mode",
+        ChoiceKind::Other => &c.name,
+    }
+}
+
+/// A line of the menu: icon, label and the current value; its options are a submenu, a
+/// switch changes with a click.
+fn choice_row(ui: &mut Ui, c: &Choice, ops: &mut Vec<Op>) {
+    use egui::containers::menu::{MenuState, SubMenu, SubMenuButton};
+    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+    let open = MenuState::from_ui(ui, |s, _| s.open_item == Some(SubMenu::id_from_widget_id(r.id)));
+    if r.hovered() || open {
+        ui.painter().rect_filled(rect, 4.0, ui.visuals().widgets.hovered.weak_bg_fill);
+    }
+    let icon = match c.kind {
+        ChoiceKind::Model => Some(Icon::Model),
+        ChoiceKind::Effort => Some(Icon::Think),
+        ChoiceKind::Mode => Some(Icon::Mode),
+        ChoiceKind::Other => None,
+    };
+    let (y, dim) = (rect.center().y, theme::text_dim());
+    if let Some(icon) = icon {
+        let at = egui::Rect::from_center_size(egui::pos2(rect.left() + 14.0, y), vec2(16.0, 16.0));
+        icons::paint(ui.painter(), at, icon, dim);
+    }
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let color = ui.visuals().widgets.inactive.text_color();
+    let label = one_line(ui, choice_label(c), font.clone(), color, 110.0);
+    let left = rect.left() + 28.0;
+    let room = rect.right() - 22.0 - (left + label.size().x + 10.0);
+    ui.painter().galley(egui::pos2(left, y - label.size().y / 2.0), label, color);
+    let end = egui::Rect::from_center_size(egui::pos2(rect.right() - 11.0, y), vec2(16.0, 16.0));
+    match &c.value {
+        ChoiceValue::One { .. } => {
+            let value = one_line(ui, c.current_name(), font, dim, room);
+            let at = egui::pos2(rect.right() - 22.0 - value.size().x, y - value.size().y / 2.0);
+            ui.painter().galley(at, value, dim);
+            ui.painter().add(SubMenuButton::arrow_shape(end, dim));
+            SubMenu::new().show(ui, &r, |ui| {
+                ui.set_max_width(280.0);
+                egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| picks(ui, c, ops));
+            });
+        }
+        ChoiceValue::Switch(on) => {
+            let mark = egui::Rect::from_center_size(end.center(), vec2(14.0, 14.0));
+            ui.painter().rect_stroke(mark, 3.0, egui::Stroke::new(1.0, dim), egui::StrokeKind::Inside);
+            if *on {
+                ui.painter().rect_filled(mark, 3.0, theme::accent());
+                icons::paint(ui.painter(), mark.shrink(1.0), Icon::Check, Color32::WHITE);
+            }
+            if r.clicked() {
+                ops.push(Op::Choose { id: c.id.clone(), value: (!on).to_string(), kind: c.kind });
+            }
         }
     }
-    let others: Vec<&Choice> = choices.iter().filter(|c| c.kind == ChoiceKind::Other).collect();
-    if !others.is_empty() {
-        menu(ui, egui::Button::new("…"), "More options", |ui| {
-            for (i, c) in others.into_iter().enumerate() {
-                if i > 0 {
-                    ui.separator();
-                }
-                match &c.value {
-                    ChoiceValue::Switch(on) => {
-                        let mut on = *on;
-                        let r = ui.checkbox(&mut on, &c.name);
-                        if r.on_hover_text(c.description.as_deref().unwrap_or_default()).changed() {
-                            ops.push(Op::Choose { id: c.id.clone(), value: on.to_string(), kind: c.kind });
-                        }
-                    }
-                    ChoiceValue::One { .. } => {
-                        ui.label(RichText::new(&c.name).color(theme::text_dim()));
-                        picks(ui, c, ops);
-                    }
-                }
-            }
-        });
+    if let Some(d) = c.description.as_deref().filter(|d| !open && !d.is_empty()) {
+        r.on_hover_text(d);
     }
-}
-
-fn menu(ui: &mut Ui, button: egui::Button<'_>, tip: &str, add: impl FnOnce(&mut Ui)) {
-    let (r, _) = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
-        ui.set_max_width(280.0);
-        egui::ScrollArea::vertical().max_height(360.0).show(ui, add);
-    });
-    r.on_hover_text(tip);
-}
-
-fn short(name: &str) -> String {
-    if name.chars().count() <= 20 { name.to_string() } else { name.chars().take(19).chain(['…']).collect() }
 }
 
 fn picks(ui: &mut Ui, c: &Choice, ops: &mut Vec<Op>) {
@@ -998,11 +1062,8 @@ fn picks(ui: &mut Ui, c: &Choice, ops: &mut Vec<Op>) {
             Some(d) => r.on_hover_text(d),
             None => r,
         };
-        if r.clicked() {
-            if p.id != *current {
-                ops.push(Op::Choose { id: c.id.clone(), value: p.id.clone(), kind: c.kind });
-            }
-            ui.close();
+        if r.clicked() && p.id != *current {
+            ops.push(Op::Choose { id: c.id.clone(), value: p.id.clone(), kind: c.kind });
         }
     }
 }
