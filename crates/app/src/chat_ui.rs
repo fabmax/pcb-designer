@@ -1099,23 +1099,18 @@ fn usage_ring(ui: &Ui, center: egui::Pos2, part: f32) {
     ui.painter().line((0..=steps).map(at).collect(), egui::Stroke::new(width, color));
 }
 
-/// The "Agent settings" button: its menu has a line for each choice (model, effort, mode,
+/// The agent settings' icon button: its menu has a line for each choice (model, effort, mode,
 /// then the agent's others). It stays open, to change several.
 fn choices_menu(ui: &mut Ui, choices: &[Choice], ops: &mut Vec<Op>) {
     if choices.is_empty() {
         return;
     }
-    let font = egui::TextStyle::Button.resolve(ui.style());
-    let g = ui.painter().layout_no_wrap("Agent settings".into(), font, Color32::PLACEHOLDER);
-    let (rect, r) = ui.allocate_exact_size(vec2(g.size().x + 32.0, 26.0), Sense::click());
-    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&r));
-    let color = if r.hovered() || open { ui.visuals().widgets.inactive.text_color() } else { theme::text_dim() };
-    if r.hovered() || open {
-        ui.painter().rect_filled(rect, 6.0, ui.visuals().widgets.inactive.weak_bg_fill);
+    // As `icon_button`, but lit while its menu is open.
+    let (rect, r) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+    if r.hovered() || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&r)) {
+        ui.painter().rect_filled(rect, 6.0, ui.visuals().widgets.hovered.weak_bg_fill);
     }
-    let icon = egui::Rect::from_center_size(rect.left_center() + vec2(13.0, 0.0), vec2(16.0, 16.0));
-    icons::paint(ui.painter(), icon, Icon::Properties, color);
-    ui.painter().galley(egui::pos2(rect.left() + 25.0, rect.center().y - g.size().y / 2.0), g, color);
+    icons::paint(ui.painter(), rect.shrink(4.0), Icon::Properties, theme::text_dim());
     egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         ui.set_width(250.0);
         let kinds = [ChoiceKind::Model, ChoiceKind::Effort, ChoiceKind::Mode, ChoiceKind::Other];
@@ -1125,7 +1120,8 @@ fn choices_menu(ui: &mut Ui, choices: &[Choice], ops: &mut Vec<Op>) {
     });
     // What is set, without opening it.
     let set = |c: &Choice| format!("{}: {}", choice_label(c), c.current_name());
-    r.on_hover_text(choices.iter().map(set).collect::<Vec<_>>().join("\n"));
+    let lines = choices.iter().map(set).collect::<Vec<_>>().join("\n");
+    r.on_hover_text(format!("Agent settings\n{lines}"));
 }
 
 /// The same words for every agent, else the agent's own.

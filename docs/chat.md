@@ -29,11 +29,11 @@ haven't seen. The panel's button in the bar has a dot for the last two as well.
 
 ## Messages
 
-Enter sends, Shift+Enter starts a new line. While the agent works, the send button stops
-it. **Agent settings** below the text has the model, the effort, the mode (what the agent may
-do without asking) and whatever else the agent offers; your choices are kept for its next
-sessions. The ring next to the send button shows how much of the model's memory the
-conversation fills; point at it for the numbers.
+Enter sends, Shift+Enter starts a new line. While the agent works, the send button stops it.
+The **agent settings** (the sliders below the text) have the model, the effort, the mode
+(what the agent may do without asking) and whatever else the agent offers; your choices are
+kept for its next sessions. The ring next to the send button shows how much of the model's
+memory the conversation fills; point at it for the numbers.
 
 To attach an image or a file, click the paperclip, drop the file on the window while the
 chat is open, or paste a screenshot (⌘V) into the message field. Attachments show above the
