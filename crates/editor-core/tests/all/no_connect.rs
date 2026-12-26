@@ -120,3 +120,22 @@ fn flags_move_and_go_with_their_symbol() {
     ed.execute(Command::Delete { ids: vec![ObjectId::Symbol(r1), ObjectId::NoConnect(f)] }).unwrap();
     assert!(ed.project().schematic.no_connects.len() == 1);
 }
+
+#[test]
+fn flags_go_with_their_component() {
+    let mut ed = editor();
+    let (r1, a, b) = resistor(&mut ed, 0.0);
+    let (_, other, _) = resistor(&mut ed, 30.0);
+    flag(&mut ed, a);
+    let kept = flag(&mut ed, other);
+    ed.execute(Command::AddPowerFlag { sheet: None, pos: b, rotation: Angle::ZERO }).unwrap();
+    let component = ed.project().schematic.symbols.get(r1).unwrap().component;
+
+    let before = files(ed.project());
+    ed.execute(Command::Delete { ids: vec![ObjectId::Component(component)] }).unwrap();
+    let s = &ed.project().schematic;
+    assert_eq!(s.no_connects.iter().map(|n| n.id).collect::<Vec<_>>(), [kept]);
+    assert_eq!(s.power_flags.len(), 0);
+    ed.undo();
+    assert_eq!(files(ed.project()), before);
+}

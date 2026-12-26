@@ -1946,8 +1946,12 @@ fn raise_number(name: &str, by: u32) -> String {
     }
 }
 
-/// Remove a symbol and its texts.
+/// Remove a symbol, its texts and the flags on its pins.
 fn remove_symbol(tx: &mut Transaction, symbol: Id) -> Result<(), CommandError> {
+    // Before the symbol: its pins say which they are.
+    for flag in flags_on_pins(tx.project(), symbol) {
+        tx.remove(flag)?;
+    }
     let fields: Vec<Id> = tx.project().schematic.fields.iter().filter(|f| f.symbol == symbol).map(|f| f.id).collect();
     for f in fields {
         tx.remove(ObjectId::SymbolField(f))?;
@@ -2345,9 +2349,6 @@ fn delete(tx: &mut Transaction, ids: &[ObjectId]) -> Result<(), CommandError> {
             ObjectId::Component(c) => delete_component(tx, c)?,
             ObjectId::Symbol(s) => {
                 let component = tx.project().schematic.symbols.get(s).unwrap().component;
-                for flag in flags_on_pins(tx.project(), s) {
-                    tx.remove(flag)?;
-                }
                 remove_symbol(tx, s)?;
                 // A component without any placed unit is removed with its last symbol.
                 if tx.project().schematic.symbols_of(component).next().is_none() {
