@@ -1090,13 +1090,16 @@ fn usage_ring(ui: &Ui, center: egui::Pos2, part: f32) {
         _ => theme::success(),
     };
     let track = theme::text_dim().gamma_multiply(0.25);
-    ui.painter().circle_stroke(center, radius, egui::Stroke::new(width, track));
-    let steps = (part * 48.0).ceil().max(2.0) as usize;
-    let at = |i: usize| {
-        let angle = std::f32::consts::TAU * part * i as f32 / steps as f32;
+    let at = |turn: f32| {
+        let angle = std::f32::consts::TAU * turn;
         center + radius * vec2(angle.sin(), -angle.cos())
     };
-    ui.painter().line((0..=steps).map(at).collect(), egui::Stroke::new(width, color));
+    // Both as lines, whose stroke is centred on the radius: `circle_stroke` puts it outside.
+    let ring = (0..48).map(|i| at(i as f32 / 48.0)).collect();
+    ui.painter().add(egui::Shape::closed_line(ring, egui::Stroke::new(width, track)));
+    let steps = (part * 48.0).ceil().max(2.0) as usize;
+    let arc = (0..=steps).map(|i| at(part * i as f32 / steps as f32)).collect();
+    ui.painter().line(arc, egui::Stroke::new(width, color));
 }
 
 /// The agent settings' icon button: its menu has a line for each choice (model, effort, mode,
