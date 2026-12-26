@@ -101,7 +101,8 @@ field wraps in the panel; only its line breaks start new lines in the frame.
   (bar, arrow, circle, ground bar, ground, signal ground, chassis, protective earth) in
   Properties (while the tool is active or the port selected), or leave it on Auto, which goes by the name: GND,
   AGND, … get a ground bar, EARTH the ground bars, CHASSIS and PE theirs, and supplies
-  (+5V, VCC) an arrow.
+  (+5V, VCC) an arrow. Ports and power flags are on the **Power symbols** layer of the
+  layer menu, apart from the net labels.
 - **Pins** connect only through wires; there are no hidden pins. Messages lists pins left
   unconnected; mark the ones open on purpose with a **no-connect flag** (tool bar, Q): an
   X on the pin end, which moves and is deleted with its symbol.

@@ -107,6 +107,9 @@ struct SchLayers {
     pins: RLayer,
     /// The pads each pin connects to, on placed components.
     pin_text: RLayer,
+    /// Power ports (with their names) and flags: under the wires and junction dots, as
+    /// the pins are.
+    power: RLayer,
     wires: RLayer,
     labels: RLayer,
     text: RLayer,
@@ -337,6 +340,7 @@ impl View {
                     body: scene.add_layer("Symbols"),
                     pins: scene.add_layer("Pins"),
                     pin_text: scene.add_layer("Pad names"),
+                    power: scene.add_layer("Power symbols"),
                     wires: scene.add_layer("Wires"),
                     labels: scene.add_layer("Labels"),
                     text: scene.add_layer("Text"),
@@ -416,6 +420,7 @@ impl View {
                 e(l.body, Some(p.sch_body), 0),
                 e(l.pins, Some(p.sch_pin), 0),
                 e(l.pin_text, Some(p.sch_pin_text), 0),
+                e(l.power, Some(p.sch_power), 1),
                 e(l.wires, Some(p.sch_wire), 1),
                 e(l.labels, Some(p.sch_label), 1),
                 e(l.text, Some(p.sch_text), 1),
@@ -2200,9 +2205,9 @@ fn draw_power_flag(pos: Point, rotation: Angle, l: &SchLayers, p: &mut Painter) 
     let h = POWER_FLAG_HEIGHT;
     let pts = [(0.0, 0.0), (0.0, h), (1.8, h - 0.6), (0.0, h - 1.2)];
     for w in pts.windows(2) {
-        p.line(l.labels, t.point(Point::mm(w[0].0, w[0].1)), t.point(Point::mm(w[1].0, w[1].1)), WIRE_WIDTH, c);
+        p.line(l.power, t.point(Point::mm(w[0].0, w[0].1)), t.point(Point::mm(w[1].0, w[1].1)), WIRE_WIDTH, c);
     }
-    p.fill(l.labels, pts[1..].iter().map(|&(x, y)| t.point(Point::mm(x, y))), c.with_alpha(0x60));
+    p.fill(l.power, pts[1..].iter().map(|&(x, y)| t.point(Point::mm(x, y))), c.with_alpha(0x60));
 }
 
 /// Half the height of a global or hierarchical label's outline, in mm.
@@ -2211,7 +2216,8 @@ const LABEL_HALF_HEIGHT: f64 = 1.0;
 fn draw_label(lab: &NetLabel, l: &SchLayers, p: &mut Painter) {
     let t = Transform::new(lab.pos, lab.rotation, false);
     let line = |p: &mut Painter, a: (f64, f64), b: (f64, f64), color: Color| {
-        p.line(l.labels, t.point(Point::mm(a.0, a.1)), t.point(Point::mm(b.0, b.1)), WIRE_WIDTH, color)
+        let layer = if lab.kind == LabelKind::Power { l.power } else { l.labels };
+        p.line(layer, t.point(Point::mm(a.0, a.1)), t.point(Point::mm(b.0, b.1)), WIRE_WIDTH, color)
     };
     match lab.kind {
         LabelKind::Local => {
@@ -2269,7 +2275,7 @@ fn draw_label(lab: &NetLabel, l: &SchLayers, p: &mut Painter) {
                     fill: false,
                     dash: None,
                 };
-                p.shape(l.labels, &shape, c, None);
+                p.shape(l.power, &shape, c, None);
             };
             let style = lab.power_style();
             // Where the name goes: past the glyph's far end.
@@ -2331,7 +2337,7 @@ fn draw_label(lab: &NetLabel, l: &SchLayers, p: &mut Painter) {
             let text = Text::new(lab.name.clone(), Point::mm(0.0, text_y), 1_270_000)
                 .aligned(HAlign::Center, v)
                 .transformed(&t);
-            p.text(l.labels, &text, c, &|s| s.to_string(), true);
+            p.text(l.power, &text, c, &|s| s.to_string(), true);
         }
     }
 }

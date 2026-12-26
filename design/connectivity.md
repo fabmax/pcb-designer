@@ -11,7 +11,8 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
   local and hierarchical ones on their sheet, global and power ones on all sheets
   (`LabelKind::is_global`). There are no hidden pins: pins connect only by wire. Junction
   dots and unconnected-pin rings are drawn automatically; power ports and flags count like
-  pins for the dots (they have a stem), other labels don't.
+  pins for the dots (they have a stem), other labels don't. They also have a view layer of
+  their own (Power symbols), under the wires so that the dots cover the stems.
 - **Net names** as in KiCad: power, then global, then local, then hierarchical as `{sheet
   path}/{name}` (`/A`, `/Power/A`; `Schematic::sheet_path`), fewest `/` first, else
   `Net-(R1-1)`. Gotcha: local nets are `/NAME`; tests that only need a named net use

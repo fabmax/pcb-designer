@@ -2,7 +2,7 @@
 
 use editor_core::Command;
 use editor_core::query::footprint_of_instance;
-use model::{LayerId, ObjectId, mm};
+use model::{Angle, LabelKind, LabelShape, LayerId, ObjectId, Point, mm};
 use view::demo::demo_project;
 use view::view::LayerFocus;
 use view::{Document, ViewId};
@@ -220,4 +220,46 @@ fn active_copper_filters_and_prioritizes_hit_testing() {
         .unwrap();
     assert!(!doc.view(ViewId::Board).hits(doc.project(), smd.pos, mm(1.0)).contains(&ObjectId::Footprint(smd.id)));
     assert!(doc.view(ViewId::Board).hits(doc.project(), tht.pos, mm(1.0)).contains(&ObjectId::Footprint(tht.id)));
+}
+
+/// The junction dot at a power port or flag covers its stem's end, as at a pin (in
+/// prints too). They have a layer of their own, apart from the net labels.
+#[test]
+fn junction_dots_cover_the_stems_of_power_ports_and_flags() {
+    let mut doc = Document::new(demo_project());
+    let root = doc.root();
+    let sheet = root.sheet();
+    let at = |x: f64, y: f64| Point::mm(200.0 + x, 200.0 + y);
+    doc.execute(Command::AddWire { sheet, points: vec![at(-10.16, 0.0), at(0.0, 0.0), at(0.0, -10.16)] }).unwrap();
+    doc.execute(Command::AddPowerFlag { sheet, pos: at(0.0, 0.0), rotation: Angle::ZERO }).unwrap();
+    doc.execute(Command::AddLabel {
+        sheet,
+        pos: at(0.0, 0.0),
+        name: "+5V".into(),
+        kind: LabelKind::Power,
+        shape: LabelShape::default(),
+        style: None,
+        rotation: Angle::ZERO,
+    })
+    .unwrap();
+    doc.current_connectivity();
+    let c = doc.connectivity().clone();
+    doc.view_mut(root).set_connectivity(&c);
+
+    let pal = view::style::Style::default();
+    let (power, dot) = (pal.pal().sch_power, pal.pal().sch_junction);
+    let here = |i: &render::Instance| i.p0 == [200.0, 200.0];
+    let view = doc.view(root);
+    let drawn = view.drawing();
+    let stems: Vec<usize> = (0..drawn.len()).filter(|&i| here(&drawn[i]) && drawn[i].color == power).collect();
+    let dots: Vec<usize> = (0..drawn.len()).filter(|&i| here(&drawn[i]) && drawn[i].color == dot).collect();
+    assert!(stems.len() >= 2, "the port's and the flag's: {stems:?}");
+    let last_dot = dots.iter().filter(|&&i| drawn[i].kind == render::Instance::circle([0.0; 2], 1.0, dot).kind).max();
+    assert!(last_dot.is_some_and(|d| stems.iter().all(|s| s < d)), "{stems:?} {dots:?}");
+
+    // Everything in the power colour, the port's name included, is on that layer.
+    for i in view.user_layers() {
+        let any = view.scene.instances(i).iter().any(|i| i.color == power);
+        assert_eq!(any, view.scene.layer(i).name == "Power symbols", "{}", view.scene.layer(i).name);
+    }
 }
