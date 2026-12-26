@@ -31,7 +31,8 @@ fn host() -> HeadlessHost {
 }
 
 fn pin(host: &HeadlessHost, reference: &str) -> (Id, Point) {
-    editor_core::query::find_pin(host.document().project(), reference, None).unwrap()
+    let end = editor_core::query::find_pin(host.document().project(), reference, None).unwrap();
+    (end.sheet, end.pos)
 }
 
 #[test]
@@ -96,4 +97,59 @@ fn a_name_several_units_have_needs_the_pad() {
     let e = execute(&mut host, json!([{ "command": "add_no_connect", "pos": "U101.OUT" }])).unwrap_err();
     assert!(e.contains("fits several pins") && e.contains("pad 1 ") && e.contains("pad 7 "), "{e}");
     execute(&mut host, json!([{ "command": "add_no_connect", "pos": "U101.7" }])).unwrap();
+}
+
+#[test]
+fn a_label_on_a_pin_runs_away_from_the_symbol() {
+    let mut host = host();
+    let label = |pos: Value, name: &str| json!({ "command": "add_label", "pos": pos, "name": name });
+    let mut fixed = label(json!("R101.1"), "FIXED");
+    fixed["rotation"] = json!(0);
+    let mut ground = label(json!("R101.2"), "RAIL");
+    ground["kind"] = json!("power");
+    let apart = json!({ "pin": "R101.1", "offset": [0, 2_540_000] });
+    let at = json!([1_270_000, 1_270_000]);
+    let labels = json!([
+        label(json!("R101.1"), "ONE"),
+        label(json!("R101.2"), "TWO"),
+        label(apart, "APART"),
+        label(at, "PLAIN"),
+        fixed,
+        ground
+    ]);
+    execute(&mut host, labels).unwrap();
+    let rotation = |name: &str| {
+        let labels = &host.document().project().schematic.labels;
+        labels.iter().find(|l| l.name == name).unwrap().rotation.degrees()
+    };
+    let pins = [pin(&host, "R101.1").1, pin(&host, "R101.2").1];
+    // Away from the other pin.
+    let away = |a: Point, b: Point| ((a.y - b.y) as f64).atan2((a.x - b.x) as f64).to_degrees().rem_euclid(360.0);
+    assert_eq!(rotation("ONE"), away(pins[0], pins[1]));
+    assert_eq!(rotation("TWO"), away(pins[1], pins[0]));
+    assert_eq!(rotation("APART"), rotation("ONE"));
+    assert_eq!([rotation("PLAIN"), rotation("FIXED"), rotation("RAIL")], [0.0; 3]);
+}
+
+#[test]
+fn symbol_texts_are_placed_in_the_call_that_places_the_part() {
+    let mut host = host();
+    execute(
+        &mut host,
+        json!([
+            { "command": "place_part", "part": PART_RESISTOR, "pos": [0, 100_330_000], "refdes": "R103", "rotation": 90, "mirror": true },
+            { "command": "set_symbol_texts", "symbol": "R103", "value": { "hidden": true },
+              "reference": { "offset": [2_540_000, 1_270_000], "rotation": 0, "halign": "left", "valign": "center" } },
+        ]),
+    )
+    .unwrap();
+    let s = &host.document().project().schematic;
+    let symbol = s.symbols_of(s.component_by_refdes("R103").unwrap().id).next().unwrap();
+    let field = |text: &str| s.fields.iter().find(|f| f.symbol == symbol.id && f.text.text == text).unwrap();
+    let shown = field("${REF}").text.transformed(&symbol.transform()).upright();
+    assert_eq!((shown.pos, shown.rotation.degrees()), (Point::new(2_540_000, 101_600_000), 0.0));
+    assert_eq!((shown.halign, shown.valign), (model::HAlign::Left, model::VAlign::Center));
+    assert!(field("${VALUE}").hidden && !field("${REF}").hidden);
+    let e = execute(&mut host, json!([{ "command": "set_symbol_texts", "symbol": "R999", "value": {} }])).unwrap_err();
+    assert!(e.contains("no component \"R999\""), "{e}");
 }

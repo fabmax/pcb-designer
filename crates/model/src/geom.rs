@@ -669,6 +669,17 @@ pub enum HAlign {
     Right,
 }
 
+impl HAlign {
+    /// Left for right and right for left.
+    pub fn flipped(self) -> HAlign {
+        match self {
+            HAlign::Left => HAlign::Right,
+            HAlign::Center => HAlign::Center,
+            HAlign::Right => HAlign::Left,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum VAlign {
@@ -725,6 +736,14 @@ impl Text {
         Text { pos: t.point(self.pos), rotation: self.rotation.rotated_by(t.rotation), ..self.clone() }
     }
 
+    /// The same text for an owner that is mirrored: with [`Self::transformed`], which only
+    /// moves and turns it, it covers the mirrored area (its position is mirrored with the
+    /// owner).
+    pub fn mirrored(self) -> Text {
+        let halign = self.halign.flipped();
+        Text { rotation: Angle::deg(-self.rotation.degrees()), halign, ..self }
+    }
+
     /// The same text, never upside down or reading downwards: turned by 180° with its
     /// alignment swapped when it would read right-to-left or top-to-bottom, so it covers
     /// the same area (how KiCad draws rotated labels).
@@ -733,11 +752,7 @@ impl Text {
         if d <= 90.0 || d > 270.0 {
             return self;
         }
-        let halign = match self.halign {
-            HAlign::Left => HAlign::Right,
-            HAlign::Center => HAlign::Center,
-            HAlign::Right => HAlign::Left,
-        };
+        let halign = self.halign.flipped();
         let valign = match self.valign {
             VAlign::Bottom => VAlign::Top,
             VAlign::Center => VAlign::Center,

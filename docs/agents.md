@@ -69,17 +69,20 @@ Settings path and choice).
 | `tidy_up` | Tidies up existing board tracks or schematic wires/buses (by `ids`, or `view`/`sheet` with optional `rect`/`crossing`, and `remove_stubs`, `remove_loops`, `chamfer_corners` options) |
 | `undo`, `redo` | As in the app |
 | `get_selection`, `set_selection` | The app's selection |
-| `screenshot` | A schematic sheet, the board, the last Gerber export, a simulation's plot (`spectrum` for a transient's) or the whole window |
+| `screenshot` | A schematic sheet or the board (whole, a `rect` or around some `parts`), the last Gerber export, a simulation's plot (`spectrum` for a transient's) or the whole window |
 | `save_project` | Saves the project |
 
 Wherever a sheet is asked for (`sheet`, `parent`), an id, a name or a path like
 `/Power/Regulator` works. `move_to_sheet` moves objects (or re-parents a sheet) and
-`duplicate` copies objects in one step.
+`duplicate` copies objects in one step; with `count` it makes an array, and `increment`
+numbers the copied labels on (`ROW1_G`, `ROW2_G`, …). `set_symbol_texts` places a symbol's
+reference and value as they are on the sheet (`symbol` takes a reference like `Q1`).
 
 Where `execute` takes a place on the schematic (`pos`, `points`), a pin works as well:
 `"U3.QA"` by its name, `"U3.15"` by its pad, or `{"pin": "U3.QA", "offset": [5080000, 0]}`
 for a point next to it. Without a `sheet` the command goes to the pin's sheet. A name that
-fits several pins (an op amp's two `OUT`s) is an error that lists them.
+fits several pins (an op amp's two `OUT`s) is an error that lists them. A label on a pin runs
+away from the symbol unless it gets a `rotation`.
 
 ### Checks and output
 

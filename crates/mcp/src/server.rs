@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use editor_core::Command;
-use model::{Id, ObjectId, ObjectKind, Point};
+use model::{Id, ObjectId, ObjectKind, Point, Rect};
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
@@ -25,7 +25,7 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use view::ViewKind;
 
-use crate::host::{Call, NetlistRequest, PIN_COMMANDS, Reply, Request, ViewSpec};
+use crate::host::{AreaSpec, Call, NetlistRequest, PIN_COMMANDS, Reply, Request, ViewArea, ViewSpec};
 use crate::library::LibraryRequest;
 use crate::simulation::{self, SimulateRequest};
 
@@ -66,93 +66,53 @@ shown on screen; screenshot renders views offscreen. save_project writes the pro
 (pass a path if it was started without one).
 ";
 
+/// What an agent needs before its first call. Clients cut instructions (Claude Code at
+/// 4096 characters), so what one command or tool does belongs to its description.
 const COMMON_INSTRUCTIONS: &str = "
 
 Units: coordinates and sizes are integers in nanometers (1 mm = 1000000, 1 mil = 25400); \
 angles are degrees, counter-clockwise; Y points up.
 
-Typical workflow:
-1. get_project for an overview (components, layers, design rules, outline).
-2. list_library_parts (with a query for pins and variants), then import_parts to copy parts into the project. Parts nobody has \
-   (e.g. from a datasheet): create_library (or open_library), edit_library to add the symbol, \
-   footprints and part, render_library_item to check them, save_library, then import_parts.
-3. execute commands (place_part, add_wire, add_label, add_track, move, rotate, ...). Several \
-   commands in one call form a single undo step and are applied all-or-nothing. route lays a \
-   track like the GUI's router (pushing other nets' tracks aside); tidy_up cleans up existing \
-   board tracks or schematic wires/buses (removing stubs/loops, unwinding kinks, aligning angles \
-   and chamfering 90° board corners).
-4. screenshot the schematic or board to check the result visually.
+Workflow:
+1. get_project: sheets, components, layers, design rules, outline.
+2. list_library_parts (with a query for pins and variants), then import_parts to copy parts into \
+   the project. Parts nobody has (e.g. from a datasheet): create_library, edit_library, \
+   render_library_item to check, save_library, then import_parts.
+3. execute runs editing commands: several in one call are one undo step, all-or-nothing. Its \
+   schema describes every command. route lays a track as the GUI's router does; tidy_up cleans \
+   up tracks and wires.
+4. Check with get_netlist and run_drc, and by eye with screenshot (parts or rect for a detail).
 
 Pins as places: where a schematic command takes a position (pos, points), a placed pin works too: \
-\"U3.QA\" (pin name) or \"U3.15\" (pad), or {\"pin\": \"U3.QA\", \"offset\": [5080000, 0]} for a point next to it. \
-Without a sheet the command goes to the pin's. E.g. add_label {pos: \"U3.QA\", name: \"ROW1\"}, \
-add_wire {points: [\"R1.1\", \"Q1.G\"]} (straight lines from point to point), add_no_connect \
-{pos: \"U7.9\"}. Pins of parts placed earlier in the same call work (give them a refdes).
+\"U3.QA\" (name), \"U3.15\" (pad) or {\"pin\": \"U3.QA\", \"offset\": [5080000, 0]}. The command then goes to \
+the pin's sheet. E.g. add_label {pos: \"U3.QA\", name: \"ROW1\"} (runs away from the symbol), add_wire \
+{points: [\"R1.1\", \"Q1.G\"]} (straight from point to point), add_no_connect {pos: \"U7.9\"}. Parts \
+placed earlier in the same call work: give them a refdes.
 
-Sheets: the schematic is a tree of sheets (get_project lists their paths, e.g. /Power). \
-Commands that add schematic objects take a sheet (id, name or path; default the root \
-sheet). add_sheet adds a sub-sheet, placed on its parent as a sheet symbol (pos = bottom \
-left corner); delete removes it with its contents; update renames or resizes it. A \
-sub-sheet's hierarchical labels become pins of its symbol (one per name: inputs on the \
-left edge, the others on the right, from the top down in name order, 2.54 mm apart; \
-get_project lists them with their positions); wire them on the parent sheet like \
-component pins. screenshot, \
-get_selection and set_selection take a sheet too. Reference designators are unique \
-across all sheets. Each sheet has a page (A4 landscape by default; size none for no frame) \
-whose lower left corner is the origin: keep objects inside page_rect. update a sheet's page \
-to change it; set_title_block edits the title block shown on every sheet. move_to_sheet {ids, sheet} moves \
-schematic objects to another sheet keeping their ids, positions and references (symbols take \
-their reference/value texts and no-connect flags along; wires not listed stay, so check the \
-nets afterwards); moving a sheet symbol makes its sheet (with its sub-sheets) a sub-sheet of \
-the target, renamed with a number on a name clash. duplicate {ids, delta} copies objects \
-moved by delta: copied components get the next free references, a copied sheet symbol copies \
-its whole sub-sheet tree, and on the board board parts are copied (footprints of schematic \
-parts are not: duplicate their symbols).
+Repeating: duplicate {ids, delta, count, increment} makes an array; copied components get the next \
+free references, and increment numbers the labels on (ROW1, ROW2, …).
 
-Schematic and board are linked: placing a part creates its footprint on the board automatically \
-(in a staging area right of the board outline), deleting the component removes it. Footprints \
-cannot be created or deleted directly, only moved/rotated/flipped. The exception are board \
-parts: parts without symbol (units: []; mounting holes, logos, fiducials) are placed with \
-place_board_part (part, pos, rotation, side) and deleted on the board; their pads have no net, so \
-copper of a net touching them is a short. Each footprint has its own reference/value texts \
-(kind footprint_field: text ${REF} or ${VALUE} in footprint coordinates, layer, hidden); \
-move or rotate them, or update them (size, hidden); they move with their footprint and can't \
-be deleted. Schematic symbols have them too (kind symbol_field: text ${REF} or ${VALUE} in \
-symbol coordinates, hidden); they are drawn upright whatever the symbol's rotation. \
-add_text adds a free text: on a schematic sheet, or with layer on the board (silkscreen, fab, \
-copper without a net, …); newlines break lines. Schematic connectivity is \
-by wire endpoints touching pin ends and by labels with equal names, scoped as in KiCad: add_label \
-kind local (default; same sheet, net named /NAME, or /Sheet/NAME below the root), global (all \
-sheets, plain name; shape input/output/bidirectional/tri_state/passive), hierarchical (to the \
-sheet's pin on the parent sheet) or power (global, plain name; style bar/arrow/circle/ground/\
-signal_ground/chassis/protective_earth picks the glyph, default from the name: GND → ground). Buses (add_bus, \
-add_bus_entry) only group signals: name a bus with a label whose name is a bus name \
-(D[0..7], {SDA SCL}, I2C{SDA SCL} with members I2C.SDA, I2C.SCL) placed on a bus wire; signals \
-leave through bus entries on wires labelled with a member name. Bus wires never connect \
-to wires or pins. Pins left open on purpose get a no-connect flag (add_no_connect at the pin \
-end; it moves and is deleted with the symbol); other unconnected pins are reported as problems. \
-A net powered from outside the schematic (a connector, a supply) gets a power flag \
-(add_power_flag on a wire or pin end; KiCad's PWR_FLAG): its power inputs and inputs count as \
-driven. \
-move, rotate, mirror and flip_side take keep_connected (default false), as a drag in the GUI: \
-wires attached to what moves follow (keeping horizontal and vertical wires so), ends of moved \
-wires stay on what stays put (joined by a short wire), and on the board tracks ending on moved \
-pads and vias move along, sliding along the next track to keep their angles.
+Connectivity is by wire ends touching pins, wires or labels, and by labels of equal name: local \
+(default; its sheet only), global and power (all sheets), hierarchical (to the sheet's pin on the \
+parent sheet). Crossing wires need a junction. Buses only group signals. Pins left open on purpose \
+get add_no_connect; a net powered from outside (a connector) gets add_power_flag.
 
-Copper zones and keepouts are inserted with execute (command insert, object zone or keepout). \
-A zone fills its outline minus its holes on one layer with its net (empty net: isolated \
-copper); connection thermal/thermal_through_hole/solid/none says how its own pads join, \
-islands always/never/below_area which unconnected fill pieces go. add_cutout {id, outline} cuts a polygon out of a \
-zone or keepout: inside, it becomes a hole (merged with holes it overlaps), across the edge it \
-trims the outline; cuts that miss, remove all or split the area are refused. Edit corners by \
-update with a new outline or holes. measure_clearance gives the gap between two pads, tracks, \
-vias, zones, drill holes or the board edge, with the rule that applies. A keepout (layers: copper \
-layers, empty for all) forbids tracks, vias, pads, zone fills (no_pour) or footprints \
-(courtyards) inside its outline; fills leave it out and DRC reports the rest. Arc tracks have \
-a mid point (any point on the arc between a and b): add_track takes mids (one per segment, \
-null for straight ones). round_corners {tracks, radius} rounds the corners between straight \
-tracks with tangent arcs. add_via takes span [from, to] (two copper layers) for blind and \
-buried vias; without it a via goes through all layers.";
+Sheets: the schematic is a tree of sheets, named by id, name or path (/Power/Regulator); commands \
+and tools default to the root sheet. A sheet's page has its lower left corner at the origin: keep \
+objects inside page_rect. References are unique across all sheets.
+
+Schematic and board are linked: placing a part puts its footprint on the board (staged right of the \
+outline), deleting the component removes it. Footprints are only moved, rotated or flipped. Board \
+parts (parts without symbol, e.g. mounting holes) are placed with place_board_part instead. \
+Reference and value texts are objects of their own (symbol_field, footprint_field) that move with \
+their owner; set_symbol_texts places a symbol's.
+
+Copper zones and keepouts are objects for execute's insert. measure_clearance gives the gap \
+between two board objects and the rule that applies.";
+
+/// Longer instructions are cut by clients.
+#[cfg(test)]
+const INSTRUCTIONS_LIMIT: usize = 4096;
 
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -504,6 +464,13 @@ pub struct ScreenshotParams {
     /// sees in that view.
     #[serde(default)]
     pub fit: Option<bool>,
+    /// For views: only this area, {"min": [x, y], "max": [x, y]} in nanometers.
+    #[serde(default)]
+    pub rect: Option<Rect>,
+    /// For views: only around these parts, e.g. ["U3", "R1"]. The sheet defaults to the
+    /// first one's.
+    #[serde(default)]
+    pub parts: Vec<String>,
     /// Gerber: only these files (file names or labels like "Top Copper"). Default: all.
     #[serde(default)]
     pub layers: Option<Vec<String>>,
@@ -947,11 +914,22 @@ impl PcbTools {
         self.call(Request::SetSelection { view: p.view.spec(p.sheet), ids: p.ids }).await
     }
 
-    #[tool(description = "PNG image of the schematic, the board, the last Gerber export (read \
+    #[tool(
+        description = "PNG image of the schematic or the board (all of it, a rect or around some parts), the last Gerber export (read \
         back from the files, to check them; mask layers drawn inverted, drills as holes), the \
-        plot of a simulation's last run, or the whole application window.")]
+        plot of a simulation's last run, or the whole application window."
+    )]
     async fn screenshot(&self, Parameters(p): Parameters<ScreenshotParams>) -> Result<CallToolResult, ErrorData> {
         let (width, height) = (p.width.unwrap_or(1200), p.height.unwrap_or(800));
+        let view = matches!(p.target, ScreenshotTarget::Schematic | ScreenshotTarget::Board);
+        let area = match (p.rect, p.parts.is_empty()) {
+            (Some(_), _) | (_, false) if !view => return Ok(error("rect and parts are for schematic and board")),
+            (Some(_), false) => return Ok(error("give rect or parts, not both")),
+            (Some(rect), true) => AreaSpec::Area(ViewArea::Rect(rect)),
+            (None, false) => AreaSpec::Parts(p.parts),
+            (None, true) if p.fit == Some(false) => AreaSpec::Area(ViewArea::Shown),
+            (None, true) => AreaSpec::Area(ViewArea::All),
+        };
         match p.target {
             ScreenshotTarget::Gerber => {
                 return self.call(Request::GerberScreenshot { layers: p.layers, width, height }).await;
@@ -973,7 +951,7 @@ impl PcbTools {
             ScreenshotTarget::Board => Some(ViewName::Board.spec(p.sheet)),
             ScreenshotTarget::Window | ScreenshotTarget::Gerber | ScreenshotTarget::Simulation => None,
         };
-        let request = Request::Screenshot { target, fit: p.fit.unwrap_or(true), width, height };
+        let request = Request::Screenshot { target, area, width, height };
         self.call(request).await
     }
 
@@ -1334,5 +1312,18 @@ impl McpServer {
 impl Drop for McpServer {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn instructions_fit_what_clients_read() {
+        for start in [INSTRUCTIONS, HEADLESS_INSTRUCTIONS] {
+            let bytes = start.len() + COMMON_INSTRUCTIONS.len();
+            assert!(bytes < INSTRUCTIONS_LIMIT, "{bytes}");
+        }
     }
 }

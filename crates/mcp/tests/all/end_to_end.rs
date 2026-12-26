@@ -394,7 +394,7 @@ fn the_headless_host_draws_views_only_for_screenshots() {
     host.document_mut().execute(editor_core::Command::AddJunction { sheet: None, pos }).unwrap();
     host.document_mut().update_connectivity(false);
     assert!(!host.views.is_drawn());
-    if host.render_view(view::ViewId::Board, true, 64, 64).is_ok() {
+    if host.render_view(view::ViewId::Board, mcp::host::ViewArea::All, 64, 64).is_ok() {
         assert!(host.views.is_drawn());
     }
 }

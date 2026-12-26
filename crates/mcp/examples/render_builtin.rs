@@ -85,7 +85,7 @@ fn main() {
     }
     let root = ViewId::root(host.session.project.doc.project());
     for (view, name, size) in [(ViewId::Board, "board", (1600, 1600)), (root, "schematic", (1600, 1000))] {
-        let png = host.render_view(view, true, size.0, size.1).expect("render");
+        let png = host.render_view(view, mcp::host::ViewArea::All, size.0, size.1).expect("render");
         std::fs::write(format!("{out}-{name}.png"), png).expect("write");
     }
     println!("{n} variants: {out}-board.png, {out}-schematic.png");

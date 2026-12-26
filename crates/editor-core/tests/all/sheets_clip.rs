@@ -56,7 +56,13 @@ fn a_copied_sheet_symbol_copies_its_tree() {
     .unwrap();
     let footprints = ed.project().board.footprints.len();
 
-    ed.execute(Command::Duplicate { ids: vec![ObjectId::Sheet(amp)], delta: Point::mm(0.0, -40.0) }).unwrap();
+    ed.execute(Command::Duplicate {
+        ids: vec![ObjectId::Sheet(amp)],
+        delta: Point::mm(0.0, -40.0),
+        count: 1,
+        increment: 0,
+    })
+    .unwrap();
     let p = ed.project();
     let copy = sheet_named(&ed, "/amp2");
     let copy_inner = sheet_named(&ed, "/amp2/bias");
@@ -108,7 +114,13 @@ fn board_parts_are_copied_on_the_board() {
     assert_eq!(p.schematic.components.iter().next().unwrap().refdes, "H1", "a free reference is kept");
 
     // Duplicated in place: the next reference.
-    ed.execute(Command::Duplicate { ids: vec![ObjectId::Footprint(fp)], delta: Point::mm(5.0, 0.0) }).unwrap();
+    ed.execute(Command::Duplicate {
+        ids: vec![ObjectId::Footprint(fp)],
+        delta: Point::mm(5.0, 0.0),
+        count: 1,
+        increment: 0,
+    })
+    .unwrap();
     assert!(ed.project().schematic.component_by_refdes("H2").is_some());
     assert!(ed.project().validate().is_empty());
 }
@@ -157,7 +169,7 @@ fn sheet_drawings_copy_mirror_and_move_between_sheets() {
     ed.execute(Command::Insert { objects: vec![Object::SchGraphic(g.clone())] }).unwrap();
     let id = ObjectId::SchGraphic(g.id);
 
-    ed.execute(Command::Duplicate { ids: vec![id], delta: Point::mm(0.0, 5.0) }).unwrap();
+    ed.execute(Command::Duplicate { ids: vec![id], delta: Point::mm(0.0, 5.0), count: 1, increment: 0 }).unwrap();
     let copy = ed.project().schematic.graphics.iter().find(|x| x.id != g.id).unwrap().clone();
     let moved = Shape::Line { a: Point::mm(10.0, 15.0), b: Point::mm(20.0, 15.0), width: mm(0.2), dash };
     assert_eq!((copy.sheet, &copy.shape), (root, &moved));
@@ -174,4 +186,40 @@ fn sheet_drawings_copy_mirror_and_move_between_sheets() {
     // A drawing on a missing sheet is refused.
     let lost = SchGraphic { id: Id::new(), sheet: Id::new(), ..g };
     assert!(ed.execute(Command::Insert { objects: vec![Object::SchGraphic(lost)] }).is_err());
+}
+
+#[test]
+fn duplicate_makes_an_array_with_numbered_labels() {
+    let mut ed = Editor::new(Project::new("T"));
+    let label = |name: &str, kind| Command::AddLabel {
+        sheet: None,
+        pos: Point::ZERO,
+        name: name.into(),
+        kind,
+        shape: Default::default(),
+        style: None,
+        rotation: Angle::ZERO,
+    };
+    let local = LabelKind::Local;
+    let labels =
+        [("ROW1_G", local), ("D07", LabelKind::Global), ("CLK", local), ("A[0..3]", local), ("+3V3", LabelKind::Power)];
+    for (name, kind) in labels {
+        ed.execute(label(name, kind)).unwrap();
+    }
+    let ids: Vec<ObjectId> = ed.project().schematic.labels.ids().map(ObjectId::Label).collect();
+    let array =
+        |count, increment| Command::Duplicate { ids: ids.clone(), delta: Point::mm(0.0, -10.0), count, increment };
+    ed.execute(array(3, 1)).unwrap();
+    let names = |ed: &Editor, y: f64| -> Vec<String> {
+        let labels = ed.project().schematic.labels.iter();
+        labels.filter(|l| l.pos == Point::mm(0.0, y)).map(|l| l.name.clone()).collect()
+    };
+    assert_eq!(names(&ed, -10.0), ["ROW2_G", "D08", "CLK", "A[0..3]", "+3V3"]);
+    assert_eq!(names(&ed, -30.0), ["ROW4_G", "D10", "CLK", "A[0..3]", "+3V3"]);
+    assert_eq!(ed.project().schematic.labels.len(), 20);
+    ed.undo().unwrap();
+    assert_eq!(ed.project().schematic.labels.len(), 5, "one undo step");
+    ed.execute(array(1, 0)).unwrap();
+    assert_eq!(names(&ed, -10.0), names(&ed, 0.0), "same names by default");
+    assert!(ed.execute(array(0, 0)).is_err() && ed.execute(array(100_000, 0)).is_err());
 }

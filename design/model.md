@@ -136,7 +136,10 @@
   skips the templates for placed owners (the place ghosts draw them). Fields and
   footprint texts are drawn `Text::upright` (in Gerber too). Hit testing is the text's
   bounding box, which beats the owner's body. Gotcha: a library edit of the templates
-  doesn't reach owners already placed.
+  doesn't reach owners already placed. Gotcha: `Text::transformed`
+  never mirrors, so a symbol's fields change their alignment when it is mirrored
+  (`Text::mirrored`: placing, `Mirror`, an `Update` that toggles `mirror`), else they'd
+  cover its body. `SetSymbolTexts` takes places as seen on the sheet.
 
 ## Drawings and images
 

@@ -100,7 +100,8 @@ selections, tabs, panel state) or reach for egui.
   name a sheet an earlier command of the batch added. `resolve_command` also turns pins
   given as places (`"U3.QA"`, `query::find_pin`) into positions, for the commands in
   `PIN_COMMANDS`; `commands_schema` patches the advertised schema of the same list, so a
-  new schematic command with a `pos` or `points` goes there. `screenshot`, `get_selection`
+  new schematic command with a `pos` or `points` goes there. A label placed on a pin gets
+  its direction (`PinEnd::outward`) unless it has a `rotation`. `screenshot`, `get_selection`
   and `set_selection` take a `sheet` (`ViewSpec::resolve`). `edit_library` takes the file format with merges by id or
   name, refuses edits that add new `Library::issues`, and reports pad coverage.
 - **Several projects in the app:** one server and one `Agent` (queue, activity log) for
@@ -120,4 +121,9 @@ selections, tabs, panel state) or reach for egui.
   ones). A reply never drops part of a list silently: page it, or count it. Lists answer in short
   and take an argument for more (`execute` `verbose`, `get_netlist` `positions`,
   `list_library_parts` `query`). Pins in replies are what `find_pin` takes (`PinNames`).
+- The server's instructions stay under 4096 bytes (a test): clients cut them there. What
+  one command does belongs to its doc comment (the schema's description), what one tool
+  does to its description.
+- `screenshot` takes a `rect` or `parts` (`AreaSpec`), resolved to a `ViewArea` before the
+  host draws.
 - Tools are listed in [docs/agents.md](../docs/agents.md).

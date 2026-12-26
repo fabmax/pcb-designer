@@ -15,7 +15,8 @@ use serde_json::Value;
 use view::{DocCore, ViewId, ViewKind};
 
 use crate::host::{
-    Host, KicadImport, Reply, Responder, kicad_download_reply, kicad_import_reply, kicad_request, render_png,
+    Host, KicadImport, Reply, Responder, ViewArea, area_camera, kicad_download_reply, kicad_import_reply,
+    kicad_request, render_png,
 };
 use crate::simulation::{self, SimJob};
 
@@ -164,13 +165,17 @@ impl Host for HeadlessHost {
         (self.views.target(&mut self.session.project.doc, view), self.interactions.get(view))
     }
 
-    fn render_view(&mut self, view: ViewId, _fit: bool, width: u32, height: u32) -> Result<Vec<u8>, String> {
+    fn render_view(&mut self, view: ViewId, area: ViewArea, width: u32, height: u32) -> Result<Vec<u8>, String> {
+        let camera = match area {
+            ViewArea::Rect(r) => Some(area_camera(r, width, height)),
+            ViewArea::All | ViewArea::Shown => None,
+        };
         let bg = background(view.kind(), &self.styles);
         self.views.restyle(&self.session.project.doc, &self.styles);
         render_png(
             &mut self.offscreen,
             &self.views.view(&self.session.project.doc, view).scene,
-            None,
+            camera,
             &bg,
             width,
             height,

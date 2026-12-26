@@ -210,4 +210,6 @@
   - Board clips carry board-part footprints with their component, fields and parts (a
     `library`, imported on paste). Footprints of schematic parts are left out and counted
     as skipped: they follow the schematic.
-  - `Duplicate {ids, delta}` is copy + paste in one command (MCP's duplicate).
+  - `Duplicate {ids, delta, count, increment}` is copy + paste in one command (MCP's
+    duplicate), `count` times. `increment` raises the last number in the names of the
+    listed labels (not of power ports, buses and labels inside copied sheets).

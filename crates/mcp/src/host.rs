@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use editor_core::query::{PartState, pad_positions, part_statuses, pin_pad_names, pin_positions};
+use editor_core::query::{PartState, PinEnd, pad_positions, part_statuses, pin_pad_names, pin_positions};
 use editor_core::{ChangeSet, Command};
 use model::*;
 use render::gpu::Background;
@@ -115,7 +115,7 @@ pub enum Request {
     /// Render a view (`target = Some(view)`) or capture the whole window (`None`).
     Screenshot {
         target: Option<ViewSpec>,
-        fit: bool,
+        area: AreaSpec,
         width: u32,
         height: u32,
     },
@@ -179,6 +179,24 @@ pub struct NetlistRequest {
     pub problems_only: bool,
     /// Pins as objects with reference, name, pads and position.
     pub positions: bool,
+}
+
+/// What part of a view a screenshot shows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ViewArea {
+    /// Everything.
+    All,
+    /// What the user sees now (headless: everything).
+    Shown,
+    Rect(Rect),
+}
+
+/// [`ViewArea`] as an agent gives it.
+#[derive(Clone, Debug)]
+pub enum AreaSpec {
+    Area(ViewArea),
+    /// Around these components, by reference.
+    Parts(Vec<String>),
 }
 
 /// A view as an agent names it: the board, or a schematic sheet by id, name or path
@@ -245,8 +263,27 @@ pub fn resolve_command(project: &Project, mut command: Value) -> Result<Command,
             }
         }
         resolve_pins(project, obj)?;
+        if obj.get("command").is_some_and(|c| c == "set_symbol_texts")
+            && let Some(Value::String(refdes)) = obj.get("symbol")
+            && refdes.parse::<Id>().is_err()
+        {
+            let id = symbol_of(project, refdes)?;
+            obj.insert("symbol".into(), json!(id));
+        }
     }
     serde_json::from_value(command).map_err(|e| e.to_string())
+}
+
+/// The one symbol of component `refdes`.
+fn symbol_of(project: &Project, refdes: &str) -> Result<Id, String> {
+    let s = &project.schematic;
+    let c = s.component_by_refdes(refdes).ok_or_else(|| format!("no component {refdes:?}"))?;
+    let symbols: Vec<Id> = s.symbols_of(c.id).map(|s| s.id).collect();
+    match symbols[..] {
+        [symbol] => Ok(symbol),
+        [] => Err(format!("{refdes} has no symbol")),
+        _ => Err(format!("{refdes} has {} symbols (units): give the id of one, see get_component", symbols.len())),
+    }
 }
 
 /// Replace pins in a schematic command's `pos` and `points` by their positions. Without a
@@ -259,7 +296,7 @@ fn resolve_pins(project: &Project, command: &mut serde_json::Map<String, Value>)
         return Ok(());
     }
     let mut sheet: Option<Id> = command.get(sheet_key).and_then(|s| serde_json::from_value(s.clone()).ok());
-    let mut any = false;
+    let mut direction = None;
     let mut resolve = |place: &mut Value| -> Result<(), String> {
         let PinPlace { pin, offset } = match &*place {
             Value::String(pin) => PinPlace { pin: pin.clone(), offset: Point::ZERO },
@@ -268,14 +305,14 @@ fn resolve_pins(project: &Project, command: &mut serde_json::Map<String, Value>)
             })?,
             _ => return Ok(()),
         };
-        let (on, pos) = editor_core::query::find_pin(project, &pin, sheet)?;
+        let PinEnd { sheet: on, pos, outward } = editor_core::query::find_pin(project, &pin, sheet)?;
         let wanted = *sheet.get_or_insert(on);
         if on != wanted {
             let path = |s| project.schematic.display_path(s);
             return Err(format!("pin {pin:?} is on sheet {}, not {}", path(on), path(wanted)));
         }
         *place = json!(pos + offset);
-        any = true;
+        direction = Some(outward);
         Ok(())
     };
     if let Some(pos) = command.get_mut("pos") {
@@ -284,8 +321,13 @@ fn resolve_pins(project: &Project, command: &mut serde_json::Map<String, Value>)
     for p in command.get_mut("points").and_then(Value::as_array_mut).into_iter().flatten() {
         resolve(p)?;
     }
-    if any {
+    if let Some(outward) = direction {
         command.insert(sheet_key.into(), json!(sheet));
+        // A label on a pin runs away from the symbol. Power ports stand upright.
+        let label = command.get("command").is_some_and(|c| c == "add_label");
+        if label && command.get("kind").is_none_or(|k| k != "power") && !command.contains_key("rotation") {
+            command.insert("rotation".into(), json!(outward));
+        }
     }
     Ok(())
 }
@@ -486,7 +528,7 @@ pub trait Host {
         it.set_selection(&mut target, ids);
     }
     /// PNG of a view: everything (`fit`) or what the user currently sees.
-    fn render_view(&mut self, view: ViewId, fit: bool, width: u32, height: u32) -> Result<Vec<u8>, String>;
+    fn render_view(&mut self, view: ViewId, area: ViewArea, width: u32, height: u32) -> Result<Vec<u8>, String>;
     /// Render any scene offscreen, on `editor`'s background, seen by `camera` (`None`:
     /// fitted).
     fn render_scene(
@@ -1059,10 +1101,17 @@ fn respond(request: Request, host: &mut dyn Host) -> Result<Reply, String> {
             host.set_selection(view, ids);
             json!({ "selected": host.selection(view).len() })
         }
-        Request::Screenshot { target: Some(view), fit, width, height } => {
+        Request::Screenshot { target: Some(mut view), area, width, height } => {
+            let area = match area {
+                AreaSpec::Area(ViewArea::Rect(r)) if r.min.x >= r.max.x || r.min.y >= r.max.y => {
+                    return Err("the rect is empty: min is its lower left, max its upper right corner".into());
+                }
+                AreaSpec::Area(area) => area,
+                AreaSpec::Parts(parts) => ViewArea::Rect(parts_area(host, &mut view, &parts)?),
+            };
             let view = view.resolve(host.document().project())?;
             let (w, h) = (width.clamp(64, 4096), height.clamp(64, 4096));
-            return host.render_view(view, fit, w, h).map(Reply::Png);
+            return host.render_view(view, area, w, h).map(Reply::Png);
         }
         Request::Screenshot { target: None, .. } => unreachable!("handled by the host"),
         Request::GerberScreenshot { layers, width, height } => {
@@ -1456,6 +1505,52 @@ fn component(p: &Project, refdes: &str) -> Result<Value, String> {
         "footprint": footprint,
         "pin_pads": pin_pads,
     }))
+}
+
+/// Around the components `parts` in a view, with some of what is next to them. A
+/// schematic view without a sheet gets the first one's.
+fn parts_area(host: &mut dyn Host, view: &mut ViewSpec, parts: &[String]) -> Result<Rect, String> {
+    let p = host.document().project();
+    let mut components = Vec::new();
+    for refdes in parts {
+        let c = p.schematic.component_by_refdes(refdes).ok_or_else(|| format!("no component {refdes:?}"))?;
+        components.push((refdes, c.id));
+    }
+    if view.kind == ViewKind::Schematic && view.sheet.is_none() {
+        let symbol = components.first().and_then(|&(_, c)| p.schematic.symbols_of(c).next());
+        view.sheet = symbol.map(|s| s.sheet.to_string());
+    }
+    let id = view.resolve(p)?;
+    let mut objects: Vec<ObjectId> = Vec::new();
+    for (refdes, c) in components {
+        let before = objects.len();
+        match id {
+            ViewId::Board => objects.extend(p.board.footprint_of(c).map(|f| ObjectId::Footprint(f.id))),
+            ViewId::Sheet(sheet) => {
+                for s in p.schematic.symbols_of(c).filter(|s| s.sheet == sheet) {
+                    objects.push(ObjectId::Symbol(s.id));
+                    let fields = p.schematic.fields.iter().filter(|f| f.symbol == s.id);
+                    objects.extend(fields.map(|f| ObjectId::SymbolField(f.id)));
+                }
+            }
+        }
+        if objects.len() == before {
+            let place = id.sheet().map_or("the board".into(), |s| format!("sheet {}", p.schematic.display_path(s)));
+            return Err(format!("{refdes} is not on {place}"));
+        }
+    }
+    let margin = if id == ViewId::Board { 3 * MM } else { 10 * MM };
+    let target = host.interaction(id).0;
+    let bounds = objects.into_iter().filter_map(|o| view::interaction::Target::bounds(&target, o));
+    Rect::union_all(bounds).map(|r| r.grow(margin)).ok_or_else(|| "these parts show nothing in this view".into())
+}
+
+/// The camera that shows `area` in an image of `width` × `height`.
+pub fn area_camera(area: Rect, width: u32, height: u32) -> Camera {
+    let mut camera = Camera::default();
+    let [min, max] = [area.min, area.max].map(|p| [p.x as f64 / MM as f64, p.y as f64 / MM as f64]);
+    camera.fit([min[0], min[1], max[0], max[1]], [f64::from(width), f64::from(height)], 0.0);
+    camera
 }
 
 /// Shared helper for hosts: render a scene to PNG with a lazily created offscreen device.

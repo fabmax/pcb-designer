@@ -613,12 +613,14 @@ pub struct SymbolField {
 }
 
 impl SymbolField {
-    /// Fresh fields for symbol instance `symbol` from the field texts of `def`.
-    pub fn for_symbol(symbol: Id, def: &crate::library::Symbol) -> Vec<SymbolField> {
+    /// Fresh fields for symbol instance `symbol` from the field texts of `def`, on the
+    /// other side of their position when the symbol is mirrored.
+    pub fn for_symbol(symbol: &SymbolInstance, def: &crate::library::Symbol) -> Vec<SymbolField> {
+        let text = |t: &Text| if symbol.mirror { t.clone().mirrored() } else { t.clone() };
         def.texts
             .iter()
             .filter(|t| crate::geom::is_field_text(&t.text.text))
-            .map(|t| SymbolField { id: Id::new(), symbol, text: t.text.clone(), hidden: false })
+            .map(|t| SymbolField { id: Id::new(), symbol: symbol.id, text: text(&t.text), hidden: false })
             .collect()
     }
 

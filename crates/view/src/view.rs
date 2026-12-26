@@ -2122,6 +2122,7 @@ fn draw_symbol_graphics(
         }
         if model::geom::is_field_text(&text.text) {
             // As the placed symbol's fields will be.
+            let text = if t.mirror { text.clone().mirrored() } else { text.clone() };
             let text = text.transformed(&t).upright();
             p.text(l.text, &text, p.style.pal().sch_text, &|s| substitute(s, refdes, value), false);
             continue;
@@ -2215,7 +2216,15 @@ fn draw_label(lab: &NetLabel, l: &SchLayers, p: &mut Painter) {
     match lab.kind {
         LabelKind::Local => {
             p.circle(l.labels, lab.pos, 200_000, p.style.pal().sch_label);
-            let text = Text::new(lab.name.clone(), Point::mm(0.4, 0.3), 1_270_000).transformed(&t).upright();
+            // Always above (left of) the wire, as KiCad's: below, it would seem to be the
+            // next wire's. `upright` turns these by 180°.
+            let degrees = lab.rotation.degrees();
+            let turned = degrees > 90.0 && degrees <= 270.0;
+            let (y, v) = if turned { (-0.3, VAlign::Top) } else { (0.3, VAlign::Bottom) };
+            let text = Text::new(lab.name.clone(), Point::mm(0.4, y), 1_270_000)
+                .aligned(HAlign::Left, v)
+                .transformed(&t)
+                .upright();
             p.text(l.labels, &text, p.style.pal().sch_label, &|s| s.to_string(), true);
         }
         LabelKind::Global | LabelKind::Hierarchical => {

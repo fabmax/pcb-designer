@@ -864,7 +864,7 @@ impl Properties {
                 });
                 let project = cx.doc.project();
                 let template = editor_core::query::symbol_of_instance(project, &sym).and_then(|def| {
-                    SymbolField::for_symbol(sym.id, def).into_iter().find(|t| t.text.text == f.text.text)
+                    SymbolField::for_symbol(&sym, def).into_iter().find(|t| t.text.text == f.text.text)
                 });
                 if let Some(t) = template
                     && t.text != f.text

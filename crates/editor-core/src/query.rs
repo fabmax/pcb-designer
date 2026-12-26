@@ -24,11 +24,20 @@ pub(crate) fn pads_of_pin(variant: Option<&PartVariant>, fp: Option<&Footprint>,
     pads
 }
 
-/// The sheet and position of the pin a reference like `U3.QA` (pin name) or `U3.15` (pad)
+/// The outer end of a placed pin.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PinEnd {
+    pub sheet: Id,
+    pub pos: Point,
+    /// Direction away from the symbol.
+    pub outward: Angle,
+}
+
+/// The end of the pin a reference like `U3.QA` (pin name) or `U3.15` (pad)
 /// names. Only placed units count. When it fits several pins (units with equal pin names,
 /// a name that is another pin's pad), those on `sheet` win, if given; still several are
 /// an error that lists them.
-pub fn find_pin(project: &Project, reference: &str, sheet: Option<Id>) -> Result<(Id, Point), String> {
+pub fn find_pin(project: &Project, reference: &str, sheet: Option<Id>) -> Result<PinEnd, String> {
     let s = &project.schematic;
     // References and pin names may have dots themselves.
     let split = reference
@@ -43,27 +52,30 @@ pub fn find_pin(project: &Project, reference: &str, sheet: Option<Id>) -> Result
     let variant = project.library.parts.get(c.part).and_then(|p| p.variant(c.variant));
     let fp = variant.and_then(|v| project.library.footprints.get(v.footprint?));
     let mut all: Vec<String> = Vec::new();
-    let mut found: Vec<(Id, Point, String)> = Vec::new();
+    let mut found: Vec<(PinEnd, String)> = Vec::new();
     for inst in s.symbols_of(c.id) {
-        for (pin, pin_name, pos) in pin_positions(project, inst.id) {
-            let pads = pads_of_pin(variant, fp, inst.unit, pin);
+        let t = inst.transform();
+        for p in symbol_of_instance(project, inst).into_iter().flat_map(|def| def.pins.iter()) {
+            let (pin_name, pos) = (p.name.clone(), t.point(p.pos));
+            let pads = pads_of_pin(variant, fp, inst.unit, p.id);
             if pin_name == name || pads.iter().any(|p| p == name) {
                 let pads = if pads.is_empty() { String::new() } else { format!(", pad {}", pads.join("/")) };
                 let label = format!("{pin_name}{pads} at [{}, {}] on {}", pos.x, pos.y, s.display_path(inst.sheet));
-                found.push((inst.sheet, pos, label));
+                let outward = t.angle(p.direction).rotated_by(Angle::DEG180);
+                found.push((PinEnd { sheet: inst.sheet, pos, outward }, label));
             }
             all.push(pin_name);
         }
     }
-    if found.iter().any(|f| Some(f.0) == sheet) {
-        found.retain(|f| Some(f.0) == sheet);
+    if found.iter().any(|f| Some(f.0.sheet) == sheet) {
+        found.retain(|f| Some(f.0.sheet) == sheet);
     }
     match &found[..] {
         [] => Err(format!("{} has no placed pin {name:?} (pins: {})", c.refdes, all.join(", "))),
         // Pins drawn on top of each other are one place.
-        [(sheet, pos, _), rest @ ..] if rest.iter().all(|f| (f.0, f.1) == (*sheet, *pos)) => Ok((*sheet, *pos)),
+        [(end, _), rest @ ..] if rest.iter().all(|(e, _)| (e.sheet, e.pos) == (end.sheet, end.pos)) => Ok(*end),
         _ => {
-            let labels: Vec<&str> = found.iter().map(|f| f.2.as_str()).collect();
+            let labels: Vec<&str> = found.iter().map(|f| f.1.as_str()).collect();
             Err(format!("{reference:?} fits several pins, use the pad or the position: {}", labels.join("; ")))
         }
     }

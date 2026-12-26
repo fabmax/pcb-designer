@@ -4,7 +4,7 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use web_time::Instant;
 
-use mcp::host::{KicadImport as KicadJob, Responder, render_png};
+use mcp::host::{KicadImport as KicadJob, Responder, ViewArea, render_png};
 use mcp::{Call, Host, McpServer, Relay, Reply};
 use model::ObjectId;
 use render::offscreen::Offscreen;
@@ -446,15 +446,19 @@ impl Host for AppHost<'_> {
         (self.views.target(self.session.doc_mut(), view), &mut self.panes.get(view).it)
     }
 
-    fn render_view(&mut self, view: ViewId, fit: bool, width: u32, height: u32) -> Result<Vec<u8>, String> {
+    fn render_view(&mut self, view: ViewId, area: ViewArea, width: u32, height: u32) -> Result<Vec<u8>, String> {
         let canvas = &self.panes.get(view).canvas;
         // The user's camera, scaled so the image shows the same region as the canvas.
-        let camera = (!fit).then(|| {
-            let mut cam = canvas.camera;
-            let [vw, vh] = canvas.viewport();
-            cam.zoom *= (width as f64 / vw.max(1.0)).min(height as f64 / vh.max(1.0));
-            cam
-        });
+        let camera = match area {
+            ViewArea::All => None,
+            ViewArea::Rect(r) => Some(mcp::host::area_camera(r, width, height)),
+            ViewArea::Shown => {
+                let mut cam = canvas.camera;
+                let [vw, vh] = canvas.viewport();
+                cam.zoom *= (width as f64 / vw.max(1.0)).min(height as f64 / vh.max(1.0));
+                Some(cam)
+            }
+        };
         render_png(
             self.offscreen,
             &self.views.view(self.session.doc(), view).scene,

@@ -73,7 +73,7 @@ fn main() {
         None if schematic => ViewId::root(project),
         None => ViewId::Board,
     };
-    let png = host.render_view(view, true, w, h).expect("render");
+    let png = host.render_view(view, mcp::host::ViewArea::All, w, h).expect("render");
     std::fs::write(&out, png).expect("write");
     println!("wrote {out}");
 }

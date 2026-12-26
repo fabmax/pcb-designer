@@ -29,6 +29,34 @@ pub struct WirePath {
     pub path: Vec<Point>,
 }
 
+fn one() -> u32 {
+    1
+}
+
+/// Most copies one [`Command::Duplicate`] makes (more is a typo).
+const MAX_COPIES: u32 = 1000;
+
+/// How a symbol's reference or value text is on the sheet, whatever the symbol's rotation
+/// and mirroring. What is left out stays.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SymbolTextPlace {
+    /// Position from the symbol's origin (its `pos`).
+    #[serde(default)]
+    pub offset: Option<Point>,
+    /// 0: horizontal, 90: reading upwards.
+    #[serde(default)]
+    pub rotation: Option<Angle>,
+    #[serde(default)]
+    pub halign: Option<HAlign>,
+    #[serde(default)]
+    pub valign: Option<VAlign>,
+    #[serde(default)]
+    pub size: Option<Coord>,
+    #[serde(default)]
+    pub hidden: Option<bool>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum Command {
@@ -44,7 +72,12 @@ pub enum Command {
         parts: Vec<PartBundle>,
     },
     /// Add a sheet below `parent` (default: the root sheet), placed there as a sheet
-    /// symbol with its lower left corner at `pos` (default size 25.4 × 20.32 mm).
+    /// symbol with its lower left corner at `pos` (default size 25.4 × 20.32 mm). Its
+    /// hierarchical labels become pins of that symbol: one per name, inputs on the left
+    /// edge, the others on the right, from the top down in name order, 2.54 mm apart
+    /// (get_project lists their positions); wire them on the parent like component pins.
+    /// `update` renames, resizes or changes the page (size none: no frame), `delete`
+    /// removes it with its contents.
     AddSheet {
         #[serde(default)]
         parent: Option<Id>,
@@ -143,6 +176,11 @@ pub enum Command {
         #[serde(default)]
         rotation: Angle,
     },
+    /// A net label on a wire or pin end. Equal names connect, scoped as in KiCad: `local`
+    /// (default) on its sheet, net /NAME or /Sheet/NAME; `global` on all sheets, plain
+    /// name; `hierarchical` to the sheet's pin on the parent sheet; `power` on all sheets,
+    /// drawn as a power port. The text runs from `pos` in direction `rotation`; on a pin
+    /// given by name ("U3.QA") the default is away from the symbol.
     AddLabel {
         #[serde(default)]
         sheet: Option<Id>,
@@ -336,6 +374,8 @@ pub enum Command {
         #[serde(default)]
         class: Option<String>,
     },
+    /// A via, through all layers unless `span` gives its first and last copper layer (blind
+    /// or buried).
     AddVia {
         pos: Point,
         #[serde(default)]
@@ -387,7 +427,12 @@ pub enum Command {
     Delete {
         ids: Vec<ObjectId>,
     },
-    /// Insert raw objects (references are validated).
+    /// Insert raw objects (references are validated), e.g. copper zones and keepouts. A
+    /// zone fills its outline minus its holes on one layer with its net (empty: isolated
+    /// copper); `connection` says how its own pads join, `islands` which unconnected fill
+    /// pieces go. A keepout (layers: copper layers, empty: all) forbids tracks, vias, pads,
+    /// zone fills (no_pour) or footprints (courtyards) inside its outline. Edit corners by
+    /// `update` with a new outline or holes.
     Insert {
         objects: Vec<Object>,
     },
@@ -416,8 +461,29 @@ pub enum Command {
     Duplicate {
         ids: Vec<ObjectId>,
         delta: Point,
+        /// How many copies, each `delta` further than the one before (default 1).
+        #[serde(default = "one")]
+        count: u32,
+        /// Raise the last number in the names of the copied labels by this from copy to
+        /// copy (default 0: same names, so same nets). 1: ROW1_G → ROW2_G, ROW3_G, …
+        /// Power ports, bus labels and labels inside copied sheets keep their names.
+        #[serde(default)]
+        increment: u32,
     },
-    /// Replace raw objects by id (references are validated).
+    /// Move, turn, align, size or hide a placed symbol's reference and value texts, as
+    /// they are on the sheet. `symbol`: its id, or the reference ("Q1") when the part has
+    /// one symbol. Works for a part placed earlier in the same call.
+    SetSymbolTexts {
+        symbol: Id,
+        #[serde(default)]
+        reference: Option<SymbolTextPlace>,
+        #[serde(default)]
+        value: Option<SymbolTextPlace>,
+    },
+    /// Replace raw objects by id (references are validated): whole objects, as get_objects
+    /// returns them. Reference and value texts (symbol_field, footprint_field: `${REF}` or
+    /// `${VALUE}`) are in their symbol's or footprint's coordinates; they can't be deleted,
+    /// only hidden.
     Update {
         objects: Vec<Object>,
     },
@@ -506,7 +572,9 @@ impl Command {
             Command::Update { objects } => format!("Update {} object(s)", objects.len()),
             Command::Paste { .. } => "Paste".into(),
             Command::MoveToSheet { ids, .. } => format!("Move {} object(s) to another sheet", ids.len()),
-            Command::Duplicate { ids, .. } => format!("Duplicate {} object(s)", ids.len()),
+            Command::Duplicate { ids, count: 1, .. } => format!("Duplicate {} object(s)", ids.len()),
+            Command::Duplicate { ids, count, .. } => format!("Duplicate {} object(s) {count} times", ids.len()),
+            Command::SetSymbolTexts { .. } => "Place reference and value".into(),
             Command::TransformElements { elements, transform, .. } => {
                 let how = match (transform.mirror, transform.rotation == Angle::ZERO) {
                     (true, _) => "Mirror",
@@ -1125,15 +1193,47 @@ impl Command {
             }
             Command::Paste { clip, sheet, at } => paste(tx, clip, sheet, at),
             Command::MoveToSheet { ids, sheet } => move_to_sheet(tx, &ids, sheet),
-            Command::Duplicate { ids, delta } => {
+            Command::Duplicate { ids, delta, count, increment } => {
+                if !(1..=MAX_COPIES).contains(&count) {
+                    return Err(CommandError::Invalid(format!("count is 1 to {MAX_COPIES}")));
+                }
                 let p = tx.project();
                 let (clip, _) = crate::clip::copy(p, &ids, Point::ZERO)
                     .ok_or_else(|| CommandError::Invalid("nothing to duplicate".into()))?;
                 let sheet = ids.iter().find_map(|&id| p.schematic.sheet_of(id));
-                paste(tx, clip, sheet, delta)
+                for i in 1..=count {
+                    let mut clip = clip.clone();
+                    if let ClipContent::Schematic { objects, .. } = &mut clip.content {
+                        for o in objects {
+                            if let Object::Label(l) = o
+                                && ids.contains(&ObjectId::Label(l.id))
+                                && l.kind != LabelKind::Power
+                                && !crate::bus::is_bus_name(&l.name)
+                            {
+                                l.name = raise_number(&l.name, increment.saturating_mul(i));
+                            }
+                        }
+                    }
+                    let i = Coord::from(i);
+                    paste(tx, clip, sheet, Point::new(delta.x * i, delta.y * i))?;
+                }
+                Ok(())
+            }
+            Command::SetSymbolTexts { symbol, reference, value } => {
+                if reference.is_none() && value.is_none() {
+                    return Err(CommandError::Invalid("give reference, value or both".into()));
+                }
+                for (template, place) in [("${REF}", reference), ("${VALUE}", value)] {
+                    if let Some(place) = place {
+                        place_symbol_text(tx, symbol, template, place)?;
+                    }
+                }
+                Ok(())
             }
             Command::Update { objects } => {
+                let ids: Vec<ObjectId> = objects.iter().map(Object::id).collect();
                 for o in objects {
+                    let mut mirrored = None;
                     check_references(tx.project(), &o)?;
                     if let Object::LibPart(p) = &o {
                         check_part_still_fits(tx.project(), p)?;
@@ -1146,6 +1246,7 @@ impl Command {
                     }
                     if let Object::Symbol(s) = &o {
                         let sch = &tx.project().schematic;
+                        mirrored = sch.symbols.get(s.id).filter(|c| c.mirror != s.mirror).map(|c| c.id);
                         if sch.symbols.get(s.id).is_some_and(|c| c.component != s.component) {
                             return Err(CommandError::Forbidden("a symbol's component cannot change".into()));
                         }
@@ -1154,6 +1255,9 @@ impl Command {
                         }
                     }
                     tx.replace(o)?;
+                    if let Some(symbol) = mirrored {
+                        mirror_symbol_fields(tx, symbol, &ids)?;
+                    }
                 }
                 Ok(())
             }
@@ -1774,13 +1878,72 @@ pub(crate) fn insert_symbol(tx: &mut Transaction, symbol: SymbolInstance) -> Res
 /// Add the reference and value texts of a newly placed symbol.
 pub(crate) fn insert_symbol_fields(tx: &mut Transaction, symbol: Id) -> Result<(), CommandError> {
     let p = tx.project();
-    let Some(def) = p.schematic.symbols.get(symbol).and_then(|s| crate::query::symbol_of_instance(p, s)) else {
-        return Ok(());
-    };
-    for field in SymbolField::for_symbol(symbol, def) {
+    let Some(inst) = p.schematic.symbols.get(symbol) else { return Ok(()) };
+    let Some(def) = crate::query::symbol_of_instance(p, inst) else { return Ok(()) };
+    for field in SymbolField::for_symbol(inst, def) {
         tx.insert(Object::SymbolField(field))?;
     }
     Ok(())
+}
+
+/// Keep the texts of a symbol that was just mirrored beside it: they stay readable, so
+/// they change sides by their alignment. Not those in `except`.
+fn mirror_symbol_fields(tx: &mut Transaction, symbol: Id, except: &[ObjectId]) -> Result<(), CommandError> {
+    let fields = tx.project().schematic.fields.iter().filter(|f| f.symbol == symbol);
+    let fields: Vec<ObjectId> = fields.map(|f| ObjectId::SymbolField(f.id)).collect();
+    for id in fields.into_iter().filter(|id| !except.contains(id)) {
+        tx.update(id, |o| {
+            if let Object::SymbolField(f) = o {
+                f.text = f.text.clone().mirrored();
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+/// Move, turn, align, size or hide one text of a symbol, given as it is on the sheet.
+fn place_symbol_text(
+    tx: &mut Transaction,
+    symbol: Id,
+    template: &str,
+    place: SymbolTextPlace,
+) -> Result<(), CommandError> {
+    let s = &tx.project().schematic;
+    let t = s.symbols.get(symbol).ok_or(CommandError::NotFound(ObjectId::Symbol(symbol)))?.transform();
+    let field = s.fields.iter().find(|f| f.symbol == symbol && f.text.text == template);
+    let id = field.map(|f| f.id).ok_or_else(|| CommandError::Invalid(format!("the symbol has no {template} text")))?;
+    tx.update(ObjectId::SymbolField(id), |o| {
+        let Object::SymbolField(f) = o else { return Ok(()) };
+        let mut shown = f.text.transformed(&t).upright();
+        if let Some(offset) = place.offset {
+            shown.pos = t.offset + offset;
+        }
+        shown.halign = place.halign.unwrap_or(shown.halign);
+        shown.valign = place.valign.unwrap_or(shown.valign);
+        shown.rotation = place.rotation.unwrap_or(shown.rotation);
+        shown.size = place.size.unwrap_or(shown.size);
+        // Back into the symbol's coordinates: the reverse of `Text::transformed`.
+        shown.pos = t.inverse_point(shown.pos);
+        shown.rotation = Angle::deg(shown.rotation.degrees() - t.rotation.degrees());
+        f.text = shown;
+        f.hidden = place.hidden.unwrap_or(f.hidden);
+        Ok(())
+    })
+}
+
+/// `name` with its last number raised by `by`, as wide as it was: ROW1_G → ROW2_G,
+/// D07 → D08, CLK → CLK.
+fn raise_number(name: &str, by: u32) -> String {
+    let Some(end) = name.rfind(|c: char| c.is_ascii_digit()).map(|i| i + 1) else { return name.to_string() };
+    let start = name[..end]
+        .rfind(|c: char| !c.is_ascii_digit())
+        .map_or(0, |i| i + name[i..].chars().next().map_or(1, char::len_utf8));
+    let width = end - start;
+    match name[start..end].parse::<u64>().ok().and_then(|n| n.checked_add(u64::from(by))) {
+        Some(n) => format!("{}{n:0width$}{}", &name[..start], &name[end..]),
+        None => name.to_string(),
+    }
 }
 
 /// Remove a symbol and its texts.
@@ -2095,6 +2258,11 @@ fn transform_objects(tx: &mut Transaction, ids: &[ObjectId], t: Transform, edit:
             }
             Ok(())
         })?;
+        if let ObjectId::Symbol(s) = id
+            && t.mirror
+        {
+            mirror_symbol_fields(tx, s, &[])?;
+        }
     }
     Ok(())
 }

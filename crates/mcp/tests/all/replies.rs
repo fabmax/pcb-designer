@@ -1,10 +1,11 @@
 //! What tools answer: short by default, nothing dropped silently.
 
 use mcp::headless::HeadlessHost;
-use mcp::host::{Host, NetlistRequest};
+use mcp::host::{AreaSpec, Host, NetlistRequest, ViewArea, ViewSpec, area_camera};
 use mcp::{Call, Reply, Request, handle};
+use model::{Point, Rect};
 use serde_json::{Value, json};
-use view::Document;
+use view::{Document, ViewKind};
 
 fn ask(host: &mut HeadlessHost, request: Request) -> Result<Value, String> {
     let (tx, mut rx) = tokio::sync::oneshot::channel();
@@ -134,6 +135,40 @@ fn netlist_pins_are_places() {
     assert!(open.contains(&"U101.7"), "unit B's output by its pad: {open:?}");
     let project = host.document().project();
     let places: std::collections::HashSet<_> =
-        open.iter().map(|p| editor_core::query::find_pin(project, p, None).unwrap()).collect();
+        open.iter().map(|p| editor_core::query::find_pin(project, p, None).unwrap().pos).collect();
     assert_eq!(places.len(), open.len());
+}
+
+#[test]
+fn screenshots_show_a_rect_or_parts() {
+    let mut host = demo();
+    let commands = vec![
+        json!({ "command": "add_sheet", "name": "Sub", "pos": [100_000_000, 0] }),
+        json!({ "command": "place_part", "part": model::builtin::PART_RESISTOR, "sheet": "Sub", "pos": [50_800_000, 50_800_000], "refdes": "R102" }),
+    ];
+    ask(&mut host, Request::Execute { commands, verbose: false }).unwrap();
+    let mut shot = |kind, sheet: Option<&str>, area| {
+        let target = Some(ViewSpec { kind, sheet: sheet.map(str::to_string) });
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        handle(Call::new(Request::Screenshot { target, area, width: 200, height: 100 }, tx), &mut host);
+        rx.try_recv().expect("answered at once").map(|r| matches!(r, Reply::Png(_)))
+    };
+    let parts = |parts: &[&str]| AreaSpec::Parts(parts.iter().map(|p| p.to_string()).collect());
+    let rect = |a, b| AreaSpec::Area(ViewArea::Rect(Rect { min: a, max: b }));
+    // These fail before anything is drawn.
+    let e = shot(ViewKind::Schematic, None, parts(&["R999"])).unwrap_err();
+    assert!(e.contains("no component"), "{e}");
+    let e = shot(ViewKind::Schematic, Some("/"), parts(&["R102"])).unwrap_err();
+    assert!(e.contains("R102 is not on sheet /"), "{e}");
+    let e = shot(ViewKind::Board, None, rect(Point::mm(1.0, 1.0), Point::ZERO)).unwrap_err();
+    assert!(e.contains("empty"), "{e}");
+    // And these draw, where there is a GPU.
+    if shot(ViewKind::Board, None, AreaSpec::Area(ViewArea::All)).is_ok() {
+        assert_eq!(shot(ViewKind::Schematic, None, parts(&["R102"])), Ok(true), "on the part's own sheet");
+        assert_eq!(shot(ViewKind::Board, None, parts(&["R102"])), Ok(true));
+        assert_eq!(shot(ViewKind::Board, None, rect(Point::ZERO, Point::mm(20.0, 10.0))), Ok(true));
+    }
+    // The area is centred and as large as fits.
+    let camera = area_camera(Rect { min: Point::mm(10.0, 0.0), max: Point::mm(30.0, 5.0) }, 200, 100);
+    assert_eq!(camera.visible_world([200.0, 100.0]), [10.0, -2.5, 30.0, 7.5]);
 }

@@ -1,6 +1,6 @@
 //! Reference and value texts of placed symbols (`SymbolField`).
 
-use editor_core::{Command, Editor, clip};
+use editor_core::{Command, Editor, SymbolTextPlace, clip};
 use model::builtin::{self, PART_RESISTOR};
 use model::*;
 
@@ -94,4 +94,88 @@ fn copied_symbols_keep_their_field_positions() {
     let copied = fields(&ed, copy);
     assert_eq!(copied.len(), 2);
     assert!(copied.iter().any(|c| c.text.text == f.text.text && c.text.pos == moved));
+}
+
+/// Where the field `text` of symbol `s` is on the sheet.
+fn shown(ed: &Editor, s: Id, text: &str) -> Text {
+    let field = fields(ed, s).into_iter().find(|f| f.text.text == text).unwrap();
+    field.text.transformed(&ed.project().schematic.symbols.get(s).unwrap().transform()).upright()
+}
+
+#[test]
+fn fields_of_a_mirrored_symbol_change_sides() {
+    let place = |mirror: bool| {
+        let (mut ed, _) = placed();
+        let part = ed.project().library.parts.iter().next().unwrap().clone();
+        let mut def = ed.project().library.symbols.get(part.units[0].symbol).unwrap().clone();
+        // A template beside the body, as a transistor's.
+        for mut t in def.texts.clone().iter().filter(|t| t.text.text == "${REF}").cloned() {
+            t.text = t.text.aligned(HAlign::Left, VAlign::Center);
+            t.text.pos = Point::mm(3.0, 1.0);
+            def.texts.replace(t);
+        }
+        ed.execute(Command::Update { objects: vec![Object::LibSymbol(def)] }).unwrap();
+        let place = Command::PlacePart {
+            part: PART_RESISTOR,
+            variant: None,
+            sheet: None,
+            pos: Point::ZERO,
+            rotation: Angle::ZERO,
+            mirror,
+            refdes: Some("R9".into()),
+            value: None,
+        };
+        let changes = ed.execute(place).unwrap();
+        let s = changes.ids().find_map(|id| if let ObjectId::Symbol(s) = id { Some(s) } else { None }).unwrap();
+        (ed, s)
+    };
+    let at = |t: &Text| (t.pos, t.rotation, t.halign);
+    let (right, left) =
+        ((Point::mm(3.0, 1.0), Angle::ZERO, HAlign::Left), (Point::mm(-3.0, 1.0), Angle::ZERO, HAlign::Right));
+    // Placed mirrored.
+    let (ed, s) = place(true);
+    assert_eq!(at(&shown(&ed, s, "${REF}")), left);
+    // Mirrored later, by command and by its property, and back.
+    let (mut ed, s) = place(false);
+    assert_eq!(at(&shown(&ed, s, "${REF}")), right);
+    let mirror = Command::Mirror { ids: vec![ObjectId::Symbol(s)], axis_x: 0, keep_connected: false };
+    ed.execute(mirror).unwrap();
+    assert_eq!(at(&shown(&ed, s, "${REF}")), left);
+    let mut symbol = ed.project().schematic.symbols.get(s).unwrap().clone();
+    symbol.mirror = false;
+    ed.execute(Command::Update { objects: vec![Object::Symbol(symbol)] }).unwrap();
+    assert_eq!(at(&shown(&ed, s, "${REF}")), right);
+    ed.undo().unwrap();
+    assert_eq!(at(&shown(&ed, s, "${REF}")), left);
+}
+
+#[test]
+fn texts_are_placed_as_they_are_on_the_sheet() {
+    for (rotation, mirror) in [(0.0, false), (90.0, false), (180.0, true), (270.0, true)] {
+        let (mut ed, s) = placed();
+        let mut symbol = ed.project().schematic.symbols.get(s).unwrap().clone();
+        (symbol.rotation, symbol.mirror) = (Angle::deg(rotation), mirror);
+        ed.execute(Command::Update { objects: vec![Object::Symbol(symbol)] }).unwrap();
+        let value = shown(&ed, s, "${VALUE}");
+        let place = SymbolTextPlace {
+            offset: Some(Point::mm(4.0, 2.0)),
+            rotation: Some(Angle::DEG90),
+            halign: Some(HAlign::Right),
+            valign: Some(VAlign::Top),
+            size: Some(2_000_000),
+            hidden: None,
+        };
+        let command = Command::SetSymbolTexts { symbol: s, reference: Some(place), value: None };
+        ed.execute(command).unwrap();
+        let t = shown(&ed, s, "${REF}");
+        assert_eq!(
+            (t.pos, t.rotation, t.size),
+            (Point::mm(14.0, 12.0), Angle::DEG90, 2_000_000),
+            "{rotation} {mirror}"
+        );
+        assert_eq!((t.halign, t.valign), (HAlign::Right, VAlign::Top));
+        assert_eq!(shown(&ed, s, "${VALUE}"), value, "the other stays");
+    }
+    let (mut ed, s) = placed();
+    assert!(ed.execute(Command::SetSymbolTexts { symbol: s, reference: None, value: None }).is_err());
 }

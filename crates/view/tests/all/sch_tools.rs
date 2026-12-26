@@ -496,3 +496,32 @@ fn draw_rectangles_circles_arcs_and_polygons() {
     assert!(matches!(s[5], Shape::Rect { radius: 0, .. }));
     assert!(matches!(s[6], Shape::Rect { radius: 1_000_000, .. }));
 }
+
+#[test]
+fn local_labels_stay_above_their_wire() {
+    let mut doc = Document::new(Project::new("T"));
+    let view = view::ViewId::root(doc.project());
+    let mut bounds = |degrees: f64| {
+        let add = Command::AddLabel {
+            sheet: None,
+            pos: Point::ZERO,
+            name: "NAME".into(),
+            kind: LabelKind::Local,
+            shape: Default::default(),
+            style: None,
+            rotation: Angle::deg(degrees),
+        };
+        let id = doc.execute(add).unwrap().ids().next().unwrap();
+        let b = doc.view(view).index.bounds(id).unwrap();
+        doc.undo().unwrap();
+        b
+    };
+    let dot = mm(0.3);
+    let (right, left) = (bounds(0.0), bounds(180.0));
+    assert!(right.min.y >= -dot && right.max.x > mm(3.0), "{right:?}");
+    assert!(left.min.y >= -dot && left.min.x < mm(-3.0), "above the wire, running left: {left:?}");
+    // Vertical ones read upwards on the wire's left.
+    let (up, down) = (bounds(90.0), bounds(270.0));
+    assert!(up.max.x <= dot && up.max.y > mm(3.0), "{up:?}");
+    assert!(down.max.x <= dot && down.min.y < mm(-3.0), "{down:?}");
+}

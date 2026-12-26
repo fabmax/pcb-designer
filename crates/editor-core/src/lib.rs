@@ -33,7 +33,7 @@ pub mod transaction;
 mod union_find;
 pub mod zones;
 
-pub use command::Command;
+pub use command::{Command, SymbolTextPlace};
 pub use doc::{DocCore, DrcReport, StraightenOutcome, new_group};
 pub use editor::{Batch, BatchError, Editor};
 pub use transaction::{Change, ChangeSet};
