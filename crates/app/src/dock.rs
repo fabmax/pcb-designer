@@ -37,6 +37,8 @@ pub enum Panel {
     Parts,
     Activity,
     Simulation,
+    /// Chats with AI agents (not in the browser).
+    Chat,
     /// The browser's storage (`files_panel.rs`); the browser build only.
     Files,
 }
@@ -74,9 +76,10 @@ impl Group {
 }
 
 impl Panel {
-    pub const ALL: [Panel; 13] = [
+    pub const ALL: [Panel; 14] = [
         Panel::Project,
         Panel::Git,
+        Panel::Chat,
         Panel::Messages,
         Panel::Properties,
         Panel::ToolSettings,
@@ -95,7 +98,7 @@ impl Panel {
     pub fn available(self) -> bool {
         match self {
             Panel::Files => cfg!(target_arch = "wasm32"),
-            Panel::Git => cfg!(not(target_arch = "wasm32")),
+            Panel::Git | Panel::Chat => cfg!(not(target_arch = "wasm32")),
             Panel::ToolSettings => false,
             Panel::Project
             | Panel::Messages
@@ -113,7 +116,7 @@ impl Panel {
     /// Where the panel is by default (and after Reset layout).
     pub fn default_group(self) -> Group {
         match self {
-            Panel::Project | Panel::Git => Group::LeftTop,
+            Panel::Project | Panel::Git | Panel::Chat => Group::LeftTop,
             Panel::Files => Group::LeftBottom,
             Panel::Messages | Panel::Activity => Group::Bottom,
             Panel::Properties | Panel::ToolSettings | Panel::BoardSetup | Panel::SchematicSetup | Panel::Overview => {
@@ -127,6 +130,7 @@ impl Panel {
         match self {
             Panel::Project => "Project",
             Panel::Git => "Git",
+            Panel::Chat => "Chat",
             Panel::Messages => "Messages",
             Panel::Properties => "Properties",
             Panel::ToolSettings => "Tool settings",
@@ -145,6 +149,7 @@ impl Panel {
         match self {
             Panel::Project => Icon::Tree,
             Panel::Git => Icon::Commit,
+            Panel::Chat => Icon::Chat,
             Panel::Messages => Icon::Messages,
             Panel::Properties => Icon::Properties,
             Panel::ToolSettings => Icon::Wrench,
@@ -164,6 +169,7 @@ impl Panel {
         match self {
             Panel::Project => Action::PanelProject,
             Panel::Git => Action::PanelGit,
+            Panel::Chat => Action::PanelChat,
             Panel::Messages => Action::PanelMessages,
             Panel::Properties => Action::PanelProperties,
             Panel::ToolSettings => Action::PanelToolSettings,
@@ -570,9 +576,9 @@ mod tests {
         )
         .unwrap();
         old.normalize();
-        // (The Git panel, newer than the file, joins its default group at the end.)
+        // (The Git and Chat panels, newer than the file, join their default group at the end.)
         let left: Vec<Panel> =
-            [Panel::Project, Panel::Nets, Panel::Git].into_iter().filter(|p| p.available()).collect();
+            [Panel::Project, Panel::Nets, Panel::Git, Panel::Chat].into_iter().filter(|p| p.available()).collect();
         assert_eq!(old.panels(Group::LeftTop), left, "the first place wins");
         assert_eq!(old.panels(Group::RightTop)[..2], [Panel::Properties, Panel::BoardSetup]);
         assert!(old.panels(Group::Bottom).contains(&Panel::Messages));

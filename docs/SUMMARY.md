@@ -14,6 +14,7 @@
 - [Git](git.md)
 - [Simulation](simulation.md)
 - [KiCad](kicad.md)
+- [Chat with an agent](chat.md)
 - [Agents (MCP)](agents.md)
 - [Command line](command-line.md)
 - [The browser version](web.md)

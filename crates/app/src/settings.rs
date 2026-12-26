@@ -28,6 +28,8 @@ pub struct Settings {
     /// Key bindings that differ from the defaults.
     pub keymap: BTreeMap<Action, Vec<Shortcut>>,
     pub mcp: McpSettings,
+    /// The agents of the Chat panel.
+    pub chat: ChatSettings,
     /// The project of the last window closed: the app opens it when started without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_project: Option<PathBuf>,
@@ -123,6 +125,75 @@ impl McpSettings {
 impl Default for McpSettings {
     fn default() -> Self {
         McpSettings { port: crate::agent::DEFAULT_PORT, start: true, token: None }
+    }
+}
+
+/// The Chat panel's agents.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChatSettings {
+    pub agents: Vec<ChatAgent>,
+    /// The name of the agent new sessions are with (the one picked last); none of the
+    /// agents: the first.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub agent: String,
+}
+
+/// An agent the Chat panel can run: a program speaking ACP on stdin and stdout.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChatAgent {
+    /// Unique among the agents.
+    pub name: String,
+    pub command: String,
+    pub args: Vec<String>,
+    /// Added to the app's environment.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+    /// What was chosen last (model, effort, mode, …), for new sessions: ids and values in
+    /// the order they are set (the model first: the efforts depend on it).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<(String, String)>,
+}
+
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+impl ChatSettings {
+    /// The agents offered with one click: their name and npm package.
+    pub const PRESETS: [(&str, &str); 2] =
+        [("Claude", "@agentclientprotocol/claude-agent-acp"), ("Codex", "@agentclientprotocol/codex-acp")];
+
+    /// A preset as an agent, run through `npx` (which downloads it, and newer versions).
+    pub fn preset((name, package): (&str, &str)) -> ChatAgent {
+        ChatAgent {
+            name: name.into(),
+            command: "npx".into(),
+            args: vec!["-y".into(), format!("{package}@latest")],
+            ..Default::default()
+        }
+    }
+
+    /// The agent new sessions are with.
+    pub fn current(&self) -> Option<&ChatAgent> {
+        self.agents.iter().find(|a| a.name == self.agent).or(self.agents.first())
+    }
+
+    /// Adds an agent under a name none has yet.
+    pub fn add(&mut self, mut agent: ChatAgent) {
+        let base = agent.name.clone();
+        let taken = |name: &str| self.agents.iter().any(|a| a.name == name);
+        agent.name = std::iter::once(base.clone())
+            .chain((2..).map(|n| format!("{base} {n}")))
+            .find(|n| !taken(n))
+            .expect("one is free");
+        self.agents.push(agent);
+    }
+
+    /// Remembers a choice for the agent's next sessions. `first`: others depend on it.
+    pub fn remember(&mut self, agent: &str, id: &str, value: &str, first: bool) {
+        let Some(a) = self.agents.iter_mut().find(|a| a.name == agent) else { return };
+        a.choices.retain(|(i, _)| i != id);
+        let at = if first { 0 } else { a.choices.len() };
+        a.choices.insert(at, (id.to_string(), value.to_string()));
     }
 }
 
@@ -378,6 +449,28 @@ mod tests {
         old.mcp.token = Some(String::new());
         assert!(!old.mcp.ensure_token());
         assert_eq!(McpSettings::clean_token(" a&b=c?#é-1 "), "abc-1");
+    }
+
+    #[test]
+    fn chat_agents_are_named_apart_and_remember_their_choices() {
+        let mut c = ChatSettings::default();
+        assert_eq!(c.current(), None);
+        for p in [0, 0, 1] {
+            c.add(ChatSettings::preset(ChatSettings::PRESETS[p]));
+        }
+        assert_eq!(c.agents.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Claude", "Claude 2", "Codex"]);
+        assert_eq!(c.current().unwrap().name, "Claude", "the first until one is picked");
+        c.agent = "Codex".into();
+        assert_eq!(c.current().unwrap().args, ["-y", "@agentclientprotocol/codex-acp@latest"]);
+        for (id, value, first) in
+            [("effort", "high", false), ("mode", "auto", false), ("model", "x", true), ("effort", "low", false)]
+        {
+            c.remember("Codex", id, value, first);
+        }
+        let choices: Vec<_> = c.agents[2].choices.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        assert_eq!(choices, [("model", "x"), ("mode", "auto"), ("effort", "low")]);
+        let json = serde_json::to_string(&c).unwrap();
+        assert_eq!(serde_json::from_str::<ChatSettings>(&json).unwrap(), c);
     }
 
     #[test]

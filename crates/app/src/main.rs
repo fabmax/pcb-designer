@@ -64,6 +64,8 @@ mod array_form;
 mod ask;
 mod background;
 mod canvas;
+#[cfg(not(target_arch = "wasm32"))]
+mod chat_ui;
 mod checks_ui;
 mod clipboard;
 mod color_edit;
@@ -89,6 +91,8 @@ mod lcsc_import;
 mod library;
 #[cfg(any(target_os = "macos", test))]
 mod main_thread;
+#[cfg(not(target_arch = "wasm32"))]
+mod markdown;
 mod menu;
 mod messages;
 mod name_prompt;

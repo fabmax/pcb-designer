@@ -345,14 +345,13 @@ fn findings_table(ui: &mut egui::Ui, salt: &str, mut rows: Vec<Row>, unused: usi
 /// button, or a group's arrow and title.
 fn finding_column_width(ui: &egui::Ui, rows: &[Row]) -> f32 {
     let spacing = ui.spacing();
-    let text_width = |text: String, style: egui::TextStyle| {
-        let font = style.resolve(ui.style());
+    let text_width = |text: String, font: egui::FontId| {
         ui.fonts_mut(|f| f.layout_no_wrap(text, font, egui::Color32::WHITE).size().x)
     };
     // Both: the arrow's (or icon's) column and the gap; a message's button pads its end.
     let pad = row_padding(ui) + spacing.item_spacing.x;
     let row_extra = pad + spacing.indent + spacing.item_spacing.x + spacing.button_padding.x;
-    let group_extra = pad + spacing.indent + spacing.item_spacing.x + theme::BOLD;
+    let group_extra = pad + spacing.indent + spacing.item_spacing.x;
     let mut width: f32 = 0.0;
     let mut last = None;
     for (i, r) in rows.iter().enumerate() {
@@ -362,9 +361,10 @@ fn finding_column_width(ui: &egui::Ui, rows: &[Row]) -> f32 {
             let n = rows[i..].iter().take_while(|o| (o.severity, o.group) == group).count();
             // Room for "(n, n ignored)".
             let title = format!("{} ({n}, {n} ignored)", r.group);
-            width = width.max(text_width(title, egui::TextStyle::Body) + group_extra);
+            width = width
+                .max(text_width(title, theme::bold_font(egui::TextStyle::Body.resolve(ui.style()).size)) + group_extra);
         }
-        width = width.max(text_width(r.message.to_string(), egui::TextStyle::Button) + row_extra);
+        width = width.max(text_width(r.message.to_string(), egui::TextStyle::Button.resolve(ui.style())) + row_extra);
     }
     width + spacing.item_spacing.x
 }

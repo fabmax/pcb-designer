@@ -16,6 +16,7 @@ current design of each area with the gotchas a change needs to know, and the thi
 - [Libraries, KiCad and LCSC parts](libraries.md)
 - [Windows of a project](windows.md)
 - [Session and MCP](session.md)
+- [Agent chat](chat.md)
 - [App (`app`)](app.md)
 - [Git (`vcs`, `session::git`, `git_ui`)](git.md)
 - [Web (browser build)](web.md)

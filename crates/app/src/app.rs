@@ -61,6 +61,8 @@ use crate::workspace::{self, ItemRef, ItemState, LibRef, TabRef, TreeRef, ViewSt
 use view::sim_overlay::{self, ProbeTarget};
 
 #[cfg(not(target_arch = "wasm32"))]
+mod chat;
+#[cfg(not(target_arch = "wasm32"))]
 mod git;
 
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -723,6 +725,9 @@ struct ProjectState {
     /// The project in git: the changes, the jobs (driven by the lead window).
     #[cfg(not(target_arch = "wasm32"))]
     git: crate::git_ui::GitState,
+    /// The Chat panel's agents and sessions (polled by the lead window).
+    #[cfg(not(target_arch = "wasm32"))]
+    chat: crate::chat_ui::ProjectChats,
 }
 
 /// One window of a project: its tabs and what is in them, its panels and dialogs.
@@ -732,6 +737,9 @@ struct WindowState {
     /// It had the keyboard last frame (coming back to it, git looks at the files again).
     #[cfg(not(target_arch = "wasm32"))]
     git_focused: bool,
+    /// What the window shows of the project's chats.
+    #[cfg(not(target_arch = "wasm32"))]
+    chat: crate::chat_ui::ChatView,
     /// Its number in titles and menus ("Window 2"); the first is 1.
     number: u64,
     /// The colours it is drawn in ([`AppState::style_epoch`]).
@@ -842,7 +850,8 @@ impl PcbApp {
         let mut settings = Settings::load();
         let mut settings_base = settings.clone();
         // Saved right away: agents are set up with it.
-        if cfg!(not(target_arch = "wasm32")) && settings.mcp.ensure_token() {
+        let scripted = opts.screenshot.is_some() || opts.script.is_some();
+        if cfg!(not(target_arch = "wasm32")) && settings.mcp.ensure_token() && !scripted {
             let _ = settings.save_changes(&mut settings_base);
         }
         // The project's panels come with its workspace (`restore_workspace`).
@@ -1130,6 +1139,8 @@ impl ProjectState {
             import_report,
             #[cfg(not(target_arch = "wasm32"))]
             git: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            chat: Default::default(),
         }
     }
 }
@@ -1149,6 +1160,8 @@ impl WindowState {
             id,
             #[cfg(not(target_arch = "wasm32"))]
             git_focused: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            chat: Default::default(),
             number: 1,
             styled: 0,
             selection_seen: 0,
@@ -1778,6 +1791,8 @@ impl WindowCtx<'_> {
         let old_root = ViewId::root(self.doc().project());
         self.win.project_tabs = LibTabs::new(PROJECT_LIB);
         self.proj.session.replace_project(doc);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.proj.chat.clear();
         self.proj.close_windows = true;
         self.win.views = view::ViewSet::undrawn();
         self.sync_libraries();
@@ -5524,6 +5539,8 @@ impl WindowCtx<'_> {
         let mut clicked = None;
         let mut zones = Vec::new();
         let dragging = self.win.dock_drag;
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut chat_badge = self.chat_badge();
         panel.exact_size(DOCK_BAR).resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| {
             ui.vertical_centered(|ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
@@ -5537,6 +5554,8 @@ impl WindowCtx<'_> {
                                 errors: self.win.unseen.errors,
                             }),
                             Panel::Activity => self.app.agent.url().map(Badge::Live),
+                            #[cfg(not(target_arch = "wasm32"))]
+                            Panel::Chat => chat_badge.take(),
                             _ => None,
                         };
                         let open = self.win.dock.is_open(panel);
@@ -5800,7 +5819,7 @@ impl WindowCtx<'_> {
         ui.add_space(8.0);
         // These scroll themselves.
         // One label column per panel (`fields::form_scope`).
-        if matches!(panel, Panel::Messages | Panel::Nets | Panel::Activity | Panel::Git) {
+        if matches!(panel, Panel::Messages | Panel::Nets | Panel::Activity | Panel::Git | Panel::Chat) {
             crate::fields::form_scope(ui, panel, |ui| self.panel_ui(ui, panel));
         } else {
             egui::ScrollArea::vertical()
@@ -5946,6 +5965,10 @@ impl WindowCtx<'_> {
             Panel::Git => {
                 #[cfg(not(target_arch = "wasm32"))]
                 self.git_panel_ui(ui);
+            }
+            Panel::Chat => {
+                #[cfg(not(target_arch = "wasm32"))]
+                self.chat_panel_ui(ui);
             }
             Panel::Files =>
             {
@@ -6601,6 +6624,9 @@ enum Badge {
     Problems { new: usize, total: usize, errors: bool },
     /// A server is on (the MCP server, its URL): a green dot.
     Live(String),
+    /// A dot in a colour, and what it says.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Dot(egui::Color32, &'static str),
 }
 
 /// A panel's bar button: its icon, accent-tinted while the panel is open, and its badge.
@@ -6647,6 +6673,10 @@ fn dock_button(
             let url = crate::agent::shown_url(url);
             painter.circle_filled(rect.right_top() + egui::vec2(-5.0, 5.0), 3.5, theme::success());
             tip = format!("{tip} (MCP server on: {url})");
+        }
+        Some(Badge::Dot(color, what)) => {
+            painter.circle_filled(rect.right_top() + egui::vec2(-5.0, 5.0), 3.5, *color);
+            tip = format!("{tip} ({what})");
         }
         _ => {}
     }
@@ -7673,7 +7703,11 @@ impl Behavior<Tab> for TreeBehavior<'_> {
     ) -> egui::Response {
         let text = self.tab_title_for_tile(tiles, tile_id);
         let font_id = egui::FontId::proportional(theme::TITLE_SIZE);
-        let galley = text.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, font_id);
+        // The active tab's title is bold; both take the same room, so tabs don't shift.
+        let layout = |font| text.clone().into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, font);
+        let (plain, bold) = (layout(font_id), layout(theme::bold_font(theme::TITLE_SIZE)));
+        let title_width = plain.size().x.max(bold.size().x);
+        let galley = if state.active { bold } else { plain };
         let margin = 10.0;
         let close = 14.0;
         // An icon in the colour of what the tab shows: schematic wires, copper, libraries.
@@ -7698,12 +7732,7 @@ impl Behavior<Tab> for TreeBehavior<'_> {
         };
         let icon_size = 15.0;
         let icon_gap = 6.0;
-        let width = icon_size
-            + icon_gap
-            + galley.size().x
-            + theme::BOLD
-            + 2.0 * margin
-            + if state.closable { close + 4.0 } else { 0.0 };
+        let width = icon_size + icon_gap + title_width + 2.0 * margin + if state.closable { close + 4.0 } else { 0.0 };
         let (_, rect) = ui.allocate_space(egui::vec2(width + 4.0, ui.available_height()));
         let pill = egui::Rect::from_min_max(
             egui::pos2(rect.left() + 4.0, rect.top() + 4.0),
@@ -7742,11 +7771,7 @@ impl Behavior<Tab> for TreeBehavior<'_> {
             );
             icons::paint(ui.painter(), icon_rect, icon, icon_color);
             let pos = egui::pos2(icon_rect.right() + icon_gap, pill.center().y - galley.size().y / 2.0);
-            // The active tab's title bold (faked like `theme::bold_label`).
-            let smear: &[f32] = if state.active { &[0.0, theme::BOLD / 2.0, theme::BOLD] } else { &[0.0] };
-            for &dx in smear {
-                ui.painter().galley(pos + egui::vec2(dx, 0.0), galley.clone(), color);
-            }
+            ui.painter().galley(pos, galley, color);
             if state.closable {
                 let r = egui::Rect::from_center_size(
                     egui::pos2(pill.right() - margin - close / 2.0 + 2.0, pill.center().y),
@@ -7786,6 +7811,12 @@ impl eframe::App for PcbApp {
     fn on_exit(&mut self) {
         crate::frame_stats::report();
         self.with_ctx(|a| a.on_exit());
+        // The chats' agents end with the app.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            lock(&self.shared).projects.iter_mut().for_each(|p| p.chat.clear());
+            ::chat::wait_for_exits(Duration::from_secs(3));
+        }
     }
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
@@ -8099,6 +8130,8 @@ impl WindowCtx<'_> {
         self.run_simulations(&ctx);
         #[cfg(not(target_arch = "wasm32"))]
         self.git_frame(&ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.chat_frame();
         self.dialogs(&ctx);
         self.update_title(&ctx);
         self.screenshot_tick(&ctx);
@@ -8398,6 +8431,8 @@ impl WindowCtx<'_> {
             self.run_simulations(&ctx);
             #[cfg(not(target_arch = "wasm32"))]
             self.git_frame(&ctx);
+            #[cfg(not(target_arch = "wasm32"))]
+            self.chat_frame();
         }
         self.dialogs(&ctx);
         self.update_title(&ctx);
@@ -8457,6 +8492,8 @@ impl WindowCtx<'_> {
         let sim = &self.proj.session.sim.session;
         (sim.running().map(|r| r.0), sim.progress().map(f64::to_bits)).hash(&mut h);
         (self.proj.outputs_outdated, self.app.kicad_libs.generation()).hash(&mut h);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.proj.chat.revision.hash(&mut h);
         (self.app.style_epoch, self.app.settings_epoch, units::unit()).hash(&mut h);
         h.finish()
     }

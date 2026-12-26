@@ -102,6 +102,7 @@ pub enum Action {
     PanelSchematicSetup,
     PanelNets,
     PanelGit,
+    PanelChat,
     PanelParts,
     PanelActivity,
     PanelOverview,
@@ -223,6 +224,7 @@ impl Action {
         Action::PanelSchematicSetup,
         Action::PanelNets,
         Action::PanelGit,
+        Action::PanelChat,
         Action::PanelParts,
         Action::PanelActivity,
         Action::PanelOverview,
@@ -323,6 +325,7 @@ impl Action {
             Action::PanelSchematicSetup => "Show/hide Schematic setup panel",
             Action::PanelNets => "Show/hide Nets panel",
             Action::PanelGit => "Show/hide Git panel",
+            Action::PanelChat => "Show/hide Chat panel",
             Action::PanelParts => "Show/hide Parts panel",
             Action::PanelActivity => "Show/hide Agent activity panel",
             Action::PanelOverview => "Show/hide Overview panel",
@@ -352,6 +355,7 @@ impl Action {
             | Action::PanelSchematicSetup
             | Action::PanelNets
             | Action::PanelGit
+            | Action::PanelChat
             | Action::PanelParts
             | Action::PanelActivity
             | Action::PanelOverview
@@ -727,6 +731,7 @@ impl Default for Keymap {
             (Action::PanelSchematicSetup, vec![S::cmd(Key::Num8)]),
             (Action::PanelNets, vec![S::cmd(Key::Num9)]),
             (Action::PanelGit, vec![S::cmd(Key::Num5)]),
+            (Action::PanelChat, vec![S::cmd(Key::J)]),
             (Action::GitCommit, vec![S::cmd(Key::K)]),
             (Action::GitPush, vec![S::cmd_shift(Key::K)]),
             (Action::GitUpdate, vec![S::cmd(Key::T)]),

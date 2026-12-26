@@ -321,22 +321,25 @@ pub fn on_inset(ui: &mut egui::Ui) {
     }
 }
 
-/// How far bold text is smeared sideways (points).
-pub const BOLD: f32 = 0.8;
+/// The bold face's name (an egui font family of its own).
+const BOLD: &str = "bold";
 
-/// Text in a bolder weight. egui ships no bold face, so the text is drawn three times,
-/// smeared sideways by `BOLD` points.
+/// The UI font in bold. egui's own fonts have no bold face and its `strong` is only a
+/// colour: this is Ubuntu Bold, which goes with egui's Ubuntu Light.
+pub fn bold_font(size: f32) -> egui::FontId {
+    egui::FontId::new(size, egui::FontFamily::Name(BOLD.into()))
+}
+
+/// Text in bold.
 pub fn bold_label(ui: &mut egui::Ui, text: &str, size: f32, color: Color32) {
     bold_text(ui, text, size, color, egui::Sense::hover());
 }
 
 /// [`bold_label`] sensing `sense` (a clickable title).
 pub fn bold_text(ui: &mut egui::Ui, text: &str, size: f32, color: Color32, sense: egui::Sense) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(size), color);
-    let (rect, response) = ui.allocate_exact_size(galley.size() + egui::vec2(BOLD, 0.0), sense);
-    for dx in [0.0, BOLD / 2.0, BOLD] {
-        ui.painter().galley(rect.min + egui::vec2(dx, 0.0), galley.clone(), color);
-    }
+    let galley = ui.painter().layout_no_wrap(text.to_string(), bold_font(size), color);
+    let (rect, response) = ui.allocate_exact_size(galley.size(), sense);
+    ui.painter().galley(rect.min, galley, color);
     response
 }
 
@@ -380,6 +383,12 @@ pub fn install_fonts(ctx: &egui::Context) {
     for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
         fonts.families.entry(family).or_default().push(name.into());
     }
+    // The bold face, then what the proportional family falls back to.
+    let bold = egui::FontData::from_static(include_bytes!("../fonts/Ubuntu-Bold.ttf"));
+    fonts.font_data.insert(BOLD.into(), std::sync::Arc::new(bold));
+    let mut family = vec![BOLD.to_string()];
+    family.extend(fonts.families[&egui::FontFamily::Proportional].iter().cloned());
+    fonts.families.insert(egui::FontFamily::Name(BOLD.into()), family);
     ctx.set_fonts(fonts);
 }
 

@@ -5,7 +5,7 @@ the board immediately, projects are folders of JSON files that diff well, and AI
 work on the open project through MCP while you watch (in the desktop app).
 
 Try it in the browser, without installing: [fabmax.github.io/pcb-designer/app/](https://fabmax.github.io/pcb-designer/app/)
-(experimental; needs WebGPU). The browser version has no MCP server for agents and no Git
+(experimental; needs WebGPU). The browser version has no chat, no MCP server for agents and no Git
 panel; see [what it can do](docs/web.md).
 
 - **Schematic:** hierarchical sheets, buses, labels and power ports, live ERC.
@@ -17,7 +17,7 @@ panel; see [what it can do](docs/web.md).
   Gerber viewer, schematic PDF.
 - **Simulation:** ngspice with probes on the schematic, plots, measurements, a tuner and
   parameter sweeps.
-- **Agents:** an MCP server in the desktop app or headless; every edit an agent makes can be
+- **Agents:** chat with Claude, Codex and others in the app, or use its MCP server in the desktop app or headless; every edit an agent makes can be
   undone.
 
 ![The audio amplifier example's schematic](docs/images/amplifier-schematic.png)
@@ -43,6 +43,7 @@ Also as a website: [fabmax.github.io/pcb-designer](https://fabmax.github.io/pcb-
 - [Git](docs/git.md)
 - [Simulation](docs/simulation.md)
 - [KiCad import and export](docs/kicad.md)
+- [Chat with an agent](docs/chat.md)
 - [Agents (MCP)](docs/agents.md)
 - [Command line](docs/command-line.md)
 - [Development](docs/development.md)
@@ -83,7 +84,8 @@ On Linux, install the window system's development packages first. For simulation
 
 PCB Designer is licensed under the [MIT License](LICENSE). Bundled third-party assets keep
 their own licenses: [JetBrains Mono](https://www.jetbrains.com/lp/mono/) under the SIL Open
-Font License 1.1 (`crates/render/fonts/OFL.txt`), [Tabler icons](https://tabler.io/icons)
+Font License 1.1 (`crates/render/fonts/OFL.txt`), [Ubuntu Bold](https://design.ubuntu.com/font) under the Ubuntu Font Licence
+(`crates/app/fonts/UFL.txt`), [Tabler icons](https://tabler.io/icons)
 under MIT (`crates/app/icons/tabler/LICENSE`), [ngspice](https://ngspice.sourceforge.io/)
 under its own licenses (mainly BSD; its COPYING ships with it). KiCad's libraries, which the app can
 download, are CC-BY-SA 4.0 with an exception for designs made with them.

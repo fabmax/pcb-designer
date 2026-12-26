@@ -12,7 +12,7 @@ schematic PDF export, KiCad import and export, and simulation, as on the desktop
 Simulation runs ngspice inside the browser, with its code models (POLY sources of
 vendor op amp models, digital parts), a little slower than on the desktop.
 
-Not in the browser (yet): the MCP server for agents, the Git panel,
+Not in the browser (yet): the Chat panel, the MCP server for agents, the Git panel,
 downloading KiCad's libraries (upload library folders instead, and add them under
 **Settings → Libraries → More KiCad folders**), recovery copies after a crash, and Paste from the Edit menu
 (Cmd/Ctrl+V works).

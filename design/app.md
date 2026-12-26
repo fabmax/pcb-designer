@@ -136,7 +136,7 @@ this file is what one window shows and how.
   Panels, `Cmd::PanelInBar`) keep their place but have no button and never open; `show`
   (a panel's shortcut) un-hides. A bar without buttons isn't drawn, except during a
   drag. Saved in the workspace when no pointer button is down.
-  - Panels: Project (⌘1), Messages (⌘3), Properties (the active tool's settings while a
+  - Panels: Project (⌘1), Chat (⌘J, [chat.md](chat.md)), Messages (⌘3), Properties (the active tool's settings while a
     tool other than select is active, `tool_active`, or an item tab's array form or
     drawing tool), Board setup, Overview, Schematic setup, Nets (⌘9), Parts (⌘0), Agent
     activity. `Panel::ToolSettings` and `Action::PanelToolSettings` are never available
@@ -277,7 +277,7 @@ this file is what one window shows and how.
   before the field is drawn, so a "reset the buffer while unfocused" check ahead of the
   field loses the edit. DragValues commit on their own. Fields that add something (a
   parameter, a property) add on Enter too (`fields::entered`).
-- **Dialogs:** `theme::dialog` (modal, accent title; bold faked by `theme::bold_label`)
+- **Dialogs:** `theme::dialog` (modal, accent title in `theme::bold_label`)
   and, for non-modal resizable ones, `theme::window` (same frame and title, a × button,
   opens centred: Settings, KiCad import). Name prompts are `name_prompt.rs`.
 - **Question dialogs** (`ask.rs`) are in-app modals (`Prompt<T>`), never

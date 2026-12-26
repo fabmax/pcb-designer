@@ -1,0 +1,16 @@
+[package]
+name = "chat"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Chats with AI agents over the Agent Client Protocol: the agent's process, sessions, transcripts"
+
+[dependencies]
+agent-client-protocol.workspace = true
+futures.workspace = true
+serde_json.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+agent-client-protocol = { workspace = true, features = ["stdio"] }

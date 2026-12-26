@@ -3,6 +3,9 @@
 The app can run an [MCP](https://modelcontextprotocol.io) server so AI agents can inspect
 and edit the open project while you watch, or work on a project without a window.
 
+To chat with an agent inside the app, see [Chat with an agent](chat.md): it is connected to
+this server by itself. This page is about agents that run elsewhere.
+
 Agent edits go through the same commands as the GUI, so they can be undone with ⌘Z, and
 the **Agent activity** panel lists what the agent did: each call with its arguments and
 result.

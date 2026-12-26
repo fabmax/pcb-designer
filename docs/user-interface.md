@@ -141,6 +141,7 @@ layout** puts them all back: Project on the left, Properties over Parts on the r
 | --- | --- | --- |
 | left | Project: the project tree and its libraries ([Libraries](libraries.md#the-project-panel)) | ⌘1 |
 | left | Git: the changes, the commit message, commit and push (not in the browser version; [Git](git.md)) | ⌘5 |
+| left | Chat: sessions with AI agents that work on the project (not in the browser version; [Chat](chat.md)) | ⌘J |
 | left, bottom panel | Messages: schematic problems, board problems with the DRC, library issues, the last simulation's problems, one tab each ([Design checks](checks.md)) | ⌘3 |
 | right | Properties: the selection, or the active tool's settings | ⌘4 |
 | right | Board setup (with DRC severities) | ⌘6 |
@@ -179,8 +180,9 @@ once; each page has a **Reset to defaults**.
 - **Tools:** the drawing tools' style choices (corner styles, widths, sizes, layers, array
   layouts) are remembered with each project; rotation, the next name and the routing layer
   are not. Reset forgets the open project's.
-- **Agents:** start or stop the MCP server, its port and token, starting it on launch, and the
-  commands and config to connect a client.
+- **Agents:** the agents of the [Chat panel](chat.md#agents) and their commands; start or
+  stop the MCP server, its port and token, starting it on launch, and the commands and
+  config to connect a client.
 - **Libraries:** the most library tabs open at once (1–50, 10 by default), KiCad's
   libraries (download, updates, more folders), the library cache folder, and whether LCSC
   parts are offered.

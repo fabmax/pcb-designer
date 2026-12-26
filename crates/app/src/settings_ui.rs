@@ -96,6 +96,7 @@ const ENTRIES: &[Entry] = &[
     entry(Page::Appearance, "UI scale", "size zoom font text bigger smaller interface percent"),
     entry(Page::LayerColors, "Colours of", "theme dark light mode"),
     entry(Page::Tools, "Remembered tool settings", "corner width size layer forget reset drawing style"),
+    entry(Page::Agent, "Chat agents", "claude codex acp agent client protocol add remove"),
     entry(Page::Agent, "Server", "mcp status start stop running url"),
     entry(Page::Agent, "Port", "mcp server network tcp"),
     entry(Page::Agent, "Token", "mcp server url password secret security access key"),
@@ -581,22 +582,39 @@ impl SettingsWindow {
         agent: &AgentStatus,
         changes: &mut Changes,
     ) {
-        rows.row(ui, "Server", Some("Lets AI agents (MCP clients) read and edit the open project."), |ui| match &agent
-            .url
+        #[cfg(not(target_arch = "wasm32"))]
         {
-            Some(url) => {
-                ui.label(RichText::new(format!("Running at {}", crate::agent::shown_url(url))).color(theme::success()));
-                if ui.button("Stop").clicked() {
-                    changes.agent = Some(AgentCmd::Stop);
+            let help = "Programs that speak the Agent Client Protocol (ACP). The Chat panel runs them in the \
+                        project's folder and gives them the MCP server below.";
+            rows.row(ui, "Chat agents", Some(help), |ui| {
+                ui.vertical(|ui| {
+                    if chat_agents(ui, &mut settings.chat) {
+                        changes.save = true;
+                    }
+                });
+            });
+        }
+        rows.row(
+            ui,
+            "Server",
+            Some("MCP server: lets AI agents (MCP clients) read and edit the open project."),
+            |ui| match &agent.url {
+                Some(url) => {
+                    ui.label(
+                        RichText::new(format!("Running at {}", crate::agent::shown_url(url))).color(theme::success()),
+                    );
+                    if ui.button("Stop").clicked() {
+                        changes.agent = Some(AgentCmd::Stop);
+                    }
                 }
-            }
-            None => {
-                ui.label(RichText::new("Stopped").color(theme::text_dim()));
-                if ui.button("Start").clicked() {
-                    changes.agent = Some(AgentCmd::Start);
+                None => {
+                    ui.label(RichText::new("Stopped").color(theme::text_dim()));
+                    if ui.button("Start").clicked() {
+                        changes.agent = Some(AgentCmd::Start);
+                    }
                 }
-            }
-        });
+            },
+        );
         if let Some(e) = &agent.error {
             ui.label(RichText::new(e).color(theme::warn()));
         }
@@ -877,6 +895,85 @@ fn tools(ui: &mut Ui, rows: &mut Rows, remembered: &[String], changes: &mut Chan
 }
 
 /// The rows of a page, shown when they match the search.
+/// The Chat panel's agents: name, command line and environment of each, and buttons to
+/// add one. True if something changed.
+#[cfg(not(target_arch = "wasm32"))]
+fn chat_agents(ui: &mut Ui, chat: &mut crate::settings::ChatSettings) -> bool {
+    use crate::fields::committed;
+    use crate::settings::{ChatAgent, ChatSettings};
+    use chat::command::{join_words, split_words};
+    let mut changed = false;
+    let mut remove = None;
+    for i in 0..chat.agents.len() {
+        let names: Vec<String> = chat.agents.iter().map(|a| a.name.clone()).collect();
+        let a = &mut chat.agents[i];
+        let frame = egui::Frame::NONE.stroke((1.0, theme::border())).corner_radius(6).inner_margin(8);
+        frame.show(ui, |ui| {
+            let id = ui.make_persistent_id(("chat_agent", i));
+            let label = |ui: &mut Ui, text: &str| {
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(84.0, 22.0), egui::Sense::hover());
+                let font = egui::TextStyle::Body.resolve(ui.style());
+                ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, text, font, theme::text_dim());
+            };
+            ui.horizontal(|ui| {
+                label(ui, "Name");
+                let (_, name) = committed(ui, id.with("name"), &a.name, false, |e| e.desired_width(180.0));
+                if let Some(name) = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty() && !names.contains(n)) {
+                    if chat.agent == a.name {
+                        chat.agent = name.clone();
+                    }
+                    a.name = name;
+                    changed = true;
+                }
+                if ui.button("Remove").clicked() {
+                    remove = Some(i);
+                }
+            });
+            ui.horizontal(|ui| {
+                label(ui, "Command");
+                let words = [std::slice::from_ref(&a.command), &a.args[..]].concat();
+                let shown = if a.command.is_empty() { String::new() } else { join_words(&words) };
+                if let (_, Some(line)) = committed(ui, id.with("command"), &shown, false, |e| {
+                    e.desired_width(360.0).hint_text("program --option …")
+                }) {
+                    let mut words = split_words(&line).into_iter();
+                    a.command = words.next().unwrap_or_default();
+                    a.args = words.collect();
+                    changed = true;
+                }
+            });
+            ui.horizontal_top(|ui| {
+                label(ui, "Environment");
+                let shown: Vec<String> = a.env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+                if let (_, Some(text)) = committed(ui, id.with("env"), &shown.join("\n"), true, |e| {
+                    e.desired_width(360.0).desired_rows(1).hint_text("NAME=value, one per line")
+                }) {
+                    let pair = |l: &str| l.split_once('=').map(|(k, v)| (k.trim().to_string(), v.trim().to_string()));
+                    a.env = text.lines().filter_map(pair).filter(|(k, _)| !k.is_empty()).collect();
+                    changed = true;
+                }
+            });
+        });
+    }
+    if let Some(i) = remove {
+        chat.agents.remove(i);
+        changed = true;
+    }
+    ui.horizontal(|ui| {
+        for p in ChatSettings::PRESETS {
+            if !chat.agents.iter().any(|a| a.name == p.0) && ui.button(format!("Add {}", p.0)).clicked() {
+                chat.add(ChatSettings::preset(p));
+                changed = true;
+            }
+        }
+        if ui.button("Add other…").clicked() {
+            chat.add(ChatAgent { name: "Agent".into(), ..Default::default() });
+            changed = true;
+        }
+    });
+    changed
+}
+
 struct Rows<'a> {
     filter: &'a Filter,
     page: Page,

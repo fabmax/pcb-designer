@@ -122,6 +122,26 @@ icons! {
     Update => "tabler/arrow-down-left",
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Refresh => "tabler/refresh",
+    /// The Chat panel: the kinds of tool calls, the steps of a plan, its buttons.
+    Chat => "tabler/message-circle",
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Send => "tabler/arrow-up",
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Think => "tabler/brain",
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Terminal => "tabler/terminal-2",
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Web => "tabler/world",
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Eye => "tabler/eye",
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Edit => "tabler/pencil",
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Trash => "tabler/trash",
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    StepOpen => "tabler/circle",
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    StepDone => "tabler/circle-check",
     /// Corner styles of drawn wires and tracks.
     Corner90 => "corner-90",
     Corner45 => "corner-45",

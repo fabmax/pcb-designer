@@ -990,9 +990,9 @@ impl ProjectPanel {
             None => job.append(label, 0.0, normal),
         }
         if info.strong {
-            // No bold face: draw the label twice, slightly offset (like theme::bold_label).
-            let galley = ui.fonts_mut(|f| f.layout_job(job.clone()));
-            painter.galley(egui::pos2(x + 0.6, rect.center().y - galley.size().y / 2.0), galley, text_color);
+            for s in &mut job.sections {
+                s.format.font_id = theme::bold_font(font.size);
+            }
         }
         let galley = ui.fonts_mut(|f| f.layout_job(job));
         let label_w = galley.size().x;
