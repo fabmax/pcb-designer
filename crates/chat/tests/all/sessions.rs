@@ -209,6 +209,37 @@ fn sessions_of_the_past_open_with_their_history() {
 }
 
 #[test]
+fn sessions_of_the_past_can_be_deleted() {
+    let fake = Fake::default();
+    let mut chats = connect(&fake);
+    until(&mut chats, "the list", |c| !c.past.sessions.is_empty());
+    chats.more_past();
+    until(&mut chats, "the rest", |c| c.past.sessions.len() == 2);
+    assert!(chats.can_delete());
+    chats.delete_past("old2");
+    until(&mut chats, "one less", |c| c.past.sessions.len() == 1);
+    assert_eq!(chats.past.sessions[0].id, "old1");
+
+    // One that is open and at work: refused, everything stays; then its chat closes.
+    let past = chats.past.sessions[0].clone();
+    let key = chats.open_past(&past, None);
+    let other = chats.new_chat(None, Vec::new());
+    idle(&mut chats, key);
+    idle(&mut chats, other);
+    *fake.locked.lock().unwrap() = true;
+    chats.delete_past("old1");
+    until(&mut chats, "an error", |c| c.past.error.is_some());
+    assert!(chats.chat(key).is_some() && chats.past.sessions.len() == 1);
+    *fake.locked.lock().unwrap() = false;
+    say(&mut chats, key, "wait");
+    chats.delete_past("old1");
+    until(&mut chats, "the chat to close", |c| c.chat(key).is_none());
+    assert!(chats.past.sessions.is_empty() && chats.past.error.is_none() && chats.chat(other).is_some());
+    let seen = fake.seen.lock().unwrap();
+    assert_eq!((seen.deleted.len(), seen.closed.len()), (2, 0));
+}
+
+#[test]
 fn a_login_lets_failed_sessions_start() {
     let fake = Fake::default();
     *fake.locked.lock().unwrap() = true;

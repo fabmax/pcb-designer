@@ -23,6 +23,7 @@ pub struct Seen {
     pub blocks: Vec<Vec<acp::ContentBlock>>,
     pub permissions: Vec<acp::RequestPermissionOutcome>,
     pub closed: Vec<String>,
+    pub deleted: Vec<String>,
 }
 
 #[derive(Clone, Default)]
@@ -191,8 +192,8 @@ impl ConnectTo<Client> for Fake {
     async fn connect_to(self, client: impl ConnectTo<Agent>) -> Result<(), Error> {
         let a = || self.clone();
         let init = a();
-        let (new, load, resume, list, set, prompt, cancel, login, close) =
-            (a(), a(), a(), a(), a(), a(), a(), a(), a());
+        let (new, load, resume, list, set, prompt, cancel, login, close, delete) =
+            (a(), a(), a(), a(), a(), a(), a(), a(), a(), a());
         Agent
             .v1()
             .name("fake")
@@ -202,7 +203,8 @@ impl ConnectTo<Client> for Fake {
                     let sessions = acp::SessionCapabilities::new()
                         .list(acp::SessionListCapabilities::new())
                         .resume(acp::SessionResumeCapabilities::new())
-                        .close(acp::SessionCloseCapabilities::new());
+                        .close(acp::SessionCloseCapabilities::new())
+                        .delete(acp::SessionDeleteCapabilities::new());
                     responder.respond(
                         acp::InitializeResponse::new(r.protocol_version)
                             .agent_capabilities(
@@ -263,21 +265,23 @@ impl ConnectTo<Client> for Fake {
             )
             .on_receive_request(
                 async move |r: acp::ListSessionsRequest, responder, _cx| {
-                    let _ = &list;
                     let cwd = r.cwd.unwrap_or_default();
                     let info = |id: &str, title: &str, day: &str| {
                         acp::SessionInfo::new(id.to_string(), cwd.clone())
                             .title(title.to_string())
                             .updated_at(format!("2026-{day}T10:00:00Z"))
                     };
-                    responder.respond(match r.cursor {
+                    let mut answer = match r.cursor {
                         None => acp::ListSessionsResponse::new(vec![
                             info("old1", "Second LED", "12-24"),
                             acp::SessionInfo::new("other", "/somewhere/else"),
                         ])
                         .next_cursor("2".to_string()),
                         Some(_) => acp::ListSessionsResponse::new(vec![info("old2", "Check the footprints", "10-02")]),
-                    })
+                    };
+                    let seen = list.seen.lock().unwrap();
+                    answer.sessions.retain(|s| !seen.deleted.contains(&s.session_id.to_string()));
+                    responder.respond(answer)
                 },
                 agent_client_protocol::on_receive_request!(),
             )
@@ -304,6 +308,16 @@ impl ConnectTo<Client> for Fake {
                 async move |r: acp::CloseSessionRequest, responder, _cx| {
                     close.seen.lock().unwrap().closed.push(r.session_id.to_string());
                     responder.respond(acp::CloseSessionResponse::new())
+                },
+                agent_client_protocol::on_receive_request!(),
+            )
+            .on_receive_request(
+                async move |r: acp::DeleteSessionRequest, responder, _cx| {
+                    if *delete.locked.lock().unwrap() {
+                        return responder.respond_with_error(Error::auth_required());
+                    }
+                    delete.seen.lock().unwrap().deleted.push(r.session_id.to_string());
+                    responder.respond(acp::DeleteSessionResponse::new())
                 },
                 agent_client_protocol::on_receive_request!(),
             )

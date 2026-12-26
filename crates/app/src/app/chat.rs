@@ -63,6 +63,14 @@ impl WindowCtx<'_> {
                 self.show_file_dialog(dialog, Kind::PickFile, Chosen::ChatAttachment(tab));
                 return;
             }
+            ChatAct::DeleteSession { link, id, title, open } => {
+                let mut question = format!("Delete the session \"{title}\"? This can't be undone.");
+                if open {
+                    question += " It is open: its tab closes too.";
+                }
+                self.ask_confirm("Delete session", question, "Delete", move |a| a.proj.chat.delete_session(link, &id));
+                return;
+            }
             ChatAct::AddAgent(a) => settings.add(a),
             ChatAct::PickAgent(name) => settings.agent = name,
             ChatAct::Remember { agent, id, value, first } => settings.remember(&agent, &id, &value, first),

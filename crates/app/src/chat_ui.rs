@@ -98,6 +98,17 @@ impl ProjectChats {
                 self.revision += 1;
             }
         }
+        // The chats of deleted sessions are gone.
+        let links = &self.links;
+        self.order.retain(|t| links.iter().any(|l| l.id == t.link && l.chats.chat(t.key).is_some()));
+    }
+
+    /// Deletes the session `id` of the agent `link` for good, with its tab.
+    pub fn delete_session(&mut self, link: u64, id: &str) {
+        if let Some(l) = self.links.iter_mut().find(|l| l.id == link) {
+            l.chats.delete_past(id);
+            self.revision += 1;
+        }
     }
 
     pub fn attention(&self) -> Option<Attention> {
@@ -175,6 +186,13 @@ pub enum ChatAct {
     TurnOnAccess,
     /// Ask for a file to attach ([`ChatView::attach`]).
     PickAttachment(TabId),
+    /// Delete an earlier session, after asking ([`ProjectChats::delete_session`]).
+    DeleteSession {
+        link: u64,
+        id: String,
+        title: String,
+        open: bool,
+    },
     /// A choice to remember for the agent (`first`: others depend on it).
     Remember {
         agent: String,
@@ -423,7 +441,12 @@ impl ChatView {
             for p in &c.past.sessions {
                 let when = p.updated.map(|t| chat::time::ago(t, now)).unwrap_or_default();
                 let is_open = c.chats.iter().any(|c| c.session() == Some(&p.id));
-                if past_row(ui, p.title.as_deref().unwrap_or("Untitled session"), &when, is_open).clicked() {
+                let title = p.title.as_deref().unwrap_or("Untitled session");
+                let (row, delete) = past_row(ui, title, &when, is_open, c.can_delete());
+                if delete {
+                    let (session, title) = (p.id.clone(), title.to_string());
+                    act = Some(ChatAct::DeleteSession { link: id, id: session, title, open: is_open });
+                } else if row.clicked() {
                     picked = Some(p.clone());
                 }
             }
@@ -431,14 +454,15 @@ impl ChatView {
                 open = Some(c.open_past(&p, env.mcp.clone()));
             }
             if let Some(e) = &c.past.error {
-                ui.label(RichText::new(e).color(theme::error()));
-            } else if c.past.loading {
+                ui.add(egui::Label::new(RichText::new(e).color(theme::error())).wrap());
+            }
+            if c.past.loading {
                 ui.spinner();
             } else if c.past.has_more() {
                 if ui.link("Show more").clicked() {
                     c.more_past();
                 }
-            } else if c.past.sessions.is_empty() {
+            } else if c.past.sessions.is_empty() && c.past.error.is_none() {
                 note(ui, "None in this project's folder yet.");
             }
         }
@@ -859,21 +883,33 @@ fn bubble(ui: &mut Ui, blocks: &[Block]) {
 }
 
 /// A session of the past: its title and when it was.
-fn past_row(ui: &mut Ui, title: &str, when: &str, open: bool) -> egui::Response {
+/// With `can_delete` a trash bin at its end: true when that was clicked.
+fn past_row(ui: &mut Ui, title: &str, when: &str, open: bool, can_delete: bool) -> (egui::Response, bool) {
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
-    if r.hovered() {
+    let bin = egui::Rect::from_center_size(egui::pos2(rect.right() - 13.0, rect.center().y), vec2(22.0, 22.0));
+    // After the row, so on top of it.
+    let bin = can_delete.then(|| (bin, ui.interact(bin, r.id.with("delete"), Sense::click())));
+    if r.hovered() || bin.as_ref().is_some_and(|(_, b)| b.hovered()) {
         ui.painter().rect_filled(rect, 6.0, ui.visuals().widgets.inactive.weak_bg_fill);
     }
     let dim = theme::text_dim();
     let when = if open { "open" } else { when };
     let g = ui.painter().layout_no_wrap(when.to_string(), egui::FontId::proportional(12.0), dim);
-    let right = rect.right() - 6.0 - g.size().x;
+    let right = bin.as_ref().map_or(rect.right() - 6.0, |(b, _)| b.left() - 4.0) - g.size().x;
     ui.painter().galley(egui::pos2(right, rect.center().y - g.size().y / 2.0), g, dim);
+    let deleted = bin.is_some_and(|(at, b)| {
+        if b.hovered() {
+            ui.painter().rect_filled(at, 6.0, ui.visuals().widgets.hovered.weak_bg_fill);
+        }
+        let color = if b.hovered() { theme::error() } else { dim };
+        icons::paint(ui.painter(), at.shrink(3.5), Icon::Trash, color);
+        b.on_hover_text("Delete this session").clicked()
+    });
     let color = ui.visuals().text_color();
     let font = egui::TextStyle::Body.resolve(ui.style());
     let g = one_line(ui, title, font, color, right - 10.0 - rect.left() - 6.0);
     ui.painter().galley(egui::pos2(rect.left() + 6.0, rect.center().y - g.size().y / 2.0), g, color);
-    r.on_hover_text(title)
+    (r.on_hover_text(title), deleted)
 }
 
 /// The MCP server is off: says what that means. True when "Turn on" was clicked.

@@ -264,6 +264,11 @@ impl Chats {
         self.capabilities.load_session || self.can_resume()
     }
 
+    /// Whether sessions of the past can be deleted.
+    pub fn can_delete(&self) -> bool {
+        self.capabilities.session_capabilities.delete.is_some()
+    }
+
     fn can_resume(&self) -> bool {
         self.capabilities.session_capabilities.resume.is_some()
     }
@@ -724,6 +729,32 @@ impl Chats {
         if let Some(next) = self.past.next.take() {
             self.list(Some(next));
         }
+    }
+
+    /// Deletes the session `id` for good. Its chat, if it is open, stops and closes once
+    /// the session is gone.
+    pub fn delete_past(&mut self, id: &str) {
+        if !self.can_delete() {
+            return;
+        }
+        if let Some(key) = self.chats.iter().find(|c| c.session() == Some(id)).map(|c| c.key) {
+            self.stop(key);
+        }
+        self.past.error = None;
+        let id = id.to_string();
+        self.request(acp::DeleteSessionRequest::new(id.clone()), move |s, r| match r {
+            Ok(_) => {
+                s.past.sessions.retain(|p| p.id != id);
+                for c in s.chats.iter_mut().filter(|c| c.session() == Some(&id)) {
+                    c.transcript.cancel_permissions();
+                }
+                s.chats.retain(|c| c.session() != Some(&id));
+            }
+            Err(e) => {
+                s.needs_login(&e);
+                s.past.error = Some(format!("Couldn't delete the session: {}", error_text(&e)));
+            }
+        });
     }
 
     fn list(&mut self, cursor: Option<String>) {

@@ -21,7 +21,8 @@ An agent works in the project's folder, so a new project has to be saved first. 
 session** starts a conversation in a tab of its own, and several can run side by side. The
 **+** next to the tabs goes back to the start screen, which also lists the **earlier
 sessions** in this project's folder, if the agent keeps them: click one to go on with it.
-Closing a tab leaves the session in that list.
+Closing a tab leaves the session in that list; the trash bin next to a session deletes it for
+good (if the agent can do that). The project keeps what the agent changed.
 
 A dot in a tab shows that the agent works or waits for you, or that there is an answer you
 haven't seen. The panel's button in the bar has a dot for the last two as well.

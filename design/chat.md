@@ -21,7 +21,8 @@ commands with undo like everyone's. User documentation: [docs/chat.md](../docs/c
     `early` keeps them.
 - **Sessions:** `session/new` in the project folder; `session/list` (other folders' left
   out: some agents ignore the filter); `session/load` replays the history,
-  `session/resume` doesn't. A session that only needs other tools or a restarted process
+  `session/resume` doesn't. `session/delete` (after a question: agents delete for good)
+  closes an open chat only once the agent says it's gone. A session that only needs other tools or a restarted process
   is resumed, so what is shown stays (`reconnect`, `restart`). What an agent can't do
   (its capabilities) isn't offered.
 - **Transcript** (`transcript.rs`): entries with an id and a revision (what's cached about
