@@ -131,7 +131,7 @@ fn frequency(x: &[f64], y: &[f64], mid: f64, hyst: f64) -> Option<f64> {
     } else {
         return None;
     };
-    (period > 0.0).then(|| 1.0 / period)
+    (period > 0.0).then_some(1.0 / period)
 }
 
 /// The time from `low` to `high` of the first rise that starts below `low`.
