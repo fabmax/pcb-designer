@@ -113,4 +113,6 @@ selections, tabs, panel state) or reach for egui.
   message) takes the place of `focused_project`; once that project closed its calls are
   errors, never another project's. A call for another project stays queued and repaints that lead.
   LCSC imports carry their project id back. Headless has no `project` argument.
+- Replies are compact JSON (an agent pays for every character, and clients cut long
+  ones). A reply never drops part of a list silently: page it, or count it.
 - Tools are listed in [docs/agents.md](../docs/agents.md).

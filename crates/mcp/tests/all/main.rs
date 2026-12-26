@@ -10,6 +10,7 @@ mod kicad_project;
 mod lcsc;
 mod library_tools;
 mod relay;
+mod replies;
 mod routing;
 mod sheets_clip;
 mod simulation;

@@ -744,7 +744,7 @@ fn respond(request: Request, host: &mut dyn Host) -> Result<Reply, String> {
             let mut commands: Vec<Command> = Vec::new();
             let libraries = host.libraries();
             let mut by_lib: Vec<(usize, Vec<Id>)> = Vec::new();
-            for p in parts {
+            for &p in &parts {
                 let i = libraries
                     .iter()
                     .position(|l| l.parts.contains(p))
@@ -757,7 +757,10 @@ fn respond(request: Request, host: &mut dyn Host) -> Result<Reply, String> {
             for (i, parts) in by_lib {
                 commands.push(Command::import_parts(libraries[i], &parts).map_err(|e| e.to_string())?);
             }
-            execute(host.document_mut(), commands)?
+            let known = &host.document().project().library.parts;
+            let new = parts.iter().filter(|&&p| !known.contains(p)).count();
+            execute(host.document_mut(), commands)?;
+            json!({ "imported": new, "parts": project_parts(host.document().project(), &parts) })
         }
         Request::UpdateParts { parts } => {
             let libraries = host.libraries();
@@ -778,11 +781,13 @@ fn respond(request: Request, host: &mut dyn Host) -> Result<Reply, String> {
             if by_lib.is_empty() {
                 return Ok(Reply::Json(json!({ "updated": 0 })));
             }
+            let updated: Vec<Id> = by_lib.iter().flat_map(|(_, parts)| parts).copied().collect();
             let commands = by_lib
                 .into_iter()
                 .map(|(i, parts)| Command::update_parts(libraries[i], &parts).map_err(|e| e.to_string()))
                 .collect::<Result<_, _>>()?;
-            execute(host.document_mut(), commands)?
+            execute(host.document_mut(), commands)?;
+            json!({ "updated": updated.len(), "parts": project_parts(host.document().project(), &updated) })
         }
         Request::ListObjects { kind, offset, limit } => list_objects(host.document().project(), kind, offset, limit),
         Request::GetObjects { ids } => {
@@ -1135,8 +1140,7 @@ fn run_commands(doc: &mut DocCore, commands: Vec<Result<Command, Value>>) -> Res
     let (all, labels) = (batch.changes, batch.labels);
     let project = doc.project();
     // Return created objects in full (agents need their ids and generated refdes).
-    let created: Vec<Object> =
-        all.changes.iter().filter(|c| c.is_insert()).filter_map(|c| project.get(c.id)).take(50).collect();
+    let created: Vec<Object> = all.changes.iter().filter(|c| c.is_insert()).filter_map(|c| project.get(c.id)).collect();
     Ok(json!({ "executed": labels, "changes": summarize(&all), "created": created }))
 }
 
@@ -1213,42 +1217,44 @@ fn sheet_summary(p: &Project, s: &Sheet) -> Value {
 }
 
 fn library_parts(lib: &Library) -> Value {
-    let parts: Vec<Value> = lib
-        .parts
+    let parts: Vec<Value> = lib.parts.iter().map(|part| part_details(lib, part)).collect();
+    json!({ "library": lib.name, "parts": parts })
+}
+
+/// What placing a part of `lib` takes: ids, the pin names of each unit and the variants.
+fn part_details(lib: &Library, part: &Part) -> Value {
+    let units: Vec<Value> = part
+        .units
         .iter()
-        .map(|part| {
-            let units: Vec<Value> = part
-                .units
-                .iter()
-                .map(|u| {
-                    let pins: Vec<&str> = lib
-                        .symbols
-                        .get(u.symbol)
-                        .map(|s| s.pins.iter().map(|p| p.name.as_str()).collect())
-                        .unwrap_or_default();
-                    json!({ "name": u.name, "pins": pins })
-                })
-                .collect();
-            let variants: Vec<Value> = part
-                .variants
-                .iter()
-                .map(|v| {
-                    let fp = v.footprint.and_then(|f| lib.footprints.get(f)).map(|f| f.name.clone());
-                    json!({ "id": v.id, "name": v.name, "footprint": fp })
-                })
-                .collect();
-            json!({
-                "id": part.id,
-                "name": part.name,
-                "description": part.description,
-                "prefix": part.prefix,
-                "default_value": part.default_value,
-                "units": units,
-                "variants": variants,
-            })
+        .map(|u| {
+            let pins: Vec<&str> =
+                lib.symbols.get(u.symbol).map(|s| s.pins.iter().map(|p| p.name.as_str()).collect()).unwrap_or_default();
+            json!({ "name": u.name, "pins": pins })
         })
         .collect();
-    json!({ "library": lib.name, "parts": parts })
+    let variants: Vec<Value> = part
+        .variants
+        .iter()
+        .map(|v| {
+            let fp = v.footprint.and_then(|f| lib.footprints.get(f)).map(|f| f.name.clone());
+            json!({ "id": v.id, "name": v.name, "footprint": fp })
+        })
+        .collect();
+    json!({
+        "id": part.id,
+        "name": part.name,
+        "description": part.description,
+        "prefix": part.prefix,
+        "default_value": part.default_value,
+        "units": units,
+        "variants": variants,
+    })
+}
+
+/// [`part_details`] of the project's parts `ids`, each once.
+fn project_parts(p: &Project, ids: &[Id]) -> Vec<Value> {
+    let lib = &p.library;
+    lib.parts.iter().filter(|part| ids.contains(&part.id)).map(|part| part_details(lib, part)).collect()
 }
 
 fn list_objects(p: &Project, kind: Option<ObjectKind>, offset: usize, limit: usize) -> Value {

@@ -99,7 +99,7 @@ Wherever a sheet is asked for (`sheet`, `parent`), an id, a name or a path like
 | Tool | What it does |
 | --- | --- |
 | `list_library_parts` | Parts of all open libraries |
-| `import_parts`, `update_parts` | Copy parts into the Project Library, update them from their library |
+| `import_parts`, `update_parts` | Copy parts into the Project Library, update them from their library; answer the parts' ids, pin names and variants |
 | `search_kicad`, `import_kicad`, `download_kicad_libraries` | KiCad's libraries ([KiCad](kicad.md)) |
 | `search_lcsc`, `import_lcsc` | LCSC parts, online, unless turned off in Settings ([LCSC parts](libraries.md#lcsc-parts)) |
 | `import_kicad_project` | Opens a KiCad project as a new project |

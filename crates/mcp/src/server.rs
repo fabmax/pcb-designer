@@ -583,7 +583,7 @@ impl PcbTools {
         };
         Ok(match result {
             Ok(Reply::Json(v)) => CallToolResult::success(vec![ContentBlock::text(
-                serde_json::to_string_pretty(&v).unwrap_or_else(|e| e.to_string()),
+                serde_json::to_string(&v).unwrap_or_else(|e| e.to_string()),
             )]),
             Ok(Reply::Png(png)) => CallToolResult::success(vec![ContentBlock::image(
                 base64::engine::general_purpose::STANDARD.encode(png),
@@ -614,7 +614,8 @@ impl PcbTools {
     }
 
     #[tool(description = "Copy parts from the library into the project so they can be placed with \
-        the place_part command. Already imported parts are skipped.")]
+        the place_part command. Already imported parts are skipped. Returns the parts: ids, pin \
+        names per unit and variants.")]
     async fn import_parts(&self, Parameters(p): Parameters<ImportPartsParams>) -> Result<CallToolResult, ErrorData> {
         self.call(Request::ImportParts { parts: p.parts }).await
     }
