@@ -865,6 +865,7 @@ impl PcbApp {
         // ⌘+ / ⌘− zoom the canvases, not the UI (Settings → Appearance → UI scale).
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         cc.egui_ctx.set_zoom_factor(settings.ui_scale());
+        crate::text_selection::install(&cc.egui_ctx);
         theme::install_fonts(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx);
         theme::apply_to_window(&cc.egui_ctx);
@@ -4174,9 +4175,12 @@ impl WindowCtx<'_> {
             Cut,
         }
         let mut out: Vec<Input> = Vec::new();
+        let text_selected = crate::text_selection::any(ctx);
         ctx.input_mut(|i| {
             i.events.retain(|e| {
                 match e {
+                    // Text in a panel is selected: egui copies that.
+                    egui::Event::Copy | egui::Event::Cut if text_selected => true,
                     egui::Event::Key { key, pressed, modifiers, .. } => {
                         let m = Mods { shift: modifiers.shift, word: modifiers.alt, line: modifiers.command };
                         let k = match key {

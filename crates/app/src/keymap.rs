@@ -799,6 +799,7 @@ impl Keymap {
     /// egui widgets don't also react to them.
     pub fn triggered(&self, ctx: &egui::Context, context: Context) -> Vec<Action> {
         let typing = ctx.egui_wants_keyboard_input();
+        let text_selected = crate::text_selection::any(ctx);
         let mut actions = Vec::new();
         ctx.input_mut(|i| {
             i.events.retain(|e| {
@@ -814,10 +815,17 @@ impl Keymap {
                 if (typing && !action.works_while_typing()) || (*repeat && !action.repeats()) {
                     return true;
                 }
+                // Text in a panel is selected: egui copies that.
+                if text_selected && matches!(e, egui::Event::Copy | egui::Event::Cut) {
+                    return true;
+                }
                 actions.push(action);
                 false
             });
         });
+        if actions.contains(&Action::SelectAll) {
+            crate::text_selection::clear(ctx);
+        }
         actions
     }
 }

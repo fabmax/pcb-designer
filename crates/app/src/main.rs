@@ -120,6 +120,7 @@ mod sheet_picker;
 mod sim_form;
 mod sim_ui;
 mod tab_drag;
+mod text_selection;
 mod theme;
 #[cfg(target_os = "macos")]
 mod title_bar;

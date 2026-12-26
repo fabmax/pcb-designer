@@ -153,6 +153,9 @@ Right-click the canvas for a menu with the common actions.
 it without touching the clipboard. A paste follows the pointer (R rotates, X mirrors)
 until you click; Esc cancels it.
 
+Text selected in a panel (drag over it, e.g. in a chat) goes first: ⌘C copies that text until
+you click somewhere else.
+
 - **Schematic:** symbols, wires, buses, labels, texts, sheet symbols; across sheets, and
   into other projects and app instances, since clips carry their parts. A copied sheet
   symbol copies its whole sheet with its sub-sheets, as an independent copy named amp2,

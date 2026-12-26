@@ -322,7 +322,10 @@ this file is what one window shows and how.
   still get them). Writing goes through `ctx.copy_text`; reading uses the paste event's
   text, else `arboard` (`clipboard.rs`). A paste goes to the view under the pointer and
   is carried onto another sheet when the pointer moves there (`paste_and_carry`).
-  Scripts use the real system clipboard.
+  Scripts use the real system clipboard. Gotcha: egui's labels never take the keyboard,
+  also not when text in them is selected, so `Keymap::triggered` leaves copy and cut to
+  egui while `text_selection::any` (until a press elsewhere, or select all). It watches
+  the mouse itself: egui takes a plain click for a selection of the whole label.
 - **UI scale** is egui's zoom factor (`Settings::ui_scale`, 80–200 %); egui's ⌘+/⌘− zoom
   keys are off (`zoom_with_keyboard`): those keys zoom the canvas.
 
