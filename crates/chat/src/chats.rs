@@ -12,6 +12,7 @@ use agent_client_protocol::{AcpAgent, AcpAgentConfig, Agent, Client, ConnectTo, 
 use agent_client_protocol::{JsonRpcRequest, Responder, V1};
 use futures::channel::oneshot;
 
+use crate::attachment::{Attachment, Message};
 use crate::choice::{self, Choice};
 use crate::command::{AgentCommand, find_program, search_path};
 use crate::transcript::{Item, Transcript};
@@ -93,6 +94,8 @@ pub struct Chat {
     pub choices: Vec<Choice>,
     /// The message being written.
     pub draft: String,
+    /// What is sent with it.
+    pub attachments: Vec<Attachment>,
     /// Tokens in the context and how many fit.
     pub usage: Option<(u64, u64)>,
     /// Something happened since the user looked (the panel clears it).
@@ -103,7 +106,7 @@ pub struct Chat {
     replay: bool,
     mcp: Option<McpEndpoint>,
     /// Sent once the session started.
-    queued: Option<String>,
+    queued: Option<Message>,
     /// Remembered choices still to set, by id.
     wanted: Vec<(String, String)>,
 }
@@ -422,6 +425,7 @@ impl Chats {
             transcript: Transcript::default(),
             choices: Vec::new(),
             draft: String::new(),
+            attachments: Vec::new(),
             usage: None,
             unread: false,
             title: past.and_then(|p| p.title.clone()),
@@ -528,8 +532,8 @@ impl Chats {
         if let Some(c) = self.chat_mut(key) {
             c.state = ChatState::Failed(error_text(error));
             // What was to be sent goes back into the field.
-            if let Some(text) = c.queued.take() {
-                c.draft = text;
+            if let Some(m) = c.queued.take() {
+                (c.draft, c.attachments) = (m.text, m.attachments);
             }
         }
     }
@@ -571,34 +575,49 @@ impl Chats {
             })
     }
 
-    /// Sends the chat's draft.
+    /// Sends the chat's draft and attachments.
     pub fn send(&mut self, key: u64) {
         if !self.can_send(key) {
             return;
         }
         let Some(chat) = self.chat_mut(key) else { return };
         let text = std::mem::take(&mut chat.draft).trim().to_string();
-        if text.is_empty() {
+        let message = Message { text, attachments: std::mem::take(&mut chat.attachments) };
+        if message == Message::default() {
             return;
         }
         if chat.state == ChatState::Starting {
-            chat.queued = Some(text);
+            chat.queued = Some(message);
         } else {
-            self.prompt(key, text);
+            self.prompt(key, message);
         }
     }
 
     /// The message sent as soon as the session starts.
-    pub fn queued(&self, key: u64) -> Option<&str> {
-        self.chat(key)?.queued.as_deref()
+    pub fn queued(&self, key: u64) -> Option<&Message> {
+        self.chat(key)?.queued.as_ref()
     }
 
-    fn prompt(&mut self, key: u64, text: String) {
+    fn prompt(&mut self, key: u64, message: Message) {
+        let takes_images = self.capabilities.prompt_capabilities.image;
         let Some(chat) = self.chat_mut(key) else { return };
         let Some(id) = chat.session.clone() else { return };
         chat.state = ChatState::Running;
-        chat.transcript.push(Item::User(text.clone()));
-        let request = acp::PromptRequest::new(id, vec![text.into()]);
+        // The attachments first: what the text says is about them.
+        let blocks = message.attachments.iter().map(|a| a.block(takes_images));
+        let mut blocks: Vec<Option<acp::ContentBlock>> = blocks.collect();
+        let refused = blocks.iter().any(Option::is_none);
+        blocks.extend((!message.text.is_empty()).then(|| Some(message.text.clone().into())));
+        let blocks: Vec<acp::ContentBlock> = blocks.into_iter().flatten().collect();
+        chat.transcript.push(Item::User(message));
+        if refused {
+            chat.transcript.note("This agent doesn't take pasted images; attach the image's file instead", true);
+        }
+        if blocks.is_empty() {
+            chat.state = ChatState::Idle;
+            return;
+        }
+        let request = acp::PromptRequest::new(id, blocks);
         self.request(request, move |s, result| {
             if let Err(e) = &result {
                 s.needs_login(e);
@@ -687,8 +706,8 @@ impl Chats {
                 return self.choose(key, &id, &value);
             }
         }
-        if let Some(text) = chat.queued.take() {
-            self.prompt(key, text);
+        if let Some(message) = chat.queued.take() {
+            self.prompt(key, message);
         }
     }
 

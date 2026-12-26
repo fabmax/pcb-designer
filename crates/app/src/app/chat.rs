@@ -58,6 +58,11 @@ impl WindowCtx<'_> {
                 }
                 return;
             }
+            ChatAct::PickAttachment(tab) => {
+                let dialog = crate::file_dialog::FileDialog::new().set_title("Attach an image or a file");
+                self.show_file_dialog(dialog, Kind::PickFile, Chosen::ChatAttachment(tab));
+                return;
+            }
             ChatAct::AddAgent(a) => settings.add(a),
             ChatAct::PickAgent(name) => settings.agent = name,
             ChatAct::Remember { agent, id, value, first } => settings.remember(&agent, &id, &value, first),

@@ -420,6 +420,9 @@ enum Chosen {
     Image {
         board: bool,
     },
+    /// A file for the message being written in a chat.
+    #[cfg(not(target_arch = "wasm32"))]
+    ChatAttachment(crate::chat_ui::TabId),
 }
 
 /// A part dragged from the Project tree or the Parts panel onto a canvas. Over a canvas
@@ -2551,6 +2554,8 @@ impl WindowCtx<'_> {
         };
         let saved_then = match chosen {
             Chosen::Image { board } => return self.load_image(board, &path),
+            #[cfg(not(target_arch = "wasm32"))]
+            Chosen::ChatAttachment(tab) => return self.win.chat.attach(&self.app.egui_ctx, tab, path),
             Chosen::OpenProject => return self.open_project(&path),
             Chosen::ImportKicadProject => return self.import_kicad_file(&path),
             Chosen::ExportKicadProject => return self.export_kicad_project_to(&path),
@@ -8089,6 +8094,10 @@ impl WindowCtx<'_> {
             raw.events.extend(
                 script.events(|_, w| panes.find(view).map(|p| p.canvas.world_to_screen(w)).unwrap_or_default()),
             );
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(script) = self.app.script.as_mut().filter(|_| id == egui::ViewportId::ROOT) {
+            script.files(raw);
         }
         self.app.pointer_filters.entry(id).or_default().filter(raw);
     }

@@ -18,6 +18,8 @@ pub struct Seen {
     pub loaded: Vec<String>,
     pub resumed: Vec<acp::ResumeSessionRequest>,
     pub prompts: Vec<String>,
+    /// Each prompt's blocks.
+    pub blocks: Vec<Vec<acp::ContentBlock>>,
     pub permissions: Vec<acp::RequestPermissionOutcome>,
     pub closed: Vec<String>,
 }
@@ -27,6 +29,8 @@ pub struct Fake {
     pub seen: Arc<Mutex<Seen>>,
     /// Sessions need a login first (`authenticate`).
     pub locked: Arc<Mutex<bool>>,
+    /// It doesn't take images.
+    pub blind: Arc<Mutex<bool>>,
     settings: Arc<Mutex<BTreeMap<String, String>>>,
     cancelled: Arc<Mutex<Vec<String>>>,
 }
@@ -80,6 +84,7 @@ impl Fake {
         let text = r.prompt.iter().map(|b| if let acp::ContentBlock::Text(t) = b { t.text.as_str() } else { "" });
         let text: String = text.collect();
         self.seen.lock().unwrap().prompts.push(text.clone());
+        self.seen.lock().unwrap().blocks.push(r.prompt.clone());
         self.cancelled.lock().unwrap().retain(|c| *c != id.to_string());
         let send = |u: acp::SessionUpdate| cx.send_notification(acp::SessionNotification::new(id.clone(), u));
         let say = |t: &str| send(acp::SessionUpdate::AgentMessageChunk(acp::ContentChunk::new(t.into())));
@@ -162,6 +167,7 @@ async fn pause(ms: u64) {
 impl ConnectTo<Client> for Fake {
     async fn connect_to(self, client: impl ConnectTo<Agent>) -> Result<(), Error> {
         let a = || self.clone();
+        let init = a();
         let (new, load, resume, list, set, prompt, cancel, login, close) =
             (a(), a(), a(), a(), a(), a(), a(), a(), a());
         Agent
@@ -169,6 +175,7 @@ impl ConnectTo<Client> for Fake {
             .name("fake")
             .on_receive_request(
                 async move |r: acp::InitializeRequest, responder, _cx| {
+                    let images = !*init.blind.lock().unwrap();
                     let sessions = acp::SessionCapabilities::new()
                         .list(acp::SessionListCapabilities::new())
                         .resume(acp::SessionResumeCapabilities::new())
@@ -178,6 +185,7 @@ impl ConnectTo<Client> for Fake {
                             .agent_capabilities(
                                 acp::AgentCapabilities::new()
                                     .load_session(true)
+                                    .prompt_capabilities(acp::PromptCapabilities::new().image(images))
                                     .mcp_capabilities(acp::McpCapabilities::new().http(true))
                                     .session_capabilities(sessions),
                             )

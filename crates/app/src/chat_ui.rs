@@ -11,6 +11,7 @@ use chat::transcript::{Permission, StepStatus, Tool, ToolOutput, ToolStatus};
 use chat::{AgentCommand, Chat, ChatState, Chats, Choice, ChoiceKind, ChoiceValue, Item, LinkState, McpEndpoint};
 use egui::{Color32, Key, KeyboardShortcut, Modifiers, RichText, Sense, Ui, vec2};
 
+use crate::chat_attachments::{self, Loading, Thumbs};
 use crate::icons::{self, Icon};
 use crate::markdown::{self, Block};
 use crate::settings::{ChatAgent, ChatSettings};
@@ -172,6 +173,8 @@ pub enum ChatAct {
     OpenSettings,
     /// Turn the MCP server on.
     TurnOnAccess,
+    /// Ask for a file to attach ([`ChatView::attach`]).
+    PickAttachment(TabId),
     /// A choice to remember for the agent (`first`: others depend on it).
     Remember {
         agent: String,
@@ -197,6 +200,11 @@ pub struct ChatView {
     parsed: HashMap<EntryId, (u64, Arc<Vec<Block>>)>,
     /// Entries' heights, by revision and width: those out of sight aren't laid out.
     heights: HashMap<EntryId, (u64, f32, f32)>,
+    /// Attachments being read.
+    loading: Loading<TabId>,
+    thumbs: Thumbs,
+    /// Why the last one couldn't be attached.
+    attach_error: Option<(TabId, String)>,
 }
 
 /// Something done in the chat view, carried out after drawing it.
@@ -222,6 +230,7 @@ impl ChatView {
         self.toggled.retain(known);
         self.parsed.retain(|id, _| known(id));
         self.heights.retain(|id, _| known(id));
+        self.take_attachments(chats);
         if !chats.order.is_empty() {
             self.tabs_ui(ui, chats);
             ui.add_space(4.0);
@@ -235,6 +244,46 @@ impl ChatView {
                 act
             }
             Some(tab) => self.chat_ui(ui, chats, tab, env),
+        }
+    }
+
+    /// Attaches the file at `path` to the message being written in `tab`.
+    pub fn attach(&mut self, ctx: &egui::Context, tab: TabId, path: PathBuf) {
+        self.attach_error = None;
+        self.focus = true;
+        self.loading.file(ctx, tab, path);
+    }
+
+    /// Hands the attachments read by now to their chats.
+    fn take_attachments(&mut self, chats: &mut ProjectChats) {
+        self.thumbs.tidy();
+        for (tab, read) in self.loading.done() {
+            let Some(chat) = chats.by_tab(tab).and_then(|l| l.chats.chat_mut(tab.key)) else { continue };
+            match read {
+                Ok(a) => chat.attachments.push(a),
+                Err(e) => self.attach_error = Some((tab, e)),
+            }
+        }
+    }
+
+    /// Files dropped on the window and images pasted into the field `id`. The whole window
+    /// takes files: macOS doesn't tell where over it they are.
+    fn take_input(&mut self, ui: &Ui, tab: TabId, id: egui::Id) {
+        let focused = ui.memory(|m| m.has_focus(id));
+        let (files, images) = ui.input(|i| {
+            let files: Vec<PathBuf> = i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect();
+            let image = |e: &egui::Event| match e {
+                egui::Event::PasteImage(image) if focused => Some(image.clone()),
+                _ => None,
+            };
+            (files, i.events.iter().filter_map(image).collect::<Vec<_>>())
+        });
+        for f in files {
+            self.attach(ui.ctx(), tab, f);
+        }
+        for image in images {
+            self.attach_error = None;
+            self.loading.image(ui.ctx(), tab, image);
         }
     }
 
@@ -411,7 +460,7 @@ impl ChatView {
             .resizable(false)
             .show_separator_line(false)
             .frame(egui::Frame::NONE.inner_margin(egui::Margin { top: 6, ..Default::default() }))
-            .show(ui, |ui| self.input_ui(ui, &mut link.chats, tab.key, &mut ops));
+            .show(ui, |ui| self.input_ui(ui, &mut link.chats, tab, &mut ops));
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             if env.mcp.is_none() && access_banner(ui) {
                 ops.push(Op::Act(ChatAct::TurnOnAccess));
@@ -433,7 +482,10 @@ impl ChatView {
         self.focus |= ops.iter().any(|op| matches!(op, Op::Send | Op::Stop | Op::Answer { .. }));
         for op in ops {
             match op {
-                Op::Send => c.send(tab.key),
+                Op::Send => {
+                    self.attach_error = None;
+                    c.send(tab.key);
+                }
                 Op::Stop => c.stop(tab.key),
                 Op::Answer { tool, option } => c.answer(tab.key, &tool, &option),
                 Op::Choose { id, value, kind } => {
@@ -478,8 +530,13 @@ impl ChatView {
                     let r = ui.push_id(e.id, |ui| self.entry_ui(ui, id, e, ops)).response;
                     self.heights.insert(id, (e.revision, width, r.rect.height()));
                 }
-                if let Some(text) = chats.queued(tab.key) {
-                    bubble(ui, &markdown::parse(text, true));
+                if let Some(m) = chats.queued(tab.key) {
+                    if !m.attachments.is_empty() {
+                        chat_attachments::show(ui, &m.attachments, &mut self.thumbs, 84.0, false);
+                    }
+                    if !m.text.is_empty() {
+                        bubble(ui, &markdown::parse(&m.text, true));
+                    }
                 }
                 match &chat.state {
                     ChatState::Starting => working(ui, "Starting the session"),
@@ -515,7 +572,14 @@ impl ChatView {
 
     fn entry_ui(&mut self, ui: &mut Ui, id: EntryId, e: &chat::Entry, ops: &mut Vec<Op>) {
         match &e.item {
-            Item::User(t) => bubble(ui, &self.markdown(id, e.revision, t, true)),
+            Item::User(m) => {
+                if !m.attachments.is_empty() {
+                    chat_attachments::show(ui, &m.attachments, &mut self.thumbs, 84.0, false);
+                }
+                if !m.text.is_empty() {
+                    bubble(ui, &self.markdown(id, e.revision, &m.text, true));
+                }
+            }
             Item::Agent(t) => {
                 let blocks = self.markdown(id, e.revision, t, false);
                 ui.scope(|ui| markdown::show(ui, &blocks));
@@ -603,21 +667,40 @@ impl ChatView {
 
     // ----- The message field -----
 
-    fn input_ui(&mut self, ui: &mut Ui, chats: &mut Chats, key: u64, ops: &mut Vec<Op>) {
-        let can_send = chats.can_send(key);
+    fn input_ui(&mut self, ui: &mut Ui, chats: &mut Chats, tab: TabId, ops: &mut Vec<Op>) {
+        let key = tab.key;
+        let loading = self.loading.any(tab);
+        // Not while an attachment is still being read: it would be left behind.
+        let can_send = chats.can_send(key) && !loading;
         let ready = chats.state == LinkState::Ready;
         let Some(chat) = chats.chat_mut(key) else { return };
         let mut draft = std::mem::take(&mut chat.draft);
+        let mut attachments = std::mem::take(&mut chat.attachments);
         let chat = &*chat;
+        let dragging = ui.input(|i| !i.raw.hovered_files.is_empty());
         let running = chat.state == ChatState::Running;
         let frame = egui::Frame::NONE
             .fill(theme::panel_dark())
-            .stroke((1.0, theme::border()))
+            .stroke(if dragging { (1.5, theme::accent()) } else { (1.0, theme::border()) })
             .corner_radius(10)
             .inner_margin(egui::Margin::symmetric(8, 6));
         frame.show(ui, |ui| {
             theme::on_inset(ui);
             let id = ui.make_persistent_id(("chat_draft", key));
+            self.take_input(ui, tab, id);
+            if !attachments.is_empty() {
+                let removed = ui.scope(|ui| chat_attachments::show(ui, &attachments, &mut self.thumbs, 52.0, true));
+                if let Some(i) = removed.inner {
+                    attachments.remove(i);
+                    self.focus = true;
+                }
+            }
+            if loading {
+                working(ui, "Attaching");
+            }
+            if let Some((_, e)) = self.attach_error.as_ref().filter(|(t, _)| *t == tab) {
+                ui.add(egui::Label::new(RichText::new(e).color(theme::error())).wrap());
+            }
             let r = egui::ScrollArea::vertical()
                 .id_salt("draft")
                 .max_height(160.0)
@@ -628,7 +711,7 @@ impl ChatView {
                             .frame(egui::Frame::NONE)
                             .desired_rows(2)
                             .desired_width(f32::INFINITY)
-                            .hint_text("Message (Shift+Enter: new line)")
+                            .hint_text(if dragging { "Drop to attach" } else { "Message (Shift+Enter: new line)" })
                             .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter)),
                     )
                 })
@@ -638,11 +721,16 @@ impl ChatView {
             }
             // The field's focus, not the window's as well: scripts type into windows behind.
             let enter = ui.memory(|m| m.has_focus(id)) && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.any());
-            let filled = !draft.trim().is_empty();
+            let filled = !draft.trim().is_empty() || !attachments.is_empty();
             ui.add_space(2.0);
             let usage = chat.usage.filter(|(u, s)| *u > 0 && *s > 0);
             let row = ui.horizontal(|ui| {
                 ui.set_min_height(26.0);
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let tip = "Attach an image or a file (or drop it here, or paste a screenshot)";
+                if icon_button(ui, Icon::Attach, false).on_hover_text(tip).clicked() {
+                    ops.push(Op::Act(ChatAct::PickAttachment(tab)));
+                }
                 ui.add_enabled_ui(ready && !matches!(chat.state, ChatState::Failed(_)), |ui| {
                     choices_menu(ui, &chat.choices, ops);
                 });
@@ -675,6 +763,7 @@ impl ChatView {
         });
         if let Some(chat) = chats.chat_mut(key) {
             chat.draft = draft;
+            chat.attachments = attachments;
         }
     }
 }
@@ -723,7 +812,7 @@ fn tab(ui: &mut Ui, chat: &Chat, width: f32, active: bool) -> (egui::Response, b
 }
 
 /// `text`'s first line cut to `width` with an ellipsis.
-fn one_line(ui: &Ui, text: &str, font: egui::FontId, color: Color32, width: f32) -> Arc<egui::Galley> {
+pub fn one_line(ui: &Ui, text: &str, font: egui::FontId, color: Color32, width: f32) -> Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::simple_singleline(text.lines().next().unwrap_or_default().into(), font, color);
     job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(0.0));
     ui.fonts_mut(|f| f.layout_job(job))
@@ -1071,6 +1160,50 @@ fn picks(ui: &mut Ui, c: &Choice, ops: &mut Vec<Op>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A dropped file and a pasted image become attachments; a paste elsewhere doesn't.
+    #[test]
+    fn drops_and_pastes_attach() {
+        #[derive(Debug)]
+        struct Dropped(PathBuf);
+        impl egui::DroppedFile for Dropped {
+            fn path(&self) -> &Path {
+                &self.0
+            }
+            fn bytes(&self) -> Result<Vec<u8>, String> {
+                Err("not needed".into())
+            }
+        }
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let ctx = egui::Context::default();
+        let field = egui::Id::unique("field");
+        for (focused, expected) in [(true, 2), (false, 1)] {
+            ctx.memory_mut(|m| if focused { m.request_focus(field) } else { m.surrender_focus(field) });
+            let image = egui::ColorImage::filled([4, 3], Color32::RED);
+            let raw = egui::RawInput {
+                dropped_files: vec![Arc::new(Dropped(file.path().to_path_buf()))],
+                events: vec![egui::Event::PasteImage(Arc::new(image))],
+                ..Default::default()
+            };
+            let mut view = ChatView::default();
+            let tab = TabId { link: 1, key: 1 };
+            let mut out = ctx.run_ui(raw, |ui| {
+                // (Something has to use the id, or the focus goes.)
+                ui.interact(egui::Rect::EVERYTHING, field, Sense::click());
+                if !view.loading.any(tab) {
+                    view.take_input(ui, tab, field);
+                }
+            });
+            out.textures_delta.clear();
+            let start = web_time::Instant::now();
+            let mut got = Vec::new();
+            while view.loading.any(tab) && start.elapsed().as_secs() < 20 {
+                got.extend(view.loading.done().into_iter().map(|(_, a)| a.unwrap()));
+            }
+            assert_eq!(got.len(), expected, "{got:?}");
+            assert_eq!(got[0].name, file.path().file_name().unwrap().to_string_lossy());
+        }
+    }
 
     #[test]
     fn tool_titles_name_the_apps_own_tools() {

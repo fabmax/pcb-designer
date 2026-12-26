@@ -572,7 +572,7 @@ impl Shortcut {
             match self.key {
                 Key::X => return egui::Event::Cut,
                 Key::C => return egui::Event::Copy,
-                Key::V => return egui::Event::Paste(crate::clipboard::read().unwrap_or_default()),
+                Key::V => return crate::clipboard::paste(),
                 _ => {}
             }
         }

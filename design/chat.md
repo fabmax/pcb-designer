@@ -28,6 +28,10 @@ commands with undo like everyone's. User documentation: [docs/chat.md](../docs/c
   an entry goes by them). Chunks grow the last entry of their kind and message; a plan
   changes in place within its turn; a permission belongs to its tool call. At a turn's end
   (`finish`) nothing runs or waits any more.
+- **Attachments** (`attachment.rs`): images (PNG, JPEG, GIF, WebP, by content) go along as
+  data, scaled to 2000 px and 3.5 MB (models refuse more); everything else, folders too, is
+  a link the agent reads itself. An agent without images gets a link to an image's file;
+  a pasted one has none, which a note says. Reading them is slow: off the frame.
 - **Choices** (`choice.rs`): the session's config options, else its legacy modes. Model,
   effort and mode are found by category; the rest are "others". Remembered values are set
   one after the other, since what one offers can depend on another (the efforts on the
@@ -63,6 +67,10 @@ commands with undo like everyone's. User documentation: [docs/chat.md](../docs/c
   instead of being laid out; its markdown is parsed once per revision.
 - **Markdown** (`markdown.rs`): `pulldown-cmark` read into blocks, drawn with egui labels
   (selectable). Only web and mail links open; others (files) show their address.
+- **Attachments** (`chat_attachments.rs`): `Loading` reads them in the background (no
+  sending meanwhile), `Thumbs` has their textures. Gotcha: macOS doesn't tell where over
+  the window a dragged file is, so a chat takes files dropped anywhere on it. A pasted
+  image is egui's `PasteImage`, which the menu's Paste makes too (`clipboard::paste`).
 - Gotcha: Enter sends when the field has egui's focus (`Memory::has_focus`).
   `Response::has_focus` also wants the window to have the system's, which windows driven by
   a `--script` often don't.
@@ -73,7 +81,7 @@ commands with undo like everyone's. User documentation: [docs/chat.md](../docs/c
 
 ## Later
 
-- Images and files in messages, "add the selection to the chat".
+- "Add the selection to the chat"; several files at once from the file dialog.
 - The agent's slash commands (`available_commands_update`).
 - Messages while the agent works (queued, or steering it).
 - Logging in from the app where the agent needs a terminal for it.

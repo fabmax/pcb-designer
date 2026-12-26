@@ -65,6 +65,8 @@ mod ask;
 mod background;
 mod canvas;
 #[cfg(not(target_arch = "wasm32"))]
+mod chat_attachments;
+#[cfg(not(target_arch = "wasm32"))]
 mod chat_ui;
 mod checks_ui;
 mod clipboard;

@@ -192,7 +192,8 @@ sips -c H W --cropOffset Y X /tmp/shots/x.png --out crop.png  # close-up of the 
     the pointer down by DY points), and `hold Alt` (modifiers held for the pointer steps
     that follow, e.g. an Alt-click; `hold` lets go), and `dialog PATH` / `dialog cancel`
     (answers the next file dialog instead of showing it: put it before the step that
-    opens one, e.g. `dialog /tmp/x.pcblib; key Cmd+Shift+S`), and `window board` /
+    opens one, e.g. `dialog /tmp/x.pcblib; key Cmd+Shift+S`), `drag PATH` and `drop` (a file
+    over the window, then dropped), and `window board` /
     `window schematic` (moves that view's tab into a window of its own, or with a number
     `window board 2` into that window; the script
     keeps driving the first window). Hover the canvas

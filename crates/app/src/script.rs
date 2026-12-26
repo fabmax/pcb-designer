@@ -56,6 +56,9 @@ enum Step {
     /// The answer to the next file dialog (`dialog PATH`; `dialog cancel`: none), given
     /// instead of showing it.
     Dialog(Option<std::path::PathBuf>),
+    /// Drag a file over the window (`drag PATH`), then drop it (`drop`).
+    Drag(std::path::PathBuf),
+    Drop,
 }
 
 #[derive(Debug, Default)]
@@ -74,6 +77,8 @@ pub struct Script {
     wait_run: bool,
     /// Answers for the next file dialogs (`dialog` steps).
     dialogs: VecDeque<Option<std::path::PathBuf>>,
+    /// The file over the window, and whether it is dropped in this frame.
+    dragged: Option<(std::path::PathBuf, bool)>,
     /// A `window` step asked for a view's tab to move into a new window, or to the window
     /// with that number (the app takes it).
     window: Option<(ViewKind, Option<u64>)>,
@@ -176,6 +181,8 @@ impl Script {
                     "" => return Err("dialog: a path, or cancel".into()),
                     path => Some(path.into()),
                 })),
+                "drag" => steps.push_back(Step::Drag(arg.trim().into())),
+                "drop" => steps.push_back(Step::Drop),
                 _ => return Err(format!("unknown script step {cmd:?}")),
             }
         }
@@ -188,6 +195,7 @@ impl Script {
             run: None,
             wait_run: true,
             dialogs: VecDeque::new(),
+            dragged: None,
             window: None,
         })
     }
@@ -221,6 +229,19 @@ impl Script {
 
     pub fn is_done(&self) -> bool {
         self.steps.is_empty() && self.wait == 0
+    }
+
+    /// The file `drag` and `drop` steps have over the window, as egui-winit tells it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn files(&mut self, raw: &mut egui::RawInput) {
+        match self.dragged.take() {
+            Some((path, true)) => raw.dropped_files.push(std::sync::Arc::new(ScriptFile(path))),
+            Some((path, false)) => {
+                raw.hovered_files = vec![egui::HoveredFile { path: Some(path.clone()), ..Default::default() }];
+                self.dragged = Some((path, false));
+            }
+            None => {}
+        }
     }
 
     /// Input events for this frame.
@@ -304,6 +325,16 @@ impl Script {
                 self.wait = 0;
                 Vec::new()
             }
+            Step::Drag(path) => {
+                self.dragged = Some((path, false));
+                Vec::new()
+            }
+            Step::Drop => {
+                if let Some(d) = &mut self.dragged {
+                    d.1 = true;
+                }
+                Vec::new()
+            }
             Step::Run(name, wait) => {
                 self.run = Some(name);
                 self.wait_run = wait;
@@ -323,6 +354,21 @@ impl Script {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug)]
+struct ScriptFile(std::path::PathBuf);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl egui::DroppedFile for ScriptFile {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,6 +384,20 @@ mod tests {
         assert_eq!(s.take_dialog(), Some(Some("/tmp/a.pcblib".into())));
         assert_eq!(s.take_dialog(), Some(None), "cancelled");
         assert_eq!(s.take_dialog(), None);
+    }
+
+    #[test]
+    fn a_dragged_file_hovers_until_it_drops() {
+        let mut s = Script::parse("drag /tmp/a.png; wait 2; drop").unwrap();
+        let (mut hovered, mut dropped) = (0, 0);
+        for _ in 0..60 {
+            s.events(|_, _| Pos2::ZERO);
+            let mut raw = egui::RawInput::default();
+            s.files(&mut raw);
+            hovered += raw.hovered_files.len();
+            dropped += raw.dropped_files.len();
+        }
+        assert!(hovered > 2 && dropped == 1, "{hovered} {dropped}");
     }
 
     #[test]

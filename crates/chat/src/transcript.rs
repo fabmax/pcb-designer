@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use agent_client_protocol::v1::schema as acp;
 use agent_client_protocol::{Responder, V1};
 
+use crate::attachment::{Attachment, Message};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolStatus {
     Running,
@@ -59,8 +61,7 @@ pub enum StepStatus {
 
 #[derive(Debug)]
 pub enum Item {
-    /// Markdown, like the agent's.
-    User(String),
+    User(Message),
     Agent(String),
     Thought(String),
     Tool(Box<Tool>),
@@ -104,10 +105,11 @@ impl Transcript {
         self.push(Item::Note { text: text.into(), error });
     }
 
-    /// The user's first message.
+    /// The user's first message: its text, else what is attached.
     pub fn first_message(&self) -> Option<&str> {
         self.entries.iter().find_map(|e| match &e.item {
-            Item::User(t) => Some(t.as_str()),
+            Item::User(m) if m.text.is_empty() => m.attachments.first().map(|a| a.name.as_str()),
+            Item::User(m) => Some(m.text.as_str()),
             _ => None,
         })
     }
@@ -129,7 +131,7 @@ impl Transcript {
     pub(crate) fn apply(&mut self, update: acp::SessionUpdate, live: bool) {
         use acp::SessionUpdate as U;
         match update {
-            U::UserMessageChunk(c) if !live => self.chunk(c, Item::User),
+            U::UserMessageChunk(c) if !live => self.user_chunk(c),
             U::AgentMessageChunk(c) => self.chunk(c, Item::Agent),
             U::AgentThoughtChunk(c) => self.chunk(c, Item::Thought),
             U::ToolCall(c) => {
@@ -163,14 +165,36 @@ impl Transcript {
         }
     }
 
+    /// Whether a chunk of `message` goes on with the one before.
+    fn goes_on(&self, message: Option<&String>) -> bool {
+        message.is_none() || self.message.is_none() || message == self.message.as_ref()
+    }
+
+    fn user_chunk(&mut self, chunk: acp::ContentChunk) {
+        let message = chunk.message_id.as_ref().map(|m| m.to_string());
+        let attachment = Attachment::from_block(&chunk.content);
+        let text = if attachment.is_some() { String::new() } else { content_text(chunk.content) };
+        if attachment.is_none() && text.is_empty() {
+            return;
+        }
+        let same = self.goes_on(message.as_ref());
+        if !(same && matches!(self.entries.last(), Some(Entry { item: Item::User(_), .. }))) {
+            self.push(Item::User(Message::default()));
+        }
+        self.message = message;
+        let Some(Entry { item: Item::User(m), revision, .. }) = self.entries.last_mut() else { return };
+        m.text.push_str(&text);
+        m.attachments.extend(attachment);
+        *revision += 1;
+    }
+
     fn chunk(&mut self, chunk: acp::ContentChunk, new: fn(String) -> Item) {
         let text = content_text(chunk.content);
         let message = chunk.message_id.map(|m| m.to_string());
-        let same_message = message.is_none() || self.message.is_none() || message == self.message;
-        if same_message
+        if self.goes_on(message.as_ref())
             && let Some(last) = self.entries.last_mut()
             && std::mem::discriminant(&last.item) == std::mem::discriminant(&new(String::new()))
-            && let Item::User(t) | Item::Agent(t) | Item::Thought(t) = &mut last.item
+            && let Item::Agent(t) | Item::Thought(t) = &mut last.item
         {
             t.push_str(&text);
             last.revision += 1;

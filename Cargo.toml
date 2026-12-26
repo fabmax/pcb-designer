@@ -34,6 +34,7 @@ wgpu = "30"
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "1"
 png = "0.18"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 rustc-hash = "2"
 delaunator = "1"
 i_overlay = "9"
@@ -51,7 +52,7 @@ tempfile = "3"
 libloading = "0.9"
 rstar = "0.14"
 rfd = "0.18"
-arboard = { version = "3", default-features = false }
+arboard = { version = "3", default-features = false, features = ["image-data"] }
 schemars = { version = "1.0", features = ["derive", "uuid1"] }
 rmcp = { version = "3.9", default-features = false, features = ["server", "macros", "base64", "transport-streamable-http-server", "transport-io"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros"] }

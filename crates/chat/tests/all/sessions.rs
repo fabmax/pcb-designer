@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use agent_client_protocol::v1::schema as acp;
 use chat::transcript::{StepStatus, ToolOutput, ToolStatus};
-use chat::{AgentCommand, ChatState, Chats, ChoiceKind, Item, LinkState, McpEndpoint};
+use chat::{AgentCommand, Attachment, ChatState, Chats, ChoiceKind, Item, LinkState, McpEndpoint};
 
 use crate::fake::Fake;
 
@@ -51,7 +51,7 @@ fn a_session_from_start_to_answer() {
     let key = chats.new_chat(mcp("http://127.0.0.1:1/mcp"), Vec::new());
     assert_eq!(chats.chat(key).unwrap().title(), "New session");
     say(&mut chats, key, "  Why is D2 dim?\n");
-    assert_eq!(chats.queued(key), Some("Why is D2 dim?"));
+    assert_eq!(chats.queued(key).map(|m| m.text.as_str()), Some("Why is D2 dim?"));
     assert!(!chats.can_send(key), "one at a time");
     until(&mut chats, "an answer", |c| c.chat(key).unwrap().unread);
 
@@ -61,7 +61,7 @@ fn a_session_from_start_to_answer() {
     assert_eq!(chat.usage, Some((42_000, 200_000)));
     let items = items(&chats, key);
     let [Item::User(u), Item::Thought(t), Item::Agent(a)] = items[..] else { panic!("{items:?}") };
-    assert_eq!((u.as_str(), t.as_str()), ("Why is D2 dim?", "The user wants something."));
+    assert_eq!((u.text.as_str(), t.as_str()), ("Why is D2 dim?", "The user wants something."));
     assert!(a.starts_with("## Two LEDs") && a.ends_with("LED_circuit)."), "chunks make one message: {a}");
 
     let seen = fake.seen.lock().unwrap();
@@ -188,7 +188,10 @@ fn sessions_of_the_past_open_with_their_history() {
     assert_eq!(chats.chat(key).unwrap().title(), "Second LED");
     let all = items(&chats, key);
     let [Item::User(u), Item::Agent(a), Item::Agent(b)] = all[..] else { panic!("{all:?}") };
-    assert_eq!((u.as_str(), a.as_str(), b.as_str()), ("Add a second LED", "Done: `D2` is placed.", "Anything else?"));
+    assert_eq!(
+        (u.text.as_str(), a.as_str(), b.as_str()),
+        ("Add a second LED", "Done: `D2` is placed.", "Anything else?")
+    );
     assert_eq!(chats.open_past(&past, None), key, "open already");
 
     // Other tools: the same session, what was said stays.
@@ -231,4 +234,47 @@ fn a_missing_program_says_so() {
     assert!(e.contains("no-such-agent-program") && e.contains("isn't installed"), "{e}");
     assert!(matches!(chats.chat(key).unwrap().state, ChatState::Failed(_)));
     assert!(!chats.can_send(key));
+}
+
+#[test]
+fn attachments_go_with_the_message() {
+    let image = Attachment::pasted(2, 1, vec![255; 8]).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("datasheet.pdf");
+    std::fs::write(&path, "%PDF").unwrap();
+    let file = Attachment::open(&path).unwrap();
+    for blind in [false, true] {
+        let fake = Fake::default();
+        *fake.blind.lock().unwrap() = blind;
+        let mut chats = connect(&fake);
+        let key = chats.new_chat(None, Vec::new());
+        idle(&mut chats, key);
+        chats.chat_mut(key).unwrap().attachments = vec![image.clone(), file.clone()];
+        say(&mut chats, key, "What is this?");
+        assert!(chats.chat(key).unwrap().attachments.is_empty(), "sent");
+        until(&mut chats, "an answer", |c| c.chat(key).unwrap().unread);
+        let Item::User(m) = items(&chats, key)[0] else { panic!("no message") };
+        assert_eq!((m.text.as_str(), m.attachments.len()), ("What is this?", 2));
+        let noted = items(&chats, key).iter().any(|i| matches!(i, Item::Note { error: true, .. }));
+        assert_eq!(noted, blind, "says that the image didn't go along");
+        let blocks = fake.seen.lock().unwrap().blocks[0].clone();
+        use acp::ContentBlock as B;
+        match &blocks[..] {
+            [B::Image(i), B::ResourceLink(l), B::Text(_)] if !blind => {
+                assert_eq!((i.mime_type.as_str(), l.name.as_str()), ("image/png", "datasheet.pdf"));
+            }
+            [B::ResourceLink(_), B::Text(_)] if blind => {}
+            other => panic!("{other:?}"),
+        }
+        // Nothing but an image.
+        chats.chat_mut(key).unwrap().attachments = vec![image.clone()];
+        chats.chat_mut(key).unwrap().unread = false;
+        chats.send(key);
+        if blind {
+            assert_eq!(chats.chat(key).unwrap().state, ChatState::Idle, "nothing left to send");
+        } else {
+            until(&mut chats, "an answer", |c| c.chat(key).unwrap().unread);
+            assert!(matches!(fake.seen.lock().unwrap().blocks[1][..], [B::Image(_)]));
+        }
+    }
 }

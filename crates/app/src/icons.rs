@@ -127,6 +127,8 @@ icons! {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Send => "tabler/arrow-up",
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Attach => "tabler/paperclip",
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Think => "tabler/brain",
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Model => "tabler/cpu",

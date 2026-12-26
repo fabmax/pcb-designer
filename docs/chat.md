@@ -34,6 +34,12 @@ do without asking) and whatever else the agent offers; your choices are kept for
 sessions. The ring next to the send button shows how much of the model's memory the
 conversation fills; point at it for the numbers.
 
+To attach an image or a file, click the paperclip, drop the file on the window while the
+chat is open, or paste a screenshot (⌘V) into the message field. Attachments show above the
+text until you send them; × removes one, and pointing at an image shows it larger. Images
+(PNG, JPEG, GIF, WebP) are sent with the message, large ones scaled down. Other files are
+sent as a link that the agent opens itself, so they have to stay where they are.
+
 The agent's thoughts and tool calls are single lines: click one for its details. When the
 agent asks for a permission, the call opens with the buttons to answer it.
 
