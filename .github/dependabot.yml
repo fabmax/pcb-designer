@@ -13,6 +13,11 @@ updates:
         patterns: ["egui*", "eframe", "wgpu", "winit", "muda"]
       rust-minor:
         update-types: [minor, patch]
+    # wgpu has to match the one egui-wgpu is built on (the canvas hands egui-wgpu's device
+    # and render pass to the render crate). Raise this when egui moves to a newer wgpu.
+    ignore:
+      - dependency-name: wgpu
+        versions: [">=31"]
     commit-message:
       prefix: "Deps"
 
