@@ -329,9 +329,9 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
             "{{\n  \"mcpServers\": {{\n    \"pcb-designer\": {{ \"type\": \"http\", \"url\": \"{url}\" }}\n  }}\n}}"
         );
         tools.extend([
-            note(url, Tone::Mono),
+            note(crate::agent::shown_url(url), Tone::Mono),
             item("Copy URL", Cmd::Copy(url.clone())),
-            item("Copy Claude Code command", Cmd::Copy(format!("claude mcp add --transport http pcb-designer {url}"))),
+            item("Copy Claude Code command", Cmd::Copy(crate::agent::claude_command(url))),
             item("Copy JSON config", Cmd::Copy(json)),
         ]);
     } else {

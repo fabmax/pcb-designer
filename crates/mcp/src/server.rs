@@ -31,6 +31,29 @@ use crate::simulation::{self, SimulateRequest};
 
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
+/// `given` is `token`, compared in a time that doesn't depend on where they differ.
+fn same_token(given: &str, token: &str) -> bool {
+    given.len() == token.len() && given.bytes().zip(token.bytes()).fold(0, |d, (a, b)| d | (a ^ b)) == 0
+}
+
+/// Refuses requests whose URL doesn't carry the token. 403, not 401: clients answer a 401
+/// by looking for an OAuth login.
+async fn check_token(
+    axum::extract::State(token): axum::extract::State<Arc<str>>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let query = request.uri().query().unwrap_or_default();
+    let given = query.split('&').find_map(|p| p.strip_prefix("token=")).unwrap_or_default();
+    if token.is_empty() || same_token(given, &token) {
+        return next.run(request).await;
+    }
+    log::warn!("MCP: refused a request without the right token");
+    let hint = "Wrong or missing token: copy the server's URL from PCB Designer (Settings, Agents).\n";
+    (axum::http::StatusCode::FORBIDDEN, hint).into_response()
+}
+
 const INSTRUCTIONS: &str = "\
 PCB Designer: inspect and edit the project open in the app. The user sees every change live. \
 When several projects are open, get_project lists them (open_projects) and every tool takes \
@@ -548,8 +571,8 @@ impl PcbTools {
         // A simulation may run for its own limit, plus building its netlist.
         let limit = if matches!(request, Request::Simulate(_)) { simulation::TIMEOUT.as_secs() + 10 } else { 60 };
         let (tx, rx) = oneshot::channel();
-        let project = PROJECT.try_with(Clone::clone).ok().flatten();
-        if self.calls.send(Call { request, reply: tx, project }).is_err() {
+        let (project, bound) = PROJECT.try_with(Clone::clone).unwrap_or_default();
+        if self.calls.send(Call { request, reply: tx, project, bound }).is_err() {
             return Ok(error("the application is shutting down"));
         }
         (self.wake)();
@@ -1066,8 +1089,9 @@ impl PcbTools {
 }
 
 tokio::task_local! {
-    /// The `project` argument of the tool call being made (`PcbTools::call_tool`).
-    static PROJECT: Option<String>;
+    /// The `project` argument of the tool call being made and the project its connection
+    /// belongs to (`PcbTools::call_tool`).
+    static PROJECT: (Option<String>, Option<u64>);
 }
 
 /// The argument every tool takes in the app, where several projects can be open.
@@ -1107,8 +1131,11 @@ impl ServerHandler for PcbTools {
     ) -> Result<rmcp::model::CallToolResponse, ErrorData> {
         let project = request.arguments.as_mut().and_then(|a| a.remove(PROJECT_ARG));
         let project = project.and_then(|p| p.as_str().map(str::to_string)).filter(|p| !p.is_empty());
+        // The HTTP request's head comes along with every message.
+        let head = context.extensions.get::<axum::http::request::Parts>();
+        let bound = head.and_then(|h| h.headers.get(crate::PROJECT_HEADER)?.to_str().ok()?.parse().ok());
         let tcc = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
-        PROJECT.scope(project, self.tool_router.call(tcc)).await
+        PROJECT.scope((project, bound), self.tool_router.call(tcc)).await
     }
 
     async fn list_tools(
@@ -1145,14 +1172,17 @@ impl ServerHandler for PcbTools {
 /// A running MCP server. Stops when dropped.
 pub struct McpServer {
     addr: SocketAddr,
+    token: Arc<str>,
     cancel: CancellationToken,
     thread: Option<JoinHandle<()>>,
 }
 
 impl McpServer {
     /// Listen on `127.0.0.1:port` (0 picks a free port). Calls arrive on the returned
-    /// receiver; `wake` is called after each one is queued.
-    pub fn start(port: u16, wake: Waker) -> Result<(McpServer, Receiver<Call>), String> {
+    /// receiver; `wake` is called after each one is queued. Requests need `?token=TOKEN` in
+    /// their URL ([`Self::url`] has it), unless `token` is empty. It goes into the URL as it
+    /// is: letters, digits and `-._~` only.
+    pub fn start(port: u16, token: &str, wake: Waker) -> Result<(McpServer, Receiver<Call>), String> {
         // Bind synchronously (so errors are reported here) without needing a runtime on
         // the calling thread.
         let listener = std::net::TcpListener::bind(("127.0.0.1", port))
@@ -1177,8 +1207,11 @@ impl McpServer {
                 // are not browsers: reject any request that carries a web `Origin`.
                 .enforce_origin_validation(),
         );
-        let router = axum::Router::new().nest_service("/mcp", service);
-        let token = cancel.clone();
+        let token: Arc<str> = token.into();
+        let router = axum::Router::new()
+            .nest_service("/mcp", service)
+            .layer(axum::middleware::from_fn_with_state(token.clone(), check_token));
+        let stopped = cancel.clone();
         let thread = std::thread::Builder::new()
             .name("mcp-server".into())
             .spawn(move || {
@@ -1187,7 +1220,7 @@ impl McpServer {
                         Ok(l) => l,
                         Err(e) => return log::error!("MCP server: {e}"),
                     };
-                    let shutdown = async move { token.cancelled_owned().await };
+                    let shutdown = async move { stopped.cancelled_owned().await };
                     if let Err(e) = axum::serve(listener, router).with_graceful_shutdown(shutdown).await {
                         log::error!("MCP server stopped: {e}");
                     }
@@ -1197,15 +1230,17 @@ impl McpServer {
             })
             .map_err(|e| e.to_string())?;
         log::info!("MCP server listening on http://{addr}/mcp");
-        Ok((McpServer { addr, cancel, thread: Some(thread) }, rx))
+        Ok((McpServer { addr, token, cancel, thread: Some(thread) }, rx))
     }
 
     pub fn addr(&self) -> SocketAddr {
         self.addr
     }
 
+    /// What clients connect to, with the token.
     pub fn url(&self) -> String {
-        format!("http://{}/mcp", self.addr)
+        let query = if self.token.is_empty() { String::new() } else { format!("?token={}", self.token) };
+        format!("http://{}/mcp{query}", self.addr)
     }
 
     pub fn stop(&mut self) {

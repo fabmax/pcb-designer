@@ -80,6 +80,10 @@ selections, tabs, panel state) or reach for egui.
 ## MCP (`mcp`)
 
 - rmcp Streamable HTTP on its own tokio thread, loopback only, browser Origins refused.
+  Every request needs the token (`?token=…`, `check_token`; `McpSettings::token`, made at
+  the first start: `None` is "not made yet", empty turns the check off). A wrong one is a
+  403, not a 401: clients answer a 401 with an OAuth login. `McpServer::url` has the
+  token; what shows a URL uses `agent::shown_url`.
   Calls go over a channel to the app, run between frames (not mid-drag), and wake it
   with `request_repaint`; 60 s timeout (`simulate` 130 s). Headless: `--mcp-stdio` with a
   `HeadlessHost`.
@@ -104,6 +108,9 @@ selections, tabs, panel state) or reach for egui.
   in `Call::project` through a task-local. Each project's lead runs `Agent::process`
   with its own session: `agent::route` sends a call to the project named (name, folder
   path or folder name; ambiguous or unknown is an error listing the open ones), else to
-  `focused_project`; a call for another project stays queued and repaints that lead.
+  `focused_project`. A connection can belong to a project: `mcp::PROJECT_HEADER` with
+  `ProjectState::id` (`Call::bound`, read from the HTTP head rmcp keeps with each
+  message) takes the place of `focused_project`; once that project closed its calls are
+  errors, never another project's. A call for another project stays queued and repaints that lead.
   LCSC imports carry their project id back. Headless has no `project` argument.
 - Tools are listed in [docs/agents.md](../docs/agents.md).

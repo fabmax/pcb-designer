@@ -217,3 +217,5 @@ sips -c H W --cropOffset Y X /tmp/shots/x.png --out crop.png  # close-up of the 
   `KICAD_CLI=$(which kicad-cli) KICAD_TEMPLATE_DIR=…/kicad/demos cargo test -p kicad --test
   all project_export` checks exports against KiCad itself.
 - Call a running app's MCP tool: `cargo run -p mcp --example mcp_call -- URL TOOL '{…}'`.
+  The URL needs the token (`?token=…`): `mcp.token` in the config folder's `settings.json`
+  (`{"mcp": {"token": ""}}` there turns the check off).

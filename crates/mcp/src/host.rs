@@ -352,11 +352,15 @@ pub struct Call {
     /// the `project` argument every tool takes where several projects are open (the
     /// app). `None`: the host's default.
     pub project: Option<String>,
+    /// The open project the client's connection belongs to (the app's own number for it):
+    /// the app's chats send it with every request ([`crate::PROJECT_HEADER`]). Counts when
+    /// the call names no project.
+    pub bound: Option<u64>,
 }
 
 impl Call {
     pub fn new(request: Request, reply: Responder) -> Self {
-        Call { request, reply, project: None }
+        Call { request, reply, project: None, bound: None }
     }
 }
 

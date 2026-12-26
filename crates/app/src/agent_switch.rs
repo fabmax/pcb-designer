@@ -27,12 +27,16 @@ pub fn header_ui(ui: &mut Ui, url: Option<&str>, port: u16, error: Option<&str>,
     let clicked = r.on_hover_text(&hover).clicked() || label.on_hover_text(&hover).clicked();
     ui.add_space(4.0);
     let (mut text, color, tip) = match url {
-        Some(u) => (u.to_string(), ui.visuals().text_color(), "The URL agents connect to"),
+        Some(u) => (
+            crate::agent::shown_url(u).to_string(),
+            ui.visuals().text_color(),
+            "Where agents connect to. They also need the token: the button copies the whole URL.",
+        ),
         None => ("Access is disabled".to_string(), theme::text_dim(), "Turn access on with the switch"),
     };
     // As wide as the URL (the same in both states), or what's left of the header.
     let font = egui::TextStyle::Body.resolve(ui.style());
-    let width = [url.map_or_else(|| format!("http://127.0.0.1:{port}/mcp"), str::to_string), text.clone()]
+    let width = [format!("http://127.0.0.1:{port}/mcp"), text.clone()]
         .into_iter()
         .map(|t| ui.painter().layout_no_wrap(t, font.clone(), Color32::WHITE).size().x)
         .fold(0.0, f32::max);

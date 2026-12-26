@@ -46,11 +46,29 @@ pub struct Projects<'a> {
     pub me: u64,
 }
 
-/// Where a call for project `wanted` (`None`: `default`, the project of the window used
-/// last) goes, as seen from the main window of project `me`.
-pub fn route(open: &[OpenProject], default: u64, me: u64, wanted: Option<&str>) -> Route {
+/// `url` without its token, for the screen.
+pub fn shown_url(url: &str) -> &str {
+    url.split('?').next().unwrap_or(url)
+}
+
+/// The command that adds the server at `url` to Claude Code (quoted: shells expand the `?`).
+pub fn claude_command(url: &str) -> String {
+    format!("claude mcp add --transport http pcb-designer \"{url}\"")
+}
+
+/// Where a call goes, as seen from the main window of project `me`: to the project it names
+/// (`wanted`), else the one its connection belongs to (`bound`, a chat's), else `default`
+/// (the project of the window used last).
+pub fn route(open: &[OpenProject], default: u64, me: u64, wanted: Option<&str>, bound: Option<u64>) -> Route {
     let target = match wanted {
-        None => open.iter().find(|p| p.id == default).or(open.first()),
+        None => match bound {
+            // Never another project's: a chat only edits its own unless it names one.
+            Some(id) => match open.iter().find(|p| p.id == id) {
+                Some(p) => Some(p),
+                None => return Route::Unknown("The project of this chat is closed".into()),
+            },
+            None => open.iter().find(|p| p.id == default).or(open.first()),
+        },
         Some(wanted) => {
             let canonical = |p: &std::path::Path| model::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
             let path = canonical(std::path::Path::new(wanted));
@@ -152,6 +170,8 @@ const PORT_TRIES: u16 = 20;
 pub struct Agent {
     server: Option<(McpServer, Receiver<Call>)>,
     pub port: u16,
+    /// What clients' URLs have to carry; empty: no check.
+    pub token: String,
     pub offscreen: Option<Offscreen>,
     pub error: Option<String>,
     /// The port was taken (another instance of the app): which one is used instead.
@@ -177,10 +197,11 @@ pub struct Agent {
 type LcscJob = (u64, mcp::host::LcscImport, Responder, session::background::Job<easyeda::Imported>);
 
 impl Agent {
-    pub fn new(port: u16) -> Self {
+    pub fn new(port: u16, token: String) -> Self {
         Agent {
             server: None,
             port,
+            token,
             offscreen: None,
             error: None,
             note: None,
@@ -198,6 +219,7 @@ impl Agent {
         self.server.is_some()
     }
 
+    /// What clients connect to, with the token ([`shown_url`] for the screen).
     pub fn url(&self) -> Option<String> {
         self.server.as_ref().map(|(s, _)| s.url())
     }
@@ -214,7 +236,7 @@ impl Agent {
         // A port taken (another instance of the app runs a server): the next free one.
         let mut first_error = None;
         for port in (self.port..=self.port.saturating_add(PORT_TRIES)).filter(|&p| p != 0) {
-            match McpServer::start(port, wake.clone()) {
+            match McpServer::start(port, &self.token, wake.clone()) {
                 Ok(s) => {
                     self.error = None;
                     if port != self.port {
@@ -297,7 +319,7 @@ impl Agent {
         self.queue.extend(rx.try_iter());
         let mut mine = Vec::new();
         for call in std::mem::take(&mut self.queue) {
-            match route(projects.open, projects.default, projects.me, call.project.as_deref()) {
+            match route(projects.open, projects.default, projects.me, call.project.as_deref(), call.bound) {
                 Route::Here => mine.push(call),
                 Route::Elsewhere(window) => {
                     ctx.request_repaint_of(window);
@@ -554,15 +576,19 @@ mod tests {
     #[test]
     fn calls_go_to_the_project_named_else_the_one_used_last() {
         let open = open();
-        assert!(matches!(route(&open, 2, 2, None), Route::Here));
-        assert!(matches!(route(&open, 2, 1, None), Route::Elsewhere(w) if w == open[1].lead));
-        assert!(matches!(route(&open, 1, 1, Some("untitled")), Route::Elsewhere(w) if w == open[1].lead));
-        assert!(matches!(route(&open, 1, 3, Some("/tmp/no-such/amp2")), Route::Here), "by folder");
-        assert!(matches!(route(&open, 1, 3, Some("amp2")), Route::Here), "by folder name");
-        let Route::Unknown(e) = route(&open, 1, 1, Some("Amplifier")) else { panic!("ambiguous") };
+        assert!(matches!(route(&open, 2, 2, None, None), Route::Here));
+        assert!(matches!(route(&open, 2, 1, None, None), Route::Elsewhere(w) if w == open[1].lead));
+        assert!(matches!(route(&open, 1, 1, Some("untitled"), None), Route::Elsewhere(w) if w == open[1].lead));
+        assert!(matches!(route(&open, 1, 3, Some("/tmp/no-such/amp2"), None), Route::Here), "by folder");
+        assert!(matches!(route(&open, 1, 3, Some("amp2"), None), Route::Here), "by folder name");
+        let Route::Unknown(e) = route(&open, 1, 1, Some("Amplifier"), None) else { panic!("ambiguous") };
         assert!(e.contains("Several"), "{e}");
-        let Route::Unknown(e) = route(&open, 1, 1, Some("Radio")) else { panic!("unknown") };
+        let Route::Unknown(e) = route(&open, 1, 1, Some("Radio"), None) else { panic!("unknown") };
         assert!(e.contains("Untitled (not saved)"), "{e}");
+        // A chat's calls stay with its project, unless they name another.
+        assert!(matches!(route(&open, 2, 1, None, Some(1)), Route::Here));
+        assert!(matches!(route(&open, 1, 1, Some("untitled"), Some(1)), Route::Elsewhere(w) if w == open[1].lead));
+        assert!(matches!(route(&open, 1, 1, None, Some(9)), Route::Unknown(_)), "closed");
     }
 
     #[test]
@@ -570,12 +596,14 @@ mod tests {
         // Another app holds the port.
         let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = taken.local_addr().unwrap().port();
-        let mut agent = Agent::new(port);
+        let mut agent = Agent::new(port, "abc".into());
         agent.start(&egui::Context::default());
         let url = agent.url().expect("running");
         assert!(!url.contains(&format!(":{port}/")), "{url}");
         assert!(agent.note.as_deref().is_some_and(|n| n.contains(&port.to_string())));
         assert_eq!(agent.error, None);
+        assert!(url.ends_with("/mcp?token=abc"), "{url}");
+        assert!(shown_url(&url).ends_with("/mcp"));
     }
 
     #[test]

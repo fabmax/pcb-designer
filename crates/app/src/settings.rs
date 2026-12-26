@@ -88,17 +88,41 @@ pub struct WindowState {
 }
 
 /// The MCP server (agent access).
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct McpSettings {
     pub port: u16,
     /// Start the server when the app starts.
     pub start: bool,
+    /// What a client's URL has to carry (`?token=…`). Empty: no check; `None`: not made
+    /// yet ([`Self::ensure_token`]).
+    pub token: Option<String>,
+}
+
+impl McpSettings {
+    /// Makes the token when there is none yet (the first start). True if it did.
+    pub fn ensure_token(&mut self) -> bool {
+        let missing = self.token.is_none();
+        if missing {
+            self.token = Some(Self::new_token());
+        }
+        missing
+    }
+
+    /// A random token.
+    pub fn new_token() -> String {
+        model::Id::new().to_string().replace('-', "")
+    }
+
+    /// `text` as a token: what doesn't go into a URL as it is left out.
+    pub fn clean_token(text: &str) -> String {
+        text.chars().filter(|c| c.is_ascii_alphanumeric() || "-._~".contains(*c)).collect()
+    }
 }
 
 impl Default for McpSettings {
     fn default() -> Self {
-        McpSettings { port: crate::agent::DEFAULT_PORT, start: false }
+        McpSettings { port: crate::agent::DEFAULT_PORT, start: true, token: None }
     }
 }
 
@@ -338,6 +362,22 @@ mod tests {
         assert_eq!(s.lcsc_cache(), Some("/cache/lcsc".into()));
         let old = Settings { kicad_dir: Some("/old".into()), ..s };
         assert_eq!(old.kicad_dir(), Some("/old".into()), "the older setting still counts");
+    }
+
+    #[test]
+    fn the_server_starts_by_default_and_gets_a_token_once() {
+        // A new installation; files written before keep what they say.
+        assert!(Settings::default().mcp.start);
+        let mut old: Settings = serde_json::from_str(r#"{"mcp": {"port": 7341, "start": false}}"#).unwrap();
+        assert_eq!((old.mcp.port, old.mcp.start), (7341, false));
+        assert!(old.mcp.ensure_token());
+        let token = old.mcp.token.clone().unwrap();
+        assert!(token.len() == 32 && McpSettings::clean_token(&token) == token, "{token}");
+        assert!(!old.mcp.ensure_token());
+        // An emptied one stays empty: the check is off.
+        old.mcp.token = Some(String::new());
+        assert!(!old.mcp.ensure_token());
+        assert_eq!(McpSettings::clean_token(" a&b=c?#é-1 "), "abc-1");
     }
 
     #[test]

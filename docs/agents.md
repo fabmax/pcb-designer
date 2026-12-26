@@ -9,21 +9,24 @@ result.
 
 ## In the app
 
-The server is off by default.
+The server starts with the app, unless your settings are from a version before 0.13, where
+it was off by default.
 
-1. Turn it on with the **Access** switch in the Agent activity panel's header or **Tools →
+1. Turn it on or off with the **Access** switch in the Agent activity panel's header or **Tools →
    Agent access (MCP server)**, or start the app with `--mcp` (port 7340) or
    `--mcp-port PORT`. While it runs, the header shows the URL it listens on, and the
    panel's button has a green dot.
-2. Connect your agent to `http://127.0.0.1:7340/mcp`. **Tools → Copy Claude Code command**
-   copies `claude mcp add --transport http pcb-designer http://127.0.0.1:7340/mcp`;
-   **Copy JSON config** gives an `mcpServers` entry for other clients.
+2. Connect your agent to `http://127.0.0.1:7340/mcp?token=…`. **Tools → Copy Claude Code
+   command** copies the `claude mcp add` command with your token; **Copy JSON config**
+   gives an `mcpServers` entry for other clients, **Copy URL** just the URL.
 
 The server only listens on 127.0.0.1 and rejects requests from web pages (browser
-`Origin`) and foreign `Host` names. While it is enabled, any local program can edit the
-open project, so only turn it on when you need it. **Settings → Agent access** sets the
-port and whether it starts on launch. When another instance of the app already uses the
-port, the server takes the next free one; Settings → Agent access shows which.
+`Origin`) and foreign `Host` names. Requests also need the token, a random one made at the
+first start. It keeps out programs that merely find the open port and other users of the
+computer, but not programs running as you: they can read it in the app's settings file.
+**Settings → Agents** sets the port, the token (after a change, update your agents; an
+empty one turns the check off) and whether the server starts on launch. When another instance of the app already uses the
+port, the server takes the next free one; Settings → Agents shows which.
 
 ### Several open projects
 

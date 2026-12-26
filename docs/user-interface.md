@@ -179,7 +179,7 @@ once; each page has a **Reset to defaults**.
 - **Tools:** the drawing tools' style choices (corner styles, widths, sizes, layers, array
   layouts) are remembered with each project; rotation, the next name and the routing layer
   are not. Reset forgets the open project's.
-- **Agent access:** start or stop the MCP server, its port, starting it on launch, and the
+- **Agents:** start or stop the MCP server, its port and token, starting it on launch, and the
   commands and config to connect a client.
 - **Libraries:** the most library tabs open at once (1–50, 10 by default), KiCad's
   libraries (download, updates, more folders), the library cache folder, and whether LCSC

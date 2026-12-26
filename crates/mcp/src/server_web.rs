@@ -14,7 +14,7 @@ pub struct McpServer {
 }
 
 impl McpServer {
-    pub fn start(_port: u16, _wake: Waker) -> Result<(McpServer, Receiver<Call>), String> {
+    pub fn start(_port: u16, _token: &str, _wake: Waker) -> Result<(McpServer, Receiver<Call>), String> {
         Err("The MCP server isn't available in the browser".into())
     }
 

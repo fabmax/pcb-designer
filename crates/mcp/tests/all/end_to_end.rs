@@ -30,7 +30,7 @@ fn ok_json(r: CallToolResult) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn agent_session() {
-    let (mut server, calls) = McpServer::start(0, Arc::new(|| {})).expect("server starts");
+    let (mut server, calls) = McpServer::start(0, "", Arc::new(|| {})).expect("server starts");
     // The "application": owns the document and answers calls on its own thread.
     let app = std::thread::spawn(move || {
         let mut host = HeadlessHost::new(Document::new(view::demo::demo_project()));
@@ -304,12 +304,12 @@ async fn agent_session() {
 }
 
 /// Status line of a raw MCP `initialize` POST with the given `Host` and optional `Origin`.
-fn raw_initialize(port: u16, host: &str, origin: Option<&str>) -> String {
+fn raw_initialize(port: u16, query: &str, host: &str, origin: Option<&str>) -> String {
     use std::io::{Read, Write};
     let body = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#;
     let origin = origin.map(|o| format!("Origin: {o}\r\n")).unwrap_or_default();
     let request = format!(
-        "POST /mcp HTTP/1.1\r\nHost: {host}\r\n{origin}Content-Type: application/json\r\n\
+        "POST /mcp{query} HTTP/1.1\r\nHost: {host}\r\n{origin}Content-Type: application/json\r\n\
          Accept: application/json, text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
@@ -322,15 +322,58 @@ fn raw_initialize(port: u16, host: &str, origin: Option<&str>) -> String {
 
 #[test]
 fn browser_origins_and_foreign_hosts_are_rejected() {
-    let (server, _calls) = McpServer::start(0, Arc::new(|| {})).expect("server starts");
+    let (server, _calls) = McpServer::start(0, "", Arc::new(|| {})).expect("server starts");
     let port = server.addr().port();
     let local = format!("127.0.0.1:{port}");
-    let ok = raw_initialize(port, &local, None);
+    let ok = raw_initialize(port, "", &local, None);
     assert!(ok.contains(" 200"), "local client accepted: {ok}");
-    let web = raw_initialize(port, &local, Some("https://evil.example.com"));
+    let web = raw_initialize(port, "", &local, Some("https://evil.example.com"));
     assert!(web.contains(" 403"), "web origin rejected: {web}");
-    let rebinding = raw_initialize(port, "evil.example.com", None);
+    let rebinding = raw_initialize(port, "", "evil.example.com", None);
     assert!(rebinding.contains(" 403"), "foreign Host rejected: {rebinding}");
+}
+
+#[test]
+fn requests_need_the_token() {
+    let (server, _calls) = McpServer::start(0, "s3cret", Arc::new(|| {})).expect("server starts");
+    let port = server.addr().port();
+    let host = format!("127.0.0.1:{port}");
+    assert!(server.url().ends_with("/mcp?token=s3cret"), "{}", server.url());
+    for wrong in ["", "?token=", "?token=s3creT", "?token=s3cret1", "?x=s3cret"] {
+        let r = raw_initialize(port, wrong, &host, None);
+        assert!(r.contains(" 403"), "{wrong:?}: {r}");
+    }
+    for right in ["?token=s3cret", "?x=1&token=s3cret"] {
+        let r = raw_initialize(port, right, &host, None);
+        assert!(r.contains(" 200"), "{right:?}: {r}");
+    }
+}
+
+/// A connection with the project header belongs to that project; the argument still says
+/// more.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_can_belong_to_a_project() {
+    use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+    let (mut server, calls) = McpServer::start(0, "abc", Arc::new(|| {})).expect("server starts");
+    let app = std::thread::spawn(move || {
+        let mut host = HeadlessHost::new(Document::new(view::demo::demo_project()));
+        let mut projects = Vec::new();
+        while let Ok(call) = calls.recv() {
+            projects.push((call.project.clone(), call.bound));
+            handle(call, &mut host);
+        }
+        projects
+    });
+    let headers = [(mcp::PROJECT_HEADER.parse().unwrap(), "7".parse().unwrap())].into_iter().collect();
+    let config = StreamableHttpClientTransportConfig::with_uri(server.url()).custom_headers(headers);
+    let client = ClientConfig::default().serve(StreamableHttpClientTransport::from_config(config)).await.unwrap();
+    for project in [json!({}), json!({"project": "amp"})] {
+        let p = CallToolRequestParams::new("get_project").with_arguments(args(project));
+        ok_json(client.call_tool(p).await.unwrap());
+    }
+    client.cancel().await.unwrap();
+    server.stop();
+    assert_eq!(app.join().unwrap(), [(None, Some(7)), (Some("amp".into()), Some(7))]);
 }
 
 /// A host without a window draws the views only when an agent asks for a picture.
@@ -351,7 +394,7 @@ fn the_headless_host_draws_views_only_for_screenshots() {
 /// call (the app routes it to that project's window).
 #[tokio::test(flavor = "multi_thread")]
 async fn calls_name_their_project() {
-    let (mut server, calls) = McpServer::start(0, Arc::new(|| {})).expect("server starts");
+    let (mut server, calls) = McpServer::start(0, "", Arc::new(|| {})).expect("server starts");
     let app = std::thread::spawn(move || {
         let mut host = HeadlessHost::new(Document::new(view::demo::demo_project()));
         let mut projects = Vec::new();

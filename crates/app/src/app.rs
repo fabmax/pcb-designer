@@ -841,6 +841,10 @@ impl PcbApp {
         crate::settings::migrate_library_cache();
         let mut settings = Settings::load();
         let mut settings_base = settings.clone();
+        // Saved right away: agents are set up with it.
+        if cfg!(not(target_arch = "wasm32")) && settings.mcp.ensure_token() {
+            let _ = settings.save_changes(&mut settings_base);
+        }
         // The project's panels come with its workspace (`restore_workspace`).
         let mut dock = Dock::default();
         dock.normalize();
@@ -902,7 +906,10 @@ impl PcbApp {
         let root = ViewId::root(doc.project());
         let opened = doc.path.is_some();
         let mcp_port = opts.mcp.unwrap_or(settings.mcp.port);
-        let start_mcp = opts.mcp.is_some() || (settings.mcp.start && opts.screenshot.is_none());
+        let mcp_token = settings.mcp.token.clone().unwrap_or_default();
+        // (The browser build has no server.)
+        let start_mcp = opts.mcp.is_some()
+            || (settings.mcp.start && opts.screenshot.is_none() && cfg!(not(target_arch = "wasm32")));
         let kicad_root = settings.kicad_dir();
         // LCSC's parts as a source: the import window and agents share it.
         #[cfg(not(target_arch = "wasm32"))]
@@ -946,7 +953,7 @@ impl PcbApp {
                 settings_base,
                 settings_win: SettingsWindow::default(),
                 mcp_port: opts.mcp,
-                agent: Agent::new(mcp_port),
+                agent: Agent::new(mcp_port, mcp_token),
                 kicad_libs,
                 #[cfg(not(target_arch = "wasm32"))]
                 lcsc,
@@ -4640,6 +4647,7 @@ impl WindowCtx<'_> {
                     self.app.agent.stop();
                 } else {
                     self.app.agent.port = self.app.mcp_port.unwrap_or(self.app.settings.mcp.port);
+                    self.app.agent.token = self.app.settings.mcp.token.clone().unwrap_or_default();
                     self.app.agent.start(ctx);
                 }
             }
@@ -4741,12 +4749,14 @@ impl WindowCtx<'_> {
         match c.agent {
             Some(AgentCmd::Start) => {
                 self.app.agent.port = self.app.settings.mcp.port;
+                self.app.agent.token = self.app.settings.mcp.token.clone().unwrap_or_default();
                 self.app.agent.start(ctx);
             }
             Some(AgentCmd::Stop) => self.app.agent.stop(),
             Some(AgentCmd::Restart) => {
                 self.app.agent.stop();
                 self.app.agent.port = self.app.settings.mcp.port;
+                self.app.agent.token = self.app.settings.mcp.token.clone().unwrap_or_default();
                 self.app.agent.start(ctx);
             }
             None => {}
@@ -6634,6 +6644,7 @@ fn dock_button(
             painter.circle_filled(rect.right_top() + egui::vec2(-5.0, 5.0), 3.5, color);
         }
         Some(Badge::Live(url)) => {
+            let url = crate::agent::shown_url(url);
             painter.circle_filled(rect.right_top() + egui::vec2(-5.0, 5.0), 3.5, theme::success());
             tip = format!("{tip} (MCP server on: {url})");
         }

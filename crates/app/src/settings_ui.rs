@@ -13,7 +13,7 @@ use view::style::{LayerColor, Theme};
 
 use crate::file_dialog::{Dialog, Kind};
 use crate::keymap::{Action, Keymap};
-use crate::settings::{Settings, UI_SCALES};
+use crate::settings::{McpSettings, Settings, UI_SCALES};
 use crate::theme;
 use crate::units::{self, Unit};
 
@@ -58,7 +58,7 @@ impl Page {
             Page::LayerColors => "Layer colours",
             Page::Keymap => "Keymap",
             Page::Tools => "Tools",
-            Page::Agent => "Agent access",
+            Page::Agent => "Agents",
             Page::Libraries => "Libraries",
             Page::Simulation => "Simulation",
         }
@@ -98,6 +98,7 @@ const ENTRIES: &[Entry] = &[
     entry(Page::Tools, "Remembered tool settings", "corner width size layer forget reset drawing style"),
     entry(Page::Agent, "Server", "mcp status start stop running url"),
     entry(Page::Agent, "Port", "mcp server network tcp"),
+    entry(Page::Agent, "Token", "mcp server url password secret security access key"),
     entry(Page::Agent, "Start on launch", "mcp startup automatic"),
     entry(Page::Agent, "Connect a client", "claude code json config copy command url"),
     entry(Page::Agent, "Headless mode", "stdio claude code command copy window"),
@@ -243,6 +244,7 @@ pub struct SettingsWindow {
     pub recording: Option<Action>,
     /// The port being typed (applied when valid).
     port_text: Option<String>,
+    token_text: Option<String>,
     /// What was found for the simulation settings (the settings it was for, the text).
     ngspice_found: Option<(sim::EngineSettings, Result<String, String>)>,
     /// A Choose… file dialog, for this path.
@@ -583,7 +585,7 @@ impl SettingsWindow {
             .url
         {
             Some(url) => {
-                ui.label(RichText::new(format!("Running at {url}")).color(theme::success()));
+                ui.label(RichText::new(format!("Running at {}", crate::agent::shown_url(url))).color(theme::success()));
                 if ui.button("Stop").clicked() {
                     changes.agent = Some(AgentCmd::Stop);
                 }
@@ -622,6 +624,32 @@ impl SettingsWindow {
                 self.port_text = None;
             }
         });
+        let help = "Agents need it in the server's URL (?token=…). The Copy buttons include it; update your \
+                    agents after a change.";
+        rows.row(ui, "Token", Some(help), |ui| {
+            let saved = settings.mcp.token.clone().unwrap_or_default();
+            let text = self.token_text.get_or_insert_with(|| saved.clone());
+            let r = ui.add(egui::TextEdit::singleline(text).desired_width(270.0).hint_text("No token"));
+            let mut new = (!r.has_focus()).then(|| McpSettings::clean_token(text));
+            if ui.button("Generate new").clicked() {
+                new = Some(McpSettings::new_token());
+            }
+            if let Some(new) = new {
+                self.token_text = None;
+                if new != saved {
+                    settings.mcp.token = Some(new);
+                    changes.save = true;
+                    if agent.url.is_some() {
+                        changes.agent = Some(AgentCmd::Restart);
+                    }
+                }
+            }
+        });
+        if settings.mcp.token.as_deref().is_none_or(str::is_empty) {
+            let text =
+                "Without a token, every program on this computer can edit the open projects while the server runs.";
+            ui.label(RichText::new(text).color(theme::warn()));
+        }
         rows.row(ui, "Start on launch", None, |ui| {
             if ui.checkbox(&mut settings.mcp.start, "Start the MCP server when the app starts").changed() {
                 changes.save = true;
@@ -634,7 +662,7 @@ impl SettingsWindow {
                     ui.ctx().copy_text(url.clone());
                 }
                 if ui.button("Copy Claude Code command").clicked() {
-                    ui.ctx().copy_text(format!("claude mcp add --transport http pcb-designer {url}"));
+                    ui.ctx().copy_text(crate::agent::claude_command(&url));
                 }
                 if ui.button("Copy JSON config").clicked() {
                     ui.ctx().copy_text(format!(
@@ -649,7 +677,8 @@ impl SettingsWindow {
             }
         });
         reset(ui, rows, || {
-            settings.mcp = Default::default();
+            // The token stays: agents are set up with it.
+            settings.mcp = McpSettings { token: settings.mcp.token.take(), ..Default::default() };
             self.port_text = None;
             changes.save = true;
         });

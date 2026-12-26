@@ -23,5 +23,8 @@ pub mod simulation;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod stdio;
 
+/// The HTTP header with which one of the app's chats says which open project it belongs to.
+pub const PROJECT_HEADER: &str = "x-pcb-designer-project";
+
 pub use host::{Call, Host, Outcome, Relay, Reply, Request, handle};
 pub use server::{McpServer, Waker};
