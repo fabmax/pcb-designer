@@ -78,8 +78,8 @@ impl Group {
 impl Panel {
     pub const ALL: [Panel; 14] = [
         Panel::Project,
-        Panel::Git,
         Panel::Chat,
+        Panel::Git,
         Panel::Messages,
         Panel::Properties,
         Panel::ToolSettings,
@@ -576,9 +576,9 @@ mod tests {
         )
         .unwrap();
         old.normalize();
-        // (The Git and Chat panels, newer than the file, join their default group at the end.)
+        // (The Chat and Git panels, newer than the file, join their default group at the end.)
         let left: Vec<Panel> =
-            [Panel::Project, Panel::Nets, Panel::Git, Panel::Chat].into_iter().filter(|p| p.available()).collect();
+            [Panel::Project, Panel::Nets, Panel::Chat, Panel::Git].into_iter().filter(|p| p.available()).collect();
         assert_eq!(old.panels(Group::LeftTop), left, "the first place wins");
         assert_eq!(old.panels(Group::RightTop)[..2], [Panel::Properties, Panel::BoardSetup]);
         assert!(old.panels(Group::Bottom).contains(&Panel::Messages));

@@ -46,6 +46,9 @@ fails when something in them is lost. Settings: missing and unknown fields fall 
 defaults, but a value that no longer parses (a renamed enum variant) resets them all, so
 don't rename those. Keymaps and MCP tools may still change; update tests and docs to match.
 
+A changed default (a setting, the panel layout, …) only has to reach new projects and new
+installs. Existing ones may keep what they saved: no migration or extra logic for it.
+
 ## Crates
 
 Dependency direction: `model` → `editor-core` → `view` → `session` → `mcp` → `app`. `font` and
