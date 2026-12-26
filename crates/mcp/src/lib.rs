@@ -4,6 +4,7 @@
 //! * [`host`]: requests sent from the server to the thread owning the document, and how
 //!   they are answered ([`host::handle`]) given a [`host::Host`].
 //! * [`library`]: the library tools (create, open, read, edit, save, render libraries).
+//! * [`summary`]: what a tool call is about, in a few words (the app's chats).
 //! * [`simulation`]: simulate, the SPICE netlist and the plot for agents.
 //! * In the browser `server` is a stub that can't start (no sockets) and there's no
 //!   stdio mode.
@@ -22,6 +23,7 @@ pub mod server;
 pub mod simulation;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod stdio;
+pub mod summary;
 
 /// The HTTP header with which one of the app's chats says which open project it belongs to.
 pub const PROJECT_HEADER: &str = "x-pcb-designer-project";

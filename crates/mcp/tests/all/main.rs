@@ -17,4 +17,5 @@ mod sheets_clip;
 mod simulation;
 mod stdio;
 mod straighten;
+mod summary;
 mod texts;

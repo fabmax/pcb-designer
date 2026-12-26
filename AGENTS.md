@@ -114,7 +114,8 @@ Dependency direction: `model` → `editor-core` → `view` → `session` → `mc
   `sch_action` / `pcb_action`, `lib_action`, `gerber_action`, `plot_action`), or
   `project_action` for what the project does when the editor leaves it.
 - **MCP tool:** add a `#[tool]` in `mcp/src/server.rs`, plus a `Request` variant with
-  arms in both `describe` and `respond` in `host.rs`. Test it in `mcp/tests/all`. Update
+  arms in both `describe` and `respond` in `host.rs`. Test it in `mcp/tests/all`. Say what a
+  call is about in `mcp/src/summary.rs` (shown in chats). Update
   the tool list in `docs/agents.md`.
 - **Icon:** add an SVG to `crates/app/icons/` and a line to the `icons!` table in
   `app/src/icons.rs`. Prefer a Tabler outline icon: copy the file unchanged from

@@ -45,7 +45,8 @@ pub struct Tool {
     pub title: String,
     pub kind: acp::ToolKind,
     pub status: ToolStatus,
-    /// The arguments, as JSON.
+    pub args: Option<serde_json::Value>,
+    /// The arguments as text to show.
     pub input: Option<String>,
     pub output: Vec<ToolOutput>,
     /// Waiting for the user's answer.
@@ -215,6 +216,7 @@ impl Transcript {
                 title: "Tool call".into(),
                 kind: acp::ToolKind::Other,
                 status: ToolStatus::Running,
+                args: None,
                 input: None,
                 output: Vec::new(),
                 permission: None,
@@ -239,6 +241,7 @@ impl Transcript {
         }
         if let Some(v) = f.raw_input.filter(|v| !v.is_null() && v.as_object().is_none_or(|o| !o.is_empty())) {
             tool.input = Some(cut(json_text(&v)));
+            tool.args = Some(v);
         }
         let content = f.content.unwrap_or_default();
         if !content.is_empty() {

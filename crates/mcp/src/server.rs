@@ -596,6 +596,11 @@ impl PcbTools {
         PcbTools { calls, wake, headless: false, tool_router: Self::tool_router() }
     }
 
+    /// The names of all tools.
+    pub fn tool_names() -> Vec<String> {
+        Self::tool_router().list_all().into_iter().map(|t| t.name.to_string()).collect()
+    }
+
     /// Tools for a host without a window (the instructions say so).
     pub fn headless(calls: Sender<Call>) -> Self {
         PcbTools { headless: true, ..Self::new(calls, Arc::new(|| {})) }

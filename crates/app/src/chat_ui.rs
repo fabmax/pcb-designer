@@ -641,7 +641,7 @@ impl ChatView {
             ToolStatus::Failed => (theme::error(), Some("failed")),
             ToolStatus::Stopped => (theme::text_dim(), Some("stopped")),
         };
-        if foldable(ui, tool_icon(t), color, &tool_title(&t.title), word, open) {
+        if foldable(ui, tool_icon(t), color, &tool_title(&t.title, t.args.as_ref()), word, open) {
             self.toggle(id);
         }
         if open {
@@ -955,7 +955,7 @@ fn clipped(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, add: impl 
 fn tool_icon(t: &Tool) -> Icon {
     // By the protocol's names (`edit`): the type is the SDK's.
     match format!("{:?}", t.kind).as_str() {
-        _ if t.title.contains(MCP_NAME) => Icon::Board,
+        _ if own_tool(&t.title).is_some() => Icon::Board,
         "Read" => Icon::Eye,
         "Edit" => Icon::Edit,
         "Delete" => Icon::Trash,
@@ -967,10 +967,29 @@ fn tool_icon(t: &Tool) -> Icon {
     }
 }
 
-/// The title of a tool call; the app's own tools by their name alone.
-fn tool_title(title: &str) -> String {
-    let own = title.strip_prefix("mcp__pcb-designer__").or_else(|| title.strip_prefix("mcp.pcb-designer."));
-    own.map_or_else(|| title.trim_matches('`').to_string(), |t| t.replace('_', " "))
+/// The name of the app's own tool a call's title stands for. Agents write it differently:
+/// "pcb-designer: undo", "mcp__pcb-designer__undo", "mcp.pcb-designer.undo",
+/// "Tool: pcb-designer/undo".
+fn own_tool(title: &str) -> Option<&str> {
+    let title = title.trim().trim_matches('`');
+    let title = ["mcp__", "mcp.", "Tool: "].iter().find_map(|p| title.strip_prefix(p)).unwrap_or(title);
+    let rest = title.strip_prefix(MCP_NAME)?;
+    let tool = ["__", ": ", ".", "/"].iter().find_map(|s| rest.strip_prefix(s))?.trim();
+    let is_name = !tool.is_empty() && tool.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    is_name.then_some(tool)
+}
+
+/// The title of a tool call. The app's own tools (their icon tells) go by their name and
+/// what the call is about.
+fn tool_title(title: &str, args: Option<&serde_json::Value>) -> String {
+    let Some(tool) = own_tool(title) else { return title.trim_matches('`').to_string() };
+    let name = tool.replace('_', " ");
+    // Some agents wrap them: {"server": …, "tool": …, "arguments": {…}}.
+    let args = args.map(|a| a.get("arguments").unwrap_or(a));
+    match args.and_then(|a| mcp::summary::summary(tool, a)) {
+        Some(about) => format!("{name}: {about}"),
+        None => name,
+    }
 }
 
 /// A text wholly in a code fence without the fence (it is shown as code anyway).
@@ -1207,8 +1226,23 @@ mod tests {
 
     #[test]
     fn tool_titles_name_the_apps_own_tools() {
-        assert_eq!(tool_title("mcp__pcb-designer__get_project"), "get project");
-        assert_eq!(tool_title("`ls -la`"), "ls -la");
+        let r1 = serde_json::json!({"refdes": "R1"});
+        for title in [
+            "pcb-designer: get_component",
+            "mcp__pcb-designer__get_component",
+            "mcp.pcb-designer.get_component",
+            "Tool: pcb-designer/get_component",
+        ] {
+            assert_eq!(tool_title(title, Some(&r1)), "get component: R1");
+        }
+        let wrapped = serde_json::json!({"server": "pcb-designer", "tool": "get_component", "arguments": r1});
+        assert_eq!(tool_title("mcp.pcb-designer.get_component", Some(&wrapped)), "get component: R1");
+        assert_eq!(tool_title("pcb-designer: get_project", None), "get project");
+        // Others keep their title, also when it mentions the app.
+        assert_eq!(tool_title("`ls -la`", None), "ls -la");
+        for title in ["ls pcb-designer", "pcb-designer/src/main.rs", "pcb-designer.app: open it", "other: undo"] {
+            assert_eq!((own_tool(title), tool_title(title, None).as_str()), (None, title));
+        }
         assert_eq!(strip_fence("```json\n{\"a\": 1}\n```"), "{\"a\": 1}");
         assert_eq!(strip_fence(" plain "), "plain");
     }

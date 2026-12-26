@@ -1,7 +1,8 @@
 //! An agent that follows a script instead of a model: for the tests, and as a program
 //! (`examples/fake_agent.rs`) to try the panel with.
 //!
-//! What a prompt says decides what happens: "tool" makes a tool call, "ask" asks for a
+//! What a prompt says decides what happens: "tool" makes a tool call, "calls" several
+//! of our own tools (to see their titles), "ask" asks for a
 //! permission first, "wait" goes on until it is cancelled, "fail" is an error, "plan"
 //! makes a plan, "crash" ends the agent; anything else is answered with some markdown.
 
@@ -105,7 +106,7 @@ impl Fake {
             }
         }
         if text.contains("tool") || text.contains("ask") {
-            let call = acp::ToolCall::new("t1", "mcp__pcb-designer__execute")
+            let call = acp::ToolCall::new("t1", "pcb-designer: execute")
                 .kind(acp::ToolKind::Edit)
                 .status(acp::ToolCallStatus::Pending)
                 .raw_input(serde_json::json!({"commands": [{"add_part": "R2"}]}));
@@ -134,6 +135,28 @@ impl Fake {
                 .status(status)
                 .content(vec![acp::ToolCallContent::from(acp::ContentBlock::from("placed R2"))]);
             send(acp::SessionUpdate::ToolCallUpdate(acp::ToolCallUpdate::new("t1", fields)))?;
+        }
+        if text.contains("calls") {
+            let calls = [
+                ("get_project", serde_json::json!({})),
+                ("get_component", serde_json::json!({"refdes": "R1"})),
+                ("search_kicad", serde_json::json!({"query": "soic-8 3.9x4.9", "footprints": true})),
+                ("get_netlist", serde_json::json!({"nets": ["OUT", "/Power/VIN"]})),
+                (
+                    "execute",
+                    serde_json::json!({"commands": [
+                        {"command": "place_part", "refdes": "U3"}, {"command": "place_part", "refdes": "R7"},
+                        {"command": "add_wire"}, {"command": "add_label", "name": "OUT"},
+                    ]}),
+                ),
+                ("screenshot", serde_json::json!({"target": "schematic", "parts": ["U3", "R7"]})),
+            ];
+            for (i, (tool, args)) in calls.into_iter().enumerate() {
+                let call = acp::ToolCall::new(format!("c{i}"), format!("pcb-designer: {tool}"))
+                    .status(acp::ToolCallStatus::Completed)
+                    .raw_input(args);
+                send(acp::SessionUpdate::ToolCall(call))?;
+            }
         }
         if text.contains("wait") {
             say("Working on it")?;

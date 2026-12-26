@@ -62,6 +62,9 @@ commands with undo like everyone's. User documentation: [docs/chat.md](../docs/c
   changes, idle sessions are resumed with the new one (`ProjectChats::poll`). With the
   server off a chat still works, under a banner to turn it on. The agent asks before it
   uses our tools like any others: nothing is allowed in advance.
+- **Tool calls** of our server show as the tool's name and what the call is about ("get
+  component: R1"): `own_tool` knows how each agent writes their titles, `mcp::summary`
+  reads the arguments (a new tool gets a line there; a test checks that all are covered).
 - **Choices are remembered** per agent (`ChatSettings::remember`), the model first.
 - **Long chats:** an entry out of sight takes its cached height (by revision and width)
   instead of being laid out; its markdown is parsed once per revision.

@@ -40,7 +40,8 @@ text until you send them; × removes one, and pointing at an image shows it larg
 (PNG, JPEG, GIF, WebP) are sent with the message, large ones scaled down. Other files are
 sent as a link that the agent opens itself, so they have to stay where they are.
 
-The agent's thoughts and tool calls are single lines: click one for its details. When the
+The agent's thoughts and tool calls are single lines: click one for its details. Calls of the
+app's own tools have the board icon and say what they are about, e.g. *get component: R1*. When the
 agent asks for a permission, the call opens with the buttons to answer it.
 
 ## Access to the project
