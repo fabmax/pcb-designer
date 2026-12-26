@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use editor_core::Command;
-use model::{Id, ObjectId, ObjectKind};
+use model::{Id, ObjectId, ObjectKind, Point};
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
@@ -25,7 +25,7 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use view::ViewKind;
 
-use crate::host::{Call, Reply, Request, ViewSpec};
+use crate::host::{Call, PIN_COMMANDS, Reply, Request, ViewSpec};
 use crate::library::LibraryRequest;
 use crate::simulation::{self, SimulateRequest};
 
@@ -82,6 +82,12 @@ Typical workflow:
    board tracks or schematic wires/buses (removing stubs/loops, unwinding kinks, aligning angles \
    and chamfering 90° board corners).
 4. screenshot the schematic or board to check the result visually.
+
+Pins as places: where a schematic command takes a position (pos, points), a placed pin works too: \
+\"U3.QA\" (pin name) or \"U3.15\" (pad), or {\"pin\": \"U3.QA\", \"offset\": [5080000, 0]} for a point next to it. \
+Without a sheet the command goes to the pin's. E.g. add_label {pos: \"U3.QA\", name: \"ROW1\"}, \
+add_wire {points: [\"R1.1\", \"Q1.G\"]} (straight lines from point to point), add_no_connect \
+{pos: \"U7.9\"}. Pins of parts placed earlier in the same call work (give them a refdes).
 
 Sheets: the schematic is a tree of sheets (get_project lists their paths, e.g. /Power). \
 Commands that add schematic objects take a sheet (id, name or path; default the root \
@@ -364,11 +370,52 @@ pub struct ComponentParams {
     pub refdes: String,
 }
 
+/// The schema of `execute`'s commands: [`Command`]'s, with pins allowed as places on the
+/// schematic ([`PIN_COMMANDS`]).
+fn commands_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    use serde_json::{Value, json};
+    let schema = generator.subschema_for::<Vec<Command>>();
+    let point = generator.subschema_for::<Point>();
+    let defs = generator.definitions_mut();
+    let place = json!({
+        "description": "A place on a schematic sheet: [x, y], or the end of a placed pin, \
+            as reference.pin with the pin's name or pad (\"U3.QA\", \"U3.15\"), with an \
+            optional offset from it. Without a sheet the command goes to the pin's.",
+        "anyOf": [
+            point,
+            { "type": "string" },
+            {
+                "type": "object",
+                "properties": { "pin": { "type": "string" }, "offset": point },
+                "required": ["pin"],
+                "additionalProperties": false,
+            },
+        ],
+    });
+    defs.insert("SchematicPlace".into(), place);
+    let place = json!({ "$ref": "#/$defs/SchematicPlace" });
+    let variants = defs.get_mut("Command").and_then(|c| c.get_mut("oneOf")).and_then(Value::as_array_mut);
+    for v in variants.into_iter().flatten() {
+        let name = v.pointer("/properties/command/const").and_then(Value::as_str);
+        if !PIN_COMMANDS.iter().any(|(c, _)| Some(*c) == name) {
+            continue;
+        }
+        if let Some(pos) = v.pointer_mut("/properties/pos") {
+            *pos = place.clone();
+        }
+        if let Some(items) = v.pointer_mut("/properties/points/items") {
+            *items = place.clone();
+        }
+    }
+    schema
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ExecuteParams {
     /// Commands to run in order, as one undo step. If one fails, none is applied. A
     /// `sheet` or `parent` field takes a sheet id, name or path ("/Power/Regulator").
-    #[schemars(with = "Vec<Command>")]
+    /// Places on the schematic can be given by a pin: "U3.QA".
+    #[schemars(schema_with = "commands_schema")]
     pub commands: Vec<serde_json::Value>,
 }
 

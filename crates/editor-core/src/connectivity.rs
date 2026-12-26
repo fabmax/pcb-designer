@@ -21,7 +21,7 @@ use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use model::*;
 
-use crate::query::symbol_of_instance;
+use crate::query::{pads_of_pin, symbol_of_instance};
 use crate::union_find::UnionFind;
 
 /// A pin in a net.
@@ -241,17 +241,7 @@ impl Connectivity {
             let fp = variant.and_then(|v| lib.footprints.get(v.footprint?));
             let t = inst.transform();
             for pin in sym.pins.iter() {
-                let mut pads: Vec<String> = match (variant, fp) {
-                    (Some(v), Some(fp)) => v
-                        .connections
-                        .iter()
-                        .filter(|x| x.unit == inst.unit && x.pin == pin.id)
-                        .filter_map(|x| fp.pads.get(x.pad).map(|p| p.name.clone()))
-                        .collect(),
-                    _ => Vec::new(),
-                };
-                pads.sort_by(|a, b| natural_cmp(a, b));
-                pads.dedup();
+                let pads = pads_of_pin(variant, fp, inst.unit, pin.id);
                 let pos = t.point(pin.pos);
                 if flags.contains(&(inst.sheet, pos)) {
                     flagged.push((inst.id, pin.id));

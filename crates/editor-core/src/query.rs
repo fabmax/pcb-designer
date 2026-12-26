@@ -14,6 +14,61 @@ pub fn pin_positions(project: &Project, symbol: Id) -> Vec<(Id, String, Point)> 
     sym.pins.iter().map(|p| (p.id, p.name.clone(), t.point(p.pos))).collect()
 }
 
+/// The names of the pads a variant connects to a unit's pin, in natural order.
+pub(crate) fn pads_of_pin(variant: Option<&PartVariant>, fp: Option<&Footprint>, unit: u32, pin: Id) -> Vec<String> {
+    let (Some(v), Some(fp)) = (variant, fp) else { return Vec::new() };
+    let connections = v.connections.iter().filter(|x| x.unit == unit && x.pin == pin);
+    let mut pads: Vec<String> = connections.filter_map(|x| fp.pads.get(x.pad).map(|p| p.name.clone())).collect();
+    pads.sort_by(|a, b| natural_cmp(a, b));
+    pads.dedup();
+    pads
+}
+
+/// The sheet and position of the pin a reference like `U3.QA` (pin name) or `U3.15` (pad)
+/// names. Only placed units count. When it fits several pins (units with equal pin names,
+/// a name that is another pin's pad), those on `sheet` win, if given; still several are
+/// an error that lists them.
+pub fn find_pin(project: &Project, reference: &str, sheet: Option<Id>) -> Result<(Id, Point), String> {
+    let s = &project.schematic;
+    // References and pin names may have dots themselves.
+    let split = reference
+        .match_indices('.')
+        .find_map(|(i, _)| s.component_by_refdes(reference[..i].trim()).map(|c| (c, reference[i + 1..].trim())));
+    let Some((c, name)) = split else {
+        return Err(match reference.split_once('.') {
+            Some((refdes, _)) => format!("no component {refdes:?} (pin {reference:?})"),
+            None => format!("{reference:?} is no pin: write reference.pin, e.g. \"U3.QA\" or \"U3.15\""),
+        });
+    };
+    let variant = project.library.parts.get(c.part).and_then(|p| p.variant(c.variant));
+    let fp = variant.and_then(|v| project.library.footprints.get(v.footprint?));
+    let mut all: Vec<String> = Vec::new();
+    let mut found: Vec<(Id, Point, String)> = Vec::new();
+    for inst in s.symbols_of(c.id) {
+        for (pin, pin_name, pos) in pin_positions(project, inst.id) {
+            let pads = pads_of_pin(variant, fp, inst.unit, pin);
+            if pin_name == name || pads.iter().any(|p| p == name) {
+                let pads = if pads.is_empty() { String::new() } else { format!(", pad {}", pads.join("/")) };
+                let label = format!("{pin_name}{pads} at [{}, {}] on {}", pos.x, pos.y, s.display_path(inst.sheet));
+                found.push((inst.sheet, pos, label));
+            }
+            all.push(pin_name);
+        }
+    }
+    if found.iter().any(|f| Some(f.0) == sheet) {
+        found.retain(|f| Some(f.0) == sheet);
+    }
+    match &found[..] {
+        [] => Err(format!("{} has no placed pin {name:?} (pins: {})", c.refdes, all.join(", "))),
+        // Pins drawn on top of each other are one place.
+        [(sheet, pos, _), rest @ ..] if rest.iter().all(|f| (f.0, f.1) == (*sheet, *pos)) => Ok((*sheet, *pos)),
+        _ => {
+            let labels: Vec<&str> = found.iter().map(|f| f.2.as_str()).collect();
+            Err(format!("{reference:?} fits several pins, use the pad or the position: {}", labels.join("; ")))
+        }
+    }
+}
+
 /// The library symbol drawn by a symbol instance.
 pub fn symbol_of_instance<'a>(project: &'a Project, inst: &SymbolInstance) -> Option<&'a Symbol> {
     let c = project.schematic.components.get(inst.component)?;

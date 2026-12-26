@@ -57,6 +57,16 @@ async fn agent_session() {
     // Tools and their schemas.
     let tools = client.list_all_tools().await.unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
+    // Places on the schematic can be pins; the board's are points.
+    let execute = tools.iter().find(|t| t.name == "execute").unwrap();
+    let schema = serde_json::to_value(&execute.input_schema).unwrap();
+    let variants = schema["$defs"]["Command"]["oneOf"].as_array().expect("commands with their schemas");
+    let props = |c: &str| &variants.iter().find(|v| v["properties"]["command"]["const"] == c).unwrap()["properties"];
+    let place = json!({ "$ref": "#/$defs/SchematicPlace" });
+    assert!(schema["$defs"]["SchematicPlace"]["anyOf"].is_array());
+    assert_eq!(props("add_label")["pos"], place);
+    assert_eq!(props("add_wire")["points"]["items"], place);
+    assert_ne!(props("add_via")["pos"], place);
     // Every tool is in the documentation's list, by name.
     let docs = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/agents.md")).unwrap();
     let undocumented: Vec<&&str> = names.iter().filter(|n| !docs.contains(&format!("`{n}`"))).collect();

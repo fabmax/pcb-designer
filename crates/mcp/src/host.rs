@@ -90,7 +90,7 @@ pub enum Request {
         /// board's preset).
         assembly: Option<model::AssemblyPreset>,
     },
-    /// Commands as JSON: `sheet` and `parent` may name a sheet (see [`resolve_sheets`]).
+    /// Commands as JSON: they may name sheets and pins (see [`resolve_command`]).
     Execute {
         commands: Vec<Value>,
     },
@@ -192,8 +192,34 @@ fn find_sheet(project: &Project, spec: &str) -> Result<Id, String> {
     })
 }
 
-/// Parse a command, with sheets in `sheet` and `parent` fields given by id, name or path.
-pub fn resolve_sheets(project: &Project, mut command: Value) -> Result<Command, String> {
+/// The commands whose `pos` and `points` are places on a schematic sheet, which may name
+/// pins, with the field that has the sheet.
+pub(crate) const PIN_COMMANDS: [(&str, &str); 11] = [
+    ("add_sheet", "parent"),
+    ("place_part", "sheet"),
+    ("place_unit", "sheet"),
+    ("add_wire", "sheet"),
+    ("add_bus", "sheet"),
+    ("add_bus_entry", "sheet"),
+    ("add_junction", "sheet"),
+    ("add_no_connect", "sheet"),
+    ("add_power_flag", "sheet"),
+    ("add_label", "sheet"),
+    ("add_text", "sheet"),
+];
+
+/// A place next to a pin: `{"pin": "U3.QA", "offset": [x, y]}`.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PinPlace {
+    pin: String,
+    #[serde(default)]
+    offset: Point,
+}
+
+/// Parse a command, with sheets in `sheet` and `parent` fields given by id, name or path,
+/// and places on the schematic given by pins ([`resolve_pins`]).
+pub fn resolve_command(project: &Project, mut command: Value) -> Result<Command, String> {
     if let Some(obj) = command.as_object_mut() {
         for key in ["sheet", "parent"] {
             if let Some(Value::String(spec)) = obj.get(key)
@@ -203,8 +229,50 @@ pub fn resolve_sheets(project: &Project, mut command: Value) -> Result<Command, 
                 obj.insert(key.into(), json!(id));
             }
         }
+        resolve_pins(project, obj)?;
     }
     serde_json::from_value(command).map_err(|e| e.to_string())
+}
+
+/// Replace pins in a schematic command's `pos` and `points` by their positions. Without a
+/// sheet the command gets the pins'.
+fn resolve_pins(project: &Project, command: &mut serde_json::Map<String, Value>) -> Result<(), String> {
+    let name = command.get("command").and_then(Value::as_str);
+    let Some(&(_, sheet_key)) = PIN_COMMANDS.iter().find(|(c, _)| Some(*c) == name) else { return Ok(()) };
+    // A text on a board layer isn't on a sheet.
+    if command.get("layer").is_some_and(|l| !l.is_null()) {
+        return Ok(());
+    }
+    let mut sheet: Option<Id> = command.get(sheet_key).and_then(|s| serde_json::from_value(s.clone()).ok());
+    let mut any = false;
+    let mut resolve = |place: &mut Value| -> Result<(), String> {
+        let PinPlace { pin, offset } = match &*place {
+            Value::String(pin) => PinPlace { pin: pin.clone(), offset: Point::ZERO },
+            Value::Object(_) => serde_json::from_value(place.clone()).map_err(|e| {
+                format!("{place}: {e} (a place is [x, y], \"U3.QA\" or {{\"pin\": \"U3.QA\", \"offset\": [x, y]}})")
+            })?,
+            _ => return Ok(()),
+        };
+        let (on, pos) = editor_core::query::find_pin(project, &pin, sheet)?;
+        let wanted = *sheet.get_or_insert(on);
+        if on != wanted {
+            let path = |s| project.schematic.display_path(s);
+            return Err(format!("pin {pin:?} is on sheet {}, not {}", path(on), path(wanted)));
+        }
+        *place = json!(pos + offset);
+        any = true;
+        Ok(())
+    };
+    if let Some(pos) = command.get_mut("pos") {
+        resolve(pos)?;
+    }
+    for p in command.get_mut("points").and_then(Value::as_array_mut).into_iter().flatten() {
+        resolve(p)?;
+    }
+    if any {
+        command.insert(sheet_key.into(), json!(sheet));
+    }
+    Ok(())
 }
 
 /// A KiCad import requested by an agent.
@@ -1110,7 +1178,7 @@ fn execute(doc: &mut DocCore, commands: Vec<Command>) -> Result<Value, String> {
 }
 
 /// [`execute`] for an agent's commands: each is parsed just before it runs, so it can name
-/// a sheet an earlier one added.
+/// a sheet or a pin an earlier one added.
 fn execute_json(doc: &mut DocCore, commands: Vec<Value>) -> Result<Value, String> {
     run_commands(doc, commands.into_iter().map(Err).collect())
 }
@@ -1126,7 +1194,7 @@ fn run_commands(doc: &mut DocCore, commands: Vec<Result<Command, Value>>) -> Res
     let steps = commands.into_iter().map(|cmd| {
         let unresolved = &unresolved;
         move |project: &Project| {
-            cmd.or_else(|json| resolve_sheets(project, json)).map_err(|e| {
+            cmd.or_else(|json| resolve_command(project, json)).map_err(|e| {
                 *unresolved.borrow_mut() = Some(e.clone());
                 editor_core::CommandError::Invalid(e)
             })

@@ -76,6 +76,11 @@ Wherever a sheet is asked for (`sheet`, `parent`), an id, a name or a path like
 `/Power/Regulator` works. `move_to_sheet` moves objects (or re-parents a sheet) and
 `duplicate` copies objects in one step.
 
+Where `execute` takes a place on the schematic (`pos`, `points`), a pin works as well:
+`"U3.QA"` by its name, `"U3.15"` by its pad, or `{"pin": "U3.QA", "offset": [5080000, 0]}`
+for a point next to it. Without a `sheet` the command goes to the pin's sheet. A name that
+fits several pins (an op amp's two `OUT`s) is an error that lists them.
+
 ### Checks and output
 
 | Tool | What it does |

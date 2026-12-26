@@ -9,6 +9,7 @@ mod kicad_headless;
 mod kicad_project;
 mod lcsc;
 mod library_tools;
+mod pins;
 mod relay;
 mod replies;
 mod routing;

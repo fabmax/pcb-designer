@@ -97,7 +97,10 @@ selections, tabs, panel state) or reach for egui.
 - `execute` takes a batch of commands (one undo step, all-or-nothing) and advertises the
   full command JSON schema. Commands arrive as JSON and are parsed one by one just
   before they run (`run_commands`), so `sheet` / `parent` given by name or path can
-  name a sheet an earlier command of the batch added. `screenshot`, `get_selection`
+  name a sheet an earlier command of the batch added. `resolve_command` also turns pins
+  given as places (`"U3.QA"`, `query::find_pin`) into positions, for the commands in
+  `PIN_COMMANDS`; `commands_schema` patches the advertised schema of the same list, so a
+  new schematic command with a `pos` or `points` goes there. `screenshot`, `get_selection`
   and `set_selection` take a `sheet` (`ViewSpec::resolve`). `edit_library` takes the file format with merges by id or
   name, refuses edits that add new `Library::issues`, and reports pad coverage.
 - **Several projects in the app:** one server and one `Agent` (queue, activity log) for
