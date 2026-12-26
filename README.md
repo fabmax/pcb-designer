@@ -2,10 +2,11 @@
 
 A schematic, PCB and part editor written in Rust (egui + wgpu). Schematic changes show up on
 the board immediately, projects are folders of JSON files that diff well, and AI agents can
-work on the open project through MCP while you watch.
+work on the open project through MCP while you watch (in the desktop app).
 
 Try it in the browser, without installing: [fabmax.github.io/pcb-designer/app/](https://fabmax.github.io/pcb-designer/app/)
-(experimental; needs WebGPU, see [the browser version](docs/web.md)).
+(experimental; needs WebGPU). The browser version has no MCP server for agents and no Git
+panel; see [what it can do](docs/web.md).
 
 - **Schematic:** hierarchical sheets, buses, labels and power ports, live ERC.
 - **PCB:** push-and-shove routing, net classes, blind and buried vias, copper zones,
@@ -16,7 +17,7 @@ Try it in the browser, without installing: [fabmax.github.io/pcb-designer/app/](
   Gerber viewer, schematic PDF.
 - **Simulation:** ngspice with probes on the schematic, plots, measurements, a tuner and
   parameter sweeps.
-- **Agents:** an MCP server in the app or headless; every edit an agent makes can be
+- **Agents:** an MCP server in the desktop app or headless; every edit an agent makes can be
   undone.
 
 ![The audio amplifier example's schematic](docs/images/amplifier-schematic.png)
