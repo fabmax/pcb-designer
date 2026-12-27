@@ -1490,9 +1490,9 @@ impl View {
     }
 
     /// Objects inside `r` (fully, or touching when `crossing`). Reference and value texts
-    /// come with their symbol or footprint, never on their own: they are easy to catch by
-    /// accident. An area is touched only where its outline is (a box inside a zone
-    /// doesn't take the zone).
+    /// are left out: they go along with their symbol or footprint anyway, and a selection
+    /// of parts only can be edited as such. An area is touched only where its outline is
+    /// (a box inside a zone doesn't take the zone).
     pub fn select_rect(&self, project: &Project, r: Rect, crossing: bool) -> Vec<ObjectId> {
         let mut ids = self.index.in_rect(r, crossing);
         ids.retain(|id| !matches!(id, ObjectId::SymbolField(_) | ObjectId::FootprintField(_)));
@@ -1507,20 +1507,6 @@ impl View {
                 }
                 None => true,
             });
-        }
-        let mut parts = FxHashSet::default();
-        for id in &ids {
-            if let ObjectId::Symbol(p) | ObjectId::Footprint(p) = id {
-                parts.insert(*p);
-            }
-        }
-        if !parts.is_empty() {
-            let symbol = project.schematic.fields.iter().filter(|f| parts.contains(&f.symbol));
-            let footprint = project.board.fields.iter().filter(|f| parts.contains(&f.footprint));
-            let fields =
-                symbol.map(|f| ObjectId::SymbolField(f.id)).chain(footprint.map(|f| ObjectId::FootprintField(f.id)));
-            // Only the ones drawn here (not hidden).
-            ids.extend(fields.filter(|&id| self.index.bounds(id).is_some()));
         }
         ids.sort();
         ids

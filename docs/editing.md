@@ -61,8 +61,9 @@ Click selects, Shift+click adds to the selection and Cmd+click (Ctrl elsewhere) 
 Dragging from empty space draws a box that selects what lies entirely inside it; hold
 Alt (Option) while dragging to select everything the box touches. With Shift or Cmd the
 box adds to the selection. What the box will select shows as selected while you drag.
-A box never selects a part's reference or value text on its own; it takes them along
-with their symbol or footprint (click one to select just the text).
+A box never selects a part's reference or value text, so you can box several parts and
+change their properties together. The texts still move with their symbol or footprint;
+click one to select just the text.
 
 Where objects lie on top of each other (a via on a track, tracks crossing on different
 layers, a wire over a symbol), a click selects the topmost. Click the same spot again to

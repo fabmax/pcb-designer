@@ -113,8 +113,8 @@ router behind the Route tool are in [connectivity.md](connectivity.md).
   panel changing width); the drag then follows the hand's motion.
 - **Box select:** inside, or touching with Alt; modifiers count at the release. What it
   would select is highlighted live, searched again only when the box changes.
-  `View::select_rect` leaves out reference and value fields and adds the drawn ones of
-  each symbol or footprint it found. A touching box takes areas and board drawings only
+  `View::select_rect` leaves out reference and value fields, so a box over parts gives a
+  selection of parts to edit together (commands take the fields along anyway). A touching box takes areas and board drawings only
   where it meets their line (`outline_segments`), or when it encloses them.
 - **Areas** (`view::Area`: zones, keepouts and filled board drawings) are hit on their
   outline like lines, inside (the polygon, minus holes) after everything else, and

@@ -195,7 +195,7 @@ fn box_select_inside_and_crossing() {
 }
 
 #[test]
-fn box_select_takes_reference_and_value_only_with_their_part() {
+fn box_select_leaves_out_reference_and_value() {
     let mut doc = Document::new(demo_project());
     let mut it = Interaction::new(mm(1.27));
     let r1 = symbol(&doc, "R1");
@@ -233,15 +233,18 @@ fn box_select_takes_reference_and_value_only_with_their_part() {
     assert!(fields.iter().all(|f| !it.selection.contains(f)));
     // Touching may catch the symbol's body next to it, but never the field alone.
     alt_box(&mut it, &mut doc, a, b);
-    let with_symbol = it.selection.contains(&ObjectId::Symbol(r1.id));
-    assert!(fields.iter().all(|f| it.selection.contains(f) == with_symbol));
+    assert!(fields.iter().all(|f| !it.selection.contains(f)));
 
-    // A thin box touching the symbol's body brings all its fields along.
+    // A box that takes the symbol leaves its fields out too, enclosed or touched.
     let body = doc.view(v).index.bounds(ObjectId::Symbol(r1.id)).unwrap();
     let c = Point::new((body.min.x + body.max.x) / 2, (body.min.y + body.max.y) / 2);
     alt_box(&mut it, &mut doc, c + Point::mm(-0.2, 8.0), c + Point::mm(0.2, -8.0));
     assert!(it.selection.contains(&ObjectId::Symbol(r1.id)));
-    assert!(fields.iter().all(|f| it.selection.contains(f)));
+    assert!(fields.iter().all(|f| !it.selection.contains(f)));
+    let around = Rect::from_points(body.min - Point::mm(20.0, 20.0), body.max + Point::mm(20.0, 20.0));
+    let found = doc.view(v).select_rect(doc.project(), around, false);
+    assert!(found.contains(&ObjectId::Symbol(r1.id)));
+    assert!(!found.iter().any(|id| matches!(id, ObjectId::SymbolField(_))));
 
     // On the board, the same for a footprint's texts.
     let fp = doc.project().board.footprints.iter().next().unwrap().clone();
@@ -257,9 +260,13 @@ fn box_select_takes_reference_and_value_only_with_their_part() {
     let board = doc.view(ViewId::Board);
     let text = board.index.bounds(texts[0]).unwrap();
     assert!(!board.select_rect(doc.project(), text, false).iter().any(|id| texts.contains(id)));
-    let whole = board.index.bounds(ObjectId::Footprint(fp.id)).unwrap();
+    let whole = texts
+        .iter()
+        .filter_map(|&t| board.index.bounds(t))
+        .fold(board.index.bounds(ObjectId::Footprint(fp.id)).unwrap(), |a, b| a.union(b));
     let found = board.select_rect(doc.project(), whole, false);
-    assert!(texts.iter().all(|t| found.contains(t)));
+    assert!(found.contains(&ObjectId::Footprint(fp.id)));
+    assert!(!found.iter().any(|id| texts.contains(id)));
 }
 
 #[test]
