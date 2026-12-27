@@ -20,7 +20,7 @@ pub const ERC_RULES: [(&str, ErcRule); 10] = [
 ];
 
 /// DRC checks with a KiCad equivalent.
-pub const DRC_RULES: [(&str, ViolationKind); 10] = [
+pub const DRC_RULES: [(&str, ViolationKind); 11] = [
     ("shorting_items", ViolationKind::Short),
     ("clearance", ViolationKind::Clearance),
     ("items_not_allowed", ViolationKind::Keepout),
@@ -30,6 +30,7 @@ pub const DRC_RULES: [(&str, ViolationKind); 10] = [
     ("text_height", ViolationKind::TextHeight),
     ("drill_out_of_range", ViolationKind::Drill),
     ("track_dangling", ViolationKind::Unconnected),
+    ("via_dangling", ViolationKind::ViaDangling),
     ("unconnected_items", ViolationKind::Unrouted),
 ];
 

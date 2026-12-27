@@ -566,6 +566,7 @@ fn check_settings(settings: &serde_json::Value, project: &mut Project, report: &
         ("text_height", ViolationKind::TextHeight),
         ("drill_out_of_range", ViolationKind::Drill),
         ("track_dangling", ViolationKind::Unconnected),
+        ("via_dangling", ViolationKind::ViaDangling),
         ("unconnected_items", ViolationKind::Unrouted),
     ] {
         if let Some(s) = severity(&drc_rules[kicad]) {

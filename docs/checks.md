@@ -40,6 +40,10 @@ default):
   silkscreen must be at least the minimum text height (0.8 mm by default). Small texts
   print better in bold.
 
+**Dangling vias** (a warning by default) are connected on one layer only, like one left
+over after rerouting a track: delete it, or exclude the finding if it's there on purpose
+(a test point). Tracks, pads and zone fills count as connections.
+
 While routing, the design rules are checked as you draw: see
 [PCB → Routing](pcb.md#routing). DRC also flags copper whose net no longer matches the
 schematic, and images that can't be drawn (their SVG is missing or broken, or nothing in it

@@ -1,5 +1,5 @@
 //! Design rule check: clearance between copper of different nets, shorts, unrouted
-//! connections, copper not touching any pad, keepouts, courtyard overlaps, copper at or
+//! connections, copper not touching any pad, vias that lead nowhere, keepouts, courtyard overlaps, copper at or
 //! outside the board edge, minimum track width and drill, and images that can't be drawn.
 //!
 //! Zone fills are not checked for clearance: they are built to keep it (see
@@ -571,6 +571,7 @@ pub fn run(project: &Project, copper: &BoardConnectivity) -> Vec<Violation> {
             ..Default::default()
         });
     }
+    dangling_vias(project, copper, &mut out);
     for r in &copper.ratsnest {
         let net = &copper.nets[r.net as usize];
         let mut objects: Vec<ObjectId> = [r.a, r.b]
@@ -592,6 +593,48 @@ pub fn run(project: &Project, copper: &BoardConnectivity) -> Vec<Violation> {
 
     apply_settings(&mut out, &board.drc);
     out
+}
+
+/// Vias whose copper meets other copper on fewer than two of their layers, left over from
+/// a rerouted track, say. Those that touch no pad at all are reported as unconnected.
+fn dangling_vias(project: &Project, copper: &BoardConnectivity, out: &mut Vec<Violation>) {
+    // Zone fills can have many thousand vertices: indexed when first met.
+    let mut regions: HashMap<CopperItem, RegionIndex> = HashMap::default();
+    for via in copper.items.iter().filter(|c| matches!(c.item, CopperItem::Via(_)) && c.flag.is_none()) {
+        // One on a single layer has a wrong span, which is reported.
+        if via.layers.count_ones() < 2 {
+            continue;
+        }
+        let mut joined = 0;
+        for c in copper.query(via.geo.bounds()) {
+            let common = c.layers & via.layers;
+            // Drawings are on islands of their own.
+            if joined | common == joined || c.item == via.item || c.island != via.island {
+                continue;
+            }
+            let touches = match &c.geo {
+                Geo::Region { outer, holes } => {
+                    regions.entry(c.item).or_insert_with(|| RegionIndex::new(outer, holes)).touches(&via.geo)
+                }
+                geo => geo.touches(&via.geo),
+            };
+            if touches {
+                joined |= common;
+            }
+        }
+        if joined.count_ones() >= 2 {
+            continue;
+        }
+        let layer = project.board.copper_layers().find(|l| layer_bit(l.id) == joined);
+        let on = layer.map_or("no layer".to_string(), |l| format!("{} only", l.name));
+        out.push(Violation {
+            kind: ViolationKind::ViaDangling,
+            message: format!("{} is connected on {on}", copper_name(project, copper, via)),
+            pos: via.anchors[0],
+            objects: vec![via.item.object()],
+            ..Default::default()
+        });
+    }
 }
 
 fn midpoint(a: &crate::copper::Copper, b: &crate::copper::Copper) -> Point {

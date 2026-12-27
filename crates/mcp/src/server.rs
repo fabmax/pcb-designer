@@ -785,7 +785,7 @@ impl PcbTools {
         no_connect_misplaced, power_flag_misplaced, net_names, duplicate_reference, \
         sheet_pin_unconnected, hier_label_on_root, bus_misuse), drc {kind: severity} for design \
         rule check kinds (short, clearance, keepout, board_edge, courtyard, track_width, drill, \
-        via_span, zone_net, unconnected, unrouted), matrix [{a, b, severity}] for pairs of pin kinds \
+        via_span, zone_net, unconnected, via_dangling, unrouted), matrix [{a, b, severity}] for pairs of pin kinds \
         on one net (input, output, bidirectional, tri_state, passive, power_in, power_out, \
         open_collector, not_connected; ignore = fine). Severity: error, warning or ignore (not \
         reported). reset: true starts from the defaults (KiCad's). Returns the resulting \
@@ -811,8 +811,8 @@ impl PcbTools {
 
     #[tool(description = "Run the design rule check on the board: shorts, clearance between \
         copper of different nets, copper at or outside the board edge, overlapping courtyards, \
-        track width and drill below the minimums, copper touching no pad, unrouted connections. \
-        Violations are sorted errors first (by kind), then warnings, with kind, severity, message, \
+        track width and drill below the minimums, copper touching no pad, vias connected on one layer \
+        only, unrouted connections. Violations are sorted errors first (by kind), then warnings, with kind, severity, message, \
         position (nm), the objects involved (footprints for pads) and key (for \
         exclude_findings); excluded ones only with include_excluded. Severities: \
         set_check_settings. The GUI marks them too.")]

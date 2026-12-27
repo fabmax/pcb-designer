@@ -300,3 +300,49 @@ fn the_board_edge_has_a_clearance_of_its_own() {
     assert_eq!(edge(&ed), None);
     assert_eq!(routed(&ed), None);
 }
+
+/// A via has to join two layers: by tracks, pads or zone fills.
+#[test]
+fn finds_vias_connected_on_one_layer_only() {
+    let (mut ed, [f1, f2]) = board();
+    let (a, b) = (pad(&ed, f1, "2"), pad(&ed, f2, "1"));
+    let track = |ed: &mut Editor, layer, points: Vec<Point>| {
+        ed.execute(Command::AddTrack { layer, points, width: None, mids: Vec::new() }).unwrap();
+    };
+    let via = |ed: &mut Editor, pos| {
+        let c = ed.execute(Command::AddVia { pos, diameter: None, drill: None, span: None }).unwrap();
+        c.ids().find(|id| matches!(id, ObjectId::Via(_))).unwrap()
+    };
+    let dangling = |ed: &Editor| -> Vec<(Vec<ObjectId>, String)> {
+        let v = check(ed).into_iter().filter(|v| v.kind == K::ViaDangling);
+        v.map(|v| (v.objects, v.message)).collect()
+    };
+    // On the track between the pads, with nothing on the bottom.
+    track(&mut ed, LayerId::TOP_COPPER, vec![a, b]);
+    let at = Point::new((a.x + b.x) / 2, a.y);
+    let v = via(&mut ed, at);
+    let found = dangling(&ed);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, [v]);
+    assert!(found[0].1.contains("Top") && found[0].1.ends_with("only"), "{}", found[0].1);
+
+    // Copper on the bottom that keeps clear of it changes nothing, a track from it does.
+    track(&mut ed, LayerId::BOTTOM_COPPER, vec![at + Point::mm(0.0, 2.0), at + Point::mm(3.0, 2.0)]);
+    assert_eq!(dangling(&ed).len(), 1);
+    track(&mut ed, LayerId::BOTTOM_COPPER, vec![at, at + Point::mm(0.0, 2.0)]);
+    assert_eq!(dangling(&ed), []);
+    ed.undo();
+    assert_eq!(dangling(&ed).len(), 1);
+
+    // So does a zone of its net.
+    let net = Connectivity::build(ed.project()).nets.iter().find(|n| n.pins.len() == 2).unwrap().name.clone();
+    let outline = vec![Point::mm(1.0, 1.0), Point::mm(29.0, 1.0), Point::mm(29.0, 19.0), Point::mm(1.0, 19.0)];
+    let zone = Zone::new(LayerId::BOTTOM_COPPER, &net, outline);
+    ed.execute(Command::Insert { objects: vec![Object::Zone(zone)] }).unwrap();
+    assert_eq!(dangling(&ed), []);
+
+    // One that touches no pad is reported as that, once.
+    let lone = via(&mut ed, Point::mm(25.0, 0.6));
+    let v: Vec<K> = check(&ed).into_iter().filter(|v| v.objects == [lone]).map(|v| v.kind).collect();
+    assert!(v.contains(&K::Unconnected) && !v.contains(&K::ViaDangling), "{v:?}");
+}

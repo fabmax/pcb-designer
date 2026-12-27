@@ -566,7 +566,7 @@ fn board(ui: &mut egui::Ui, doc: &mut DocCore) -> Option<Show> {
     let Some(report) = doc.drc() else {
         hint(
             ui,
-            "Checks clearances, shorts, unrouted nets, keepouts, the board edge, courtyards, track widths and drills.",
+            "Checks clearances, shorts, unrouted nets, keepouts, the board edge, courtyards, track widths, drills and vias that lead nowhere.",
         );
         return show;
     };

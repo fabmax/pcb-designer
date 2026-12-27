@@ -148,6 +148,8 @@ pub enum ViolationKind {
     /// so it connects nothing.
     ZoneNet,
     Unconnected,
+    /// A via connected on fewer than two layers: it leads nowhere.
+    ViaDangling,
     Unrouted,
     /// An image whose SVG is missing or can't be read, or that draws nothing: it's left
     /// out of the Gerber files.
@@ -155,7 +157,7 @@ pub enum ViolationKind {
 }
 
 impl ViolationKind {
-    pub const ALL: [ViolationKind; 14] = [
+    pub const ALL: [ViolationKind; 15] = [
         ViolationKind::Short,
         ViolationKind::Clearance,
         ViolationKind::Keepout,
@@ -168,6 +170,7 @@ impl ViolationKind {
         ViolationKind::ViaSpan,
         ViolationKind::ZoneNet,
         ViolationKind::Unconnected,
+        ViolationKind::ViaDangling,
         ViolationKind::Unrouted,
         ViolationKind::Image,
     ];
@@ -186,6 +189,7 @@ impl ViolationKind {
             ViolationKind::ViaSpan => "Via span",
             ViolationKind::ZoneNet => "Zone net",
             ViolationKind::Unconnected => "Unconnected copper",
+            ViolationKind::ViaDangling => "Dangling via",
             ViolationKind::Unrouted => "Unrouted",
             ViolationKind::Image => "Image",
         }
@@ -205,6 +209,7 @@ impl ViolationKind {
             ViolationKind::ViaSpan => "via_span",
             ViolationKind::ZoneNet => "zone_net",
             ViolationKind::Unconnected => "unconnected",
+            ViolationKind::ViaDangling => "via_dangling",
             ViolationKind::Unrouted => "unrouted",
             ViolationKind::Image => "image",
         }
@@ -214,6 +219,7 @@ impl ViolationKind {
         match self {
             ViolationKind::Courtyard
             | ViolationKind::ZoneNet
+            | ViolationKind::ViaDangling
             | ViolationKind::LineWidth
             | ViolationKind::TextHeight => Severity::Warning,
             _ => Severity::Error,
