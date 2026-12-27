@@ -403,7 +403,8 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
   projected onto it (geometry from the router's connectivity, so a route preview's
   pushes don't move it), else the grid point. Gotcha: tracks between header pins are
   off the grid, so the grid point alone never lands on them.
-- **L while routing** (`next_layer`), two ways (`via_at_cursor`, "Via at"):
+- **L while routing** (`next_layer`), three ways (`PcbSettings::via_at`, "Via at", Shift+A
+  cycles it; saved as the flag `via_at_cursor` up to 0.13):
   - Pointer (default): L arms a via at the leg's end (`via_to`: the layer it goes to;
     L again cycles it, back to the leg's layer disarms; Esc disarms before ending the
     track). The leg stays on its layer; the via is part of the check: Shove gives the
@@ -413,6 +414,13 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
     preview's pushes in one undo step (`DocCore::commit_route` takes commands) and
     switches the layer; ending on copper drops the via. Ghost: `PcbGhost::Via` at the
     leg's end.
+  - Corner: armed the same way, but the via goes to the corner of the leg as asked
+    (`Route::turn`, of the unrounded path) and the part after it to the other layer; no
+    corner: as Pointer. `router::route_through_via` lays the two parts one after the
+    other: the first with the via at its end, then the second with the first as
+    `shove::Before`, so one shove pushes for both layers and the first's `Routed` has all
+    pushes. A first part that stops short has no second one. Gotcha: snapping and the check
+    whether the leg ends on copper are on the other layer then.
   - Leg start: adds a via at the track's end at once (shoving in Shove mode, one undo
     step with its pushes) and remembers it (`via_added`: position, layer it came from,
     `route_revision` after it). The next L, if the track hasn't gone on (same start,

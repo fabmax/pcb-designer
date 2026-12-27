@@ -3873,6 +3873,13 @@ impl WindowCtx<'_> {
                 self.set_status(format!("Routing: {label}"));
                 return true;
             }
+            Action::NextViaAt => {
+                let s = &mut self.win.pcb.settings;
+                s.via_at = s.via_at.next();
+                let label = s.via_at.label();
+                self.set_status(format!("Via at: {label}"));
+                return true;
+            }
             Action::Cancel if self.win.pcb.is_placing() => {
                 if self.win.pcb.escape() {
                     self.set_pcb_tool(PcbTool::Select);

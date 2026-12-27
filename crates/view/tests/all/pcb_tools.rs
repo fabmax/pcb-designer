@@ -662,7 +662,7 @@ fn switching_back_to_the_layer_takes_the_via_back() {
         let mut t = PcbPlacer::default();
         t.set_tool(PcbTool::Route);
         t.settings.route_mode = mode;
-        t.settings.via_at_cursor = false;
+        t.settings.via_at = view::pcb_tools::ViaAt::Start;
         let (a, b, c) = (Point::mm(0.0, 0.0), Point::mm(10.0, 0.0), Point::mm(10.0, 8.0));
         t.hover(&mut doc, Some((a, a)), mm(0.0));
         t.click(&mut doc).unwrap();
@@ -699,7 +699,7 @@ fn l_arms_a_via_at_the_pointer_that_the_click_places() {
         let mut t = PcbPlacer::default();
         t.set_tool(PcbTool::Route);
         t.settings.route_mode = mode;
-        assert!(t.settings.via_at_cursor, "the default");
+        assert_eq!(t.settings.via_at, view::pcb_tools::ViaAt::Pointer, "the default");
         let (a, b, c) = (Point::mm(0.0, 0.0), Point::mm(10.0, 0.0), Point::mm(10.0, 8.0));
         t.hover(&mut doc, Some((a, a)), mm(0.0));
         t.click(&mut doc).unwrap();
@@ -765,6 +765,137 @@ fn l_arms_a_via_at_the_pointer_that_the_click_places() {
         t2.next_layer(&mut doc).unwrap();
         assert_eq!(t2.via_to(), None);
         assert_eq!(t2.settings.layer, top);
+    }
+}
+
+/// The track ghosts (layer, from, to) and the via ghost.
+fn leg_ghosts(t: &PcbPlacer, doc: &Document) -> (Vec<(LayerId, Point, Point)>, Option<Point>) {
+    let ghosts = t.ghosts(doc);
+    let tracks = ghosts.iter().filter_map(|g| match g {
+        PcbGhost::Track { layer, a, b, .. } => Some((*layer, *a, *b)),
+        _ => None,
+    });
+    let via = ghosts.iter().find_map(|g| if let PcbGhost::Via { pos, .. } = g { Some(*pos) } else { None });
+    (tracks.collect(), via)
+}
+
+#[test]
+fn l_puts_the_via_at_the_corner() {
+    use view::pcb_tools::{RouteMode, ViaAt};
+    let (top, bottom) = (LayerId::TOP_COPPER, LayerId::BOTTOM_COPPER);
+    for mode in [RouteMode::Shove, RouteMode::Walkaround, RouteMode::Highlight] {
+        let mut doc = Document::new(Project::new("T"));
+        let mut t = PcbPlacer::default();
+        t.set_tool(PcbTool::Route);
+        t.settings.route_mode = mode;
+        t.settings.bend = view::bend::Bend::First;
+        t.settings.via_at = ViaAt::Corner;
+        let (a, b, corner) = (Point::mm(0.0, 0.0), Point::mm(10.0, 4.0), Point::mm(6.0, 0.0));
+        t.hover(&mut doc, Some((a, a)), mm(0.0));
+        t.click(&mut doc).unwrap();
+        t.hover(&mut doc, Some((b, b)), mm(0.0));
+        t.next_layer(&mut doc).unwrap();
+        assert_eq!(leg_ghosts(&t, &doc), (vec![(top, a, corner), (bottom, corner, b)], Some(corner)), "{mode:?}");
+        // No corner: at the pointer.
+        let c = Point::mm(10.0, 0.0);
+        t.hover(&mut doc, Some((c, c)), mm(0.0));
+        assert_eq!(leg_ghosts(&t, &doc), (vec![(top, a, c)], Some(c)), "{mode:?}");
+        // Another place while it's armed.
+        t.hover(&mut doc, Some((b, b)), mm(0.0));
+        t.settings.via_at = ViaAt::Pointer;
+        t.hover(&mut doc, Some((b, b)), mm(0.0));
+        assert_eq!(leg_ghosts(&t, &doc).1, Some(b), "{mode:?}");
+        t.settings.via_at = ViaAt::Corner;
+        t.hover(&mut doc, Some((b, b)), mm(0.0));
+        t.click(&mut doc).unwrap();
+        let board = &doc.project().board;
+        assert_eq!(board.vias.iter().map(|v| v.pos).collect::<Vec<_>>(), vec![corner], "{mode:?}");
+        let tracks: Vec<_> = board.tracks.iter().map(|t| (t.layer, t.a, t.b)).collect();
+        assert_eq!(tracks, vec![(top, a, corner), (bottom, corner, b)], "{mode:?}");
+        assert_eq!((t.settings.layer, t.via_to()), (bottom, None), "goes on on the other layer");
+        doc.undo();
+        assert!(doc.project().board.tracks.is_empty() && doc.project().board.vias.is_empty(), "one undo step");
+    }
+}
+
+#[test]
+fn both_layers_give_way_to_a_leg_with_a_via_at_its_corner() {
+    use view::pcb_tools::{RouteMode, ViaAt};
+    let (top, bottom) = (LayerId::TOP_COPPER, LayerId::BOTTOM_COPPER);
+    let (a, b) = (Point::mm(0.0, 0.0), Point::mm(10.0, 4.0));
+    for mode in [RouteMode::Shove, RouteMode::Walkaround] {
+        let mut doc = Document::new(Project::new("T"));
+        // Beside the first part, across the second one, and ending where the pointer goes.
+        let first = Track::straight(top, Point::mm(1.0, 0.3), Point::mm(4.0, 0.3), mm(0.25));
+        let second = Track::straight(bottom, Point::mm(3.0, 2.0), Point::mm(14.0, 2.0), mm(0.25));
+        // On the first part's layer the second one doesn't mind it.
+        let above = Track::straight(top, Point::mm(9.0, 2.0), Point::mm(9.0, 6.0), mm(0.25));
+        let walls = [&first, &second, &above].map(|t| Object::Track(t.clone())).to_vec();
+        doc.execute(Command::Insert { objects: walls }).unwrap();
+        let mut t = PcbPlacer::default();
+        t.set_tool(PcbTool::Route);
+        t.settings.route_mode = mode;
+        t.settings.bend = view::bend::Bend::First;
+        t.settings.via_at = ViaAt::Corner;
+        t.hover(&mut doc, Some((a, a)), mm(0.0));
+        t.click(&mut doc).unwrap();
+        t.hover(&mut doc, Some((b, b)), mm(0.0));
+        t.next_layer(&mut doc).unwrap();
+        assert!(t.clash().is_none() && t.stopped_short().is_none(), "{mode:?}: {:?}", t.stopped_short());
+        t.click(&mut doc).unwrap();
+        let board = &doc.project().board;
+        assert_eq!(board.vias.len(), 1);
+        assert_eq!(board.tracks.get(above.id), Some(&above), "{mode:?}");
+        if mode == RouteMode::Walkaround {
+            assert_eq!(board.tracks.get(second.id), Some(&second), "nothing moves");
+        }
+        assert!(board.tracks.iter().any(|t| t.layer == bottom && (t.a == b || t.b == b)), "gets there");
+        let bad: Vec<_> = doc
+            .run_drc()
+            .violations
+            .iter()
+            .filter(|v| matches!(v.kind, ViolationKind::Clearance | ViolationKind::Short))
+            .map(|v| v.message.clone())
+            .collect();
+        assert!(bad.is_empty(), "{mode:?}: {bad:?}");
+        doc.undo();
+        assert_eq!(doc.project().board.tracks.len(), 3, "{mode:?}");
+        assert_eq!(doc.project().board.tracks.get(second.id), Some(&second), "{mode:?}");
+    }
+}
+
+#[test]
+fn a_leg_with_a_via_at_its_corner_ends_on_the_other_layers_copper() {
+    let (a, b) = (Point::mm(0.0, 0.0), Point::mm(10.0, 4.0));
+    let mut doc = Document::new(Project::new("T"));
+    let goal = Track::straight(LayerId::BOTTOM_COPPER, b, Point::mm(14.0, 4.0), mm(0.25));
+    doc.execute(Command::Insert { objects: vec![Object::Track(goal)] }).unwrap();
+    let mut t = PcbPlacer::default();
+    t.set_tool(PcbTool::Route);
+    t.settings.bend = view::bend::Bend::First;
+    t.settings.via_at = view::pcb_tools::ViaAt::Corner;
+    t.hover(&mut doc, Some((a, a)), mm(0.3));
+    t.click(&mut doc).unwrap();
+    let near = Point::mm(10.1, 4.1);
+    t.hover(&mut doc, Some((near, near)), mm(0.3));
+    t.next_layer(&mut doc).unwrap();
+    t.hover(&mut doc, Some((near, near)), mm(0.3));
+    assert_eq!(t.position(), Some(b), "snaps to it");
+    t.click(&mut doc).unwrap();
+    let board = &doc.project().board;
+    assert_eq!((board.vias.len(), board.tracks.len()), (1, 3));
+    assert!(leg_ghosts(&t, &doc).0.is_empty(), "the track ended");
+}
+
+#[test]
+fn the_via_position_saved_as_a_flag_is_kept() {
+    use view::pcb_tools::{PcbSettings, ViaAt};
+    let load = |json: &str| serde_json::from_str::<PcbSettings>(json).unwrap().via_at;
+    assert_eq!(load(r#"{"via_at_cursor": false}"#), ViaAt::Start);
+    assert_eq!(load(r#"{"via_at_cursor": true}"#), ViaAt::Pointer);
+    for v in ViaAt::ALL {
+        let saved = serde_json::to_string(&PcbSettings { via_at: *v, ..Default::default() }).unwrap();
+        assert_eq!(load(&saved), *v);
     }
 }
 

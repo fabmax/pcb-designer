@@ -82,8 +82,43 @@ pub fn route(
             Routed { points: points.to_vec(), reached: true, blocked: None, shoved: Default::default() }
         }
         RouteMode::Walkaround => walkaround(project, copper, layer, width, net, points),
-        RouteMode::Shove => shove_leg(project, copper, layer, width, net, points, via),
+        RouteMode::Shove => shove_leg(project, copper, layer, width, net, points, via, None),
     }
+}
+
+/// A leg from `points[0]` on `layers[0]` to a via (diameter, layers) at `points[1]`, and on
+/// from there on `layers[1]` to `points[2]`, laid in `mode`: both parts. There is no second
+/// one when the first stops short (the via is at its end then). The first has the pushes
+/// of both.
+#[allow(clippy::too_many_arguments)]
+pub fn route_through_via(
+    project: &Project,
+    copper: &BoardConnectivity,
+    mode: RouteMode,
+    layers: [LayerId; 2],
+    width: Coord,
+    net: Option<&str>,
+    points: [Point; 3],
+    via: (Coord, LayerMask),
+) -> (Routed, Option<Routed>) {
+    let [start, corner, end] = points;
+    let mut first = route(project, copper, mode, layers[0], width, net, &[start, corner], Some(via));
+    if !first.reached {
+        return (first, None);
+    }
+    let on = [corner, end];
+    let mut second = match mode {
+        RouteMode::Shove => {
+            let before = shove::Before { layer: layers[0], path: &first.points, via };
+            shove_leg(project, copper, layers[1], width, net, &on, None, Some(before))
+        }
+        _ => route(project, copper, mode, layers[1], width, net, &on, None),
+    };
+    let shoved = std::mem::take(&mut second.shoved);
+    if second.points.len() > 1 {
+        first.shoved = shoved;
+    }
+    (first, Some(second))
 }
 
 /// The leg along `points` walked round what can't be pushed (pads, vias, locked tracks,
@@ -97,11 +132,12 @@ pub fn shove(
     net: Option<&str>,
     points: &[Point],
 ) -> Routed {
-    shove_leg(project, copper, layer, width, net, points, None)
+    shove_leg(project, copper, layer, width, net, points, None, None)
 }
 
 /// [`shove`] with a via (diameter, layers) at the leg's end that pushes too (and moves
-/// back with the end where the leg stops short).
+/// back with the end where the leg stops short), and the part of the track laid `before` it.
+#[allow(clippy::too_many_arguments)]
 pub fn shove_leg(
     project: &Project,
     copper: &BoardConnectivity,
@@ -110,11 +146,12 @@ pub fn shove_leg(
     net: Option<&str>,
     points: &[Point],
     via: Option<(Coord, LayerMask)>,
+    before: Option<shove::Before>,
 ) -> Routed {
     // A frame or two at most, the search for where to stop included.
     let deadline = web_time::Instant::now() + SHOVE_TIME;
     let attempt =
-        |path: &[Point]| shove::shove(project, copper, &shove::Head { layer, width, net, path, via, deadline });
+        |path: &[Point]| shove::shove(project, copper, &shove::Head { layer, width, net, path, via, before, deadline });
     let walked = lay(project, copper, layer, width, net, points, true, &[]);
     let blocked = match attempt(&walked.points) {
         Ok(shoved) => return Routed { shoved, ..walked },
@@ -192,7 +229,7 @@ pub fn shove_via(
     }
     let deadline = web_time::Instant::now() + SHOVE_TIME;
     let path = [pos];
-    let head = shove::Head { layer, width: 0, net, path: &path, via: Some((diameter, layers)), deadline };
+    let head = shove::Head { layer, width: 0, net, path: &path, via: Some((diameter, layers)), before: None, deadline };
     shove::shove(project, copper, &head).map_err(|s| s.clash)
 }
 

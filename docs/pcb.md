@@ -147,12 +147,15 @@ pushed: the router treats it like a pad. You can still move it by hand.
 
 ### Vias and layer changes
 
-**L** while routing switches the layer with a via. **Via at** in the tool settings says
-where:
+**L** while routing switches the layer with a via. **Via at** in the tool settings (or
+**Shift+A** to cycle, also with the via already on the leg) says where:
 
 - **At the pointer** (the default): the leg being drawn gets a via at its end that follows
   the pointer (shoving in Shove mode); the click places both and the track goes on on the
   new layer. L again picks the next layer, or none, and Esc removes the via.
+- **At the corner**: where the two parts of the leg being drawn meet. The part after it runs
+  on the new layer, where the pointer also snaps to copper; the click places both parts and
+  the via. A leg without a corner gets the via at the pointer.
 - **At the start** of the leg being drawn: placed at once; the leg goes on on the new
   layer, and L again before the track goes on takes the via back.
 

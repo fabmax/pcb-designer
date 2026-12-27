@@ -6,7 +6,7 @@ use egui::RichText;
 use model::*;
 use view::DocCore;
 use view::interaction::new_group;
-use view::pcb_tools::{Corners, PcbPlacer, PcbTool};
+use view::pcb_tools::{Corners, PcbPlacer, PcbTool, ViaAt};
 use view::view::LayerFocus;
 
 use crate::fields::{self, grid, hint, label, row};
@@ -239,12 +239,20 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &DocCore) {
                 }
                 ui.end_row();
                 label(ui, "Via at");
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut s.via_at_cursor, true, "Pointer").on_hover_text(
-                        "L puts a via at the end of the leg; it follows the pointer and the click places it",
-                    );
-                    ui.selectable_value(&mut s.via_at_cursor, false, "Leg start")
-                        .on_hover_text("L puts the via where the track leg starts; the leg goes on on the new layer");
+                fields::choices(ui, |ui| {
+                    for &v in ViaAt::ALL {
+                        let tip = match v {
+                            ViaAt::Pointer => "L puts a via at the end of the leg; the click places both",
+                            ViaAt::Corner => {
+                                "L puts a via at the leg's corner, the part after it goes on the new layer; the click \
+                                 places all. Without a corner: at the pointer"
+                            }
+                            ViaAt::Start => {
+                                "L puts the via where the track leg starts; the leg goes on on the new layer"
+                            }
+                        };
+                        ui.selectable_value(&mut s.via_at, v, v.label()).on_hover_text(format!("{tip} (Shift+A)"));
+                    }
                 });
                 ui.end_row();
                 if doc.project().board.copper_layers().count() > 2 {

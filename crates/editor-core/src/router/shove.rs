@@ -92,8 +92,18 @@ pub struct Head<'a> {
     pub path: &'a [Point],
     /// A via at the end of `path` (the L key while routing): its diameter and layers.
     pub via: Option<(Coord, LayerMask)>,
+    /// The track before `path`, on another layer, with the via to `path` at its end.
+    pub before: Option<Before<'a>>,
     /// Give up (fail) after this.
     pub deadline: web_time::Instant,
+}
+
+/// The part of a head laid already: a track and the via at its end.
+#[derive(Clone, Copy)]
+pub struct Before<'a> {
+    pub layer: LayerId,
+    pub path: &'a [Point],
+    pub via: (Coord, LayerMask),
 }
 
 /// Push what's in the head's way. `Err`: something that can't move is in the way (of
@@ -101,12 +111,16 @@ pub struct Head<'a> {
 pub fn shove(project: &Project, copper: &BoardConnectivity, head: &Head) -> Result<Shoved, Stuck> {
     let rules = &project.board.rules;
     let net = head.net.and_then(|n| copper.net_index(n));
-    let ends = [head.path.first(), head.path.last()];
+    let start = match &head.before {
+        Some(b) => b.path.first().map(|&p| (p, b.layer)),
+        None => head.path.first().map(|&p| (p, head.layer)),
+    };
+    let ends = [start, head.path.last().map(|&p| (p, head.layer))];
     let islands = ends
         .iter()
         .enumerate()
         .filter(|(i, _)| *i == 0 || net.is_none())
-        .filter_map(|(_, p)| copper.at(*(*p)?, head.layer))
+        .filter_map(|(_, end)| end.and_then(|(p, layer)| copper.at(p, layer)))
         .filter(|c| c.item.connects())
         .map(|c| c.island)
         .collect();
@@ -114,6 +128,13 @@ pub fn shove(project: &Project, copper: &BoardConnectivity, head: &Head) -> Resu
     let mut shapes: Shapes = head.path.windows(2).map(|w| (Geo::Capsule { a: w[0], b: w[1], r: half }, bit)).collect();
     if let (Some((d, layers)), Some(&at)) = (head.via, head.path.last()) {
         shapes.push((Geo::Capsule { a: at, b: at, r: d / 2 }, layers));
+    }
+    if let Some(b) = &head.before {
+        let bit = layer_bit(b.layer);
+        shapes.extend(b.path.windows(2).map(|w| (Geo::Capsule { a: w[0], b: w[1], r: half }, bit)));
+        if let Some(&at) = b.path.last() {
+            shapes.push((Geo::Capsule { a: at, b: at, r: b.via.0 / 2 }, b.via.1));
+        }
     }
     let at = head.path.last().copied().unwrap_or(Point::ZERO);
     let pusher = HeadCopper { shapes, net, clearance: rules.for_net(head.net).clearance, islands, at };

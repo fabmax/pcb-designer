@@ -92,6 +92,8 @@ pub enum Action {
     PcbNextLayer,
     /// Cycle the Route tool's mode (highlight collisions, shove, walk around).
     NextRouteMode,
+    /// Cycle where L puts the via while routing (pointer, corner, leg start).
+    NextViaAt,
     PcbFindPart,
     Settings,
     PanelProject,
@@ -214,6 +216,7 @@ impl Action {
         Action::PcbPolygon,
         Action::PcbNextLayer,
         Action::NextRouteMode,
+        Action::NextViaAt,
         Action::PcbFindPart,
         Action::Settings,
         Action::PanelProject,
@@ -315,6 +318,7 @@ impl Action {
                 "Next copper layer; adds a via while routing, Shift even where it breaks a rule (PCB)"
             }
             Action::NextRouteMode => "Next routing mode: highlight collisions, shove, walk around (PCB)",
+            Action::NextViaAt => "Next via position while routing: pointer, corner, leg start (PCB)",
             Action::PcbFindPart => "Find a board part to place (PCB)",
             Action::Settings => "Settings",
             Action::PanelProject => "Show/hide Project panel",
@@ -438,7 +442,8 @@ impl Action {
             | Action::PcbArc
             | Action::PcbPolygon
             | Action::PcbNextLayer
-            | Action::NextRouteMode => Scope::Editor,
+            | Action::NextRouteMode
+            | Action::NextViaAt => Scope::Editor,
         }
     }
 
@@ -484,6 +489,7 @@ impl Action {
             | Action::PcbPolygon
             | Action::PcbNextLayer
             | Action::NextRouteMode
+            | Action::NextViaAt
             | Action::PcbFindPart
             | Action::RoundCorners => Some(Context::Board),
             _ => None,
@@ -721,6 +727,7 @@ impl Default for Keymap {
             (Action::PcbPolygon, vec![S::key(Key::G)]),
             (Action::PcbNextLayer, vec![S::key(Key::L), S::shift(Key::L)]),
             (Action::NextRouteMode, vec![S::shift(Key::M)]),
+            (Action::NextViaAt, vec![S::shift(Key::A)]),
             (Action::PcbFindPart, vec![S::key(Key::P)]),
             (Action::Settings, vec![S::cmd(Key::Comma)]),
             (Action::PanelProject, vec![S::cmd(Key::Num1)]),

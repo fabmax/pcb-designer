@@ -86,7 +86,7 @@ impl PcbTool {
         match self {
             PcbTool::Select => "Click/box to select · drag to move · R rotate · F flip side · Del delete",
             PcbTool::Route => {
-                "Click a pad to start · click corners · ends on copper · L next layer (adds a via) · / corner · Shift+Space style · Shift+M mode · Esc done"
+                "Click a pad to start · click corners · ends on copper · L next layer (adds a via) · / corner · Shift+Space style · Shift+M mode · Shift+A via at · Esc done"
             }
             PcbTool::Via => "Click to place a via · Esc done",
             PcbTool::Straighten => {
@@ -107,6 +107,63 @@ impl PcbTool {
             PcbTool::Draw(d) => d.hint(),
             PcbTool::Place => "Click to place · R rotate · F flip side · Esc done",
             PcbTool::Image => "Click to place · R rotate · F other side (mirrored) · Esc done",
+        }
+    }
+}
+
+/// Where the via of a layer change (L) goes while routing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case", from = "SavedViaAt")]
+pub enum ViaAt {
+    /// The end of the leg being drawn: it follows the pointer until the click places both.
+    #[default]
+    Pointer,
+    /// The leg's corner: the leg goes on from there to the pointer on the new layer. The
+    /// pointer while the leg has no corner.
+    Corner,
+    /// The leg's start, at once: the leg goes on on the new layer.
+    Start,
+}
+
+impl ViaAt {
+    pub const ALL: &[ViaAt] = &[ViaAt::Pointer, ViaAt::Corner, ViaAt::Start];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ViaAt::Pointer => "Pointer",
+            ViaAt::Corner => "Corner",
+            ViaAt::Start => "Leg start",
+        }
+    }
+
+    pub fn next(self) -> ViaAt {
+        let i = Self::ALL.iter().position(|&v| v == self).unwrap_or(0);
+        Self::ALL[(i + 1) % Self::ALL.len()]
+    }
+}
+
+/// [`ViaAt`] as saved: up to 0.13 `via_at_cursor`, whether it's the pointer.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ViaAtName {
+    Pointer,
+    Corner,
+    Start,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum SavedViaAt {
+    AtPointer(bool),
+    Name(ViaAtName),
+}
+
+impl From<SavedViaAt> for ViaAt {
+    fn from(s: SavedViaAt) -> ViaAt {
+        match s {
+            SavedViaAt::AtPointer(true) | SavedViaAt::Name(ViaAtName::Pointer) => ViaAt::Pointer,
+            SavedViaAt::Name(ViaAtName::Corner) => ViaAt::Corner,
+            SavedViaAt::AtPointer(false) | SavedViaAt::Name(ViaAtName::Start) => ViaAt::Start,
         }
     }
 }
@@ -136,10 +193,9 @@ pub struct PcbSettings {
     pub allow_violations: bool,
     /// Vias added while routing (L) join just the two layers (else they go through).
     pub via_pair: bool,
-    /// L while routing puts a via at the end of the leg being drawn, following the pointer
-    /// until the click places both (else the via goes at the leg's start at once and the
-    /// leg goes on on the new layer).
-    pub via_at_cursor: bool,
+    /// Where L while routing puts the via.
+    #[serde(alias = "via_at_cursor")]
+    pub via_at: ViaAt,
     /// Layers the via tool's vias join (blind and buried vias); through when the same or
     /// not on the board.
     pub via_span: [LayerId; 2],
@@ -187,7 +243,7 @@ impl Default for PcbSettings {
             route_mode: RouteMode::default(),
             allow_violations: false,
             via_pair: false,
-            via_at_cursor: true,
+            via_at: ViaAt::default(),
             via_span: [LayerId::TOP_COPPER, LayerId::BOTTOM_COPPER],
             zone_net: String::new(),
             keepout_all_layers: true,
@@ -660,7 +716,7 @@ impl PcbPlacer {
         let (state, ctx) = self.split();
         let handled = match state {
             State::Measure(m) => m.escape(&ctx),
-            State::Route(r) => r.escape(),
+            State::Route(r) => r.escape(ctx.s),
             State::Draw(d) => d.escape(),
             State::Outline(o) => o.escape(),
             State::Area(a) => a.escape(),
@@ -724,7 +780,7 @@ impl PcbPlacer {
     /// The layer the via at the end of the leg being drawn goes to (L armed it).
     pub fn via_to(&self) -> Option<LayerId> {
         match &self.state {
-            State::Route(r) => r.via_to(),
+            State::Route(r) => r.via_to(&self.settings),
             _ => None,
         }
     }
@@ -740,7 +796,8 @@ impl PcbPlacer {
         let tool = self.tool();
         match self.clash() {
             None if let Some(layer) = armed => Hint::new(format!(
-                "Via to {layer} at the leg's end · click places both · L next layer · Esc removes the via"
+                "Via to {layer} at the leg's {} · click places both · L next layer · Esc removes the via",
+                if self.settings.via_at == ViaAt::Corner { "corner (its end without one)" } else { "end" }
             )),
             None if let Some(c) = short => Hint::warn(format!("Stops short: {} · click adds up to there", c.message)),
             Some(c) if !self.allows_violations() => {
