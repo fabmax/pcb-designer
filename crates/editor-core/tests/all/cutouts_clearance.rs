@@ -91,6 +91,7 @@ fn the_gap_between_tracks_and_to_the_board_edge() {
     assert!(!gap.violates());
     let edge = clearance::gap(p, &bc, Feature::Track { id: ta }, Feature::Edge).unwrap();
     assert!((edge.distance - 1.9e6).abs() < 2.0, "{edge:?}");
+    assert_eq!(edge.rule, Some(p.board.rules.edge_clearance));
     assert_eq!(edge.b, Point::mm(edge.a.x as f64 * 1e-6, 0.0));
     assert_eq!(clearance::name(p, &bc, Feature::Edge), "board edge");
 }

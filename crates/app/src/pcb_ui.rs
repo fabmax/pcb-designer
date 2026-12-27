@@ -530,7 +530,8 @@ pub fn board_setup(ui: &mut egui::Ui, doc: &mut DocCore, message: &mut Option<St
         Some(
             "Applies to the whole board, from any tab. Removing an inner layer needs it to be empty. Pads \
              open the solder mask, grown by the mask expansion (vias stay covered); SMD pads get paste, \
-             grown by the paste margin (negative shrinks).",
+             grown by the paste margin (negative shrinks). The edge clearance is the least distance of \
+             copper from the board's outline and cutouts.",
         ),
     );
     {
@@ -553,6 +554,7 @@ pub fn board_setup(ui: &mut egui::Ui, doc: &mut DocCore, message: &mut Option<St
             for (name, value, min, max) in [
                 ("Track width", &mut rules.track_width, 0.05, 20.0),
                 ("Clearance", &mut rules.clearance, 0.05, 20.0),
+                ("Edge clearance", &mut rules.edge_clearance, 0.0, 20.0),
                 ("Via diameter", &mut rules.via_diameter, 0.2, 20.0),
                 ("Via drill", &mut rules.via_drill, 0.1, 20.0),
                 ("Min. track width", &mut rules.min_track_width, 0.05, 20.0),

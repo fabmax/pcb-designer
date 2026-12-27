@@ -434,11 +434,11 @@ fn zone_fill_keeps_clearance_and_edge_distance() {
             assert!(d >= clearance - 1_000.0, "{:?} is {d} nm from the zone", other.item);
         }
     }
-    // Inside the board outline by the clearance.
+    // Inside the board outline by the edge clearance.
     for z in &zones {
         let r = z.geo.bounds();
-        assert!(r.min.x >= mm(0.2) - 1_000 && r.min.y >= mm(0.2) - 1_000, "{r:?}");
-        assert!(r.max.x <= mm(29.8) + 1_000 && r.max.y <= mm(19.8) + 1_000, "{r:?}");
+        assert!(r.min.x >= mm(0.5) - 1_000 && r.min.y >= mm(0.5) - 1_000, "{r:?}");
+        assert!(r.max.x <= mm(29.5) + 1_000 && r.max.y <= mm(19.5) + 1_000, "{r:?}");
     }
 }
 

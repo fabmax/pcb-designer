@@ -512,7 +512,7 @@ fn without_hide(n: &Node) -> Node {
 /// The footprint `n` as if unrotated on the top side: absolute pad and text angles made
 /// relative, and back side content mirrored back (local y and angles negated, front and
 /// back layers swapped).
-fn canonical(n: &Node, orient: f64, back: bool) -> Node {
+pub(crate) fn canonical(n: &Node, orient: f64, back: bool) -> Node {
     match n {
         Node::List(items) => Node::List(
             items
@@ -528,17 +528,32 @@ fn canonical(n: &Node, orient: f64, back: bool) -> Node {
     }
 }
 
+/// KiCad turns a footprint text that would read upside down by 180° around its anchor,
+/// unless it is `unlocked` (in its `at` up to KiCad 7).
+fn keeps_upright(n: &Node) -> bool {
+    !n.flag("unlocked") && !n.child("at").is_some_and(|a| a.flag("unlocked"))
+}
+
+/// The absolute angle KiCad draws an upright text at: in ]-90°, 90°], its alignment as is.
+/// (Ours swap their alignment when turned, so only the angle KiCad ends up with will do.)
+fn upright_angle(a: f64) -> f64 {
+    let a = a.rem_euclid(180.0);
+    if a > 90.0 { a - 180.0 } else { a }
+}
+
 /// A pad or text of a placed footprint: its angle relative to the footprint, mirrored
 /// back for back-side footprints.
 fn canonical_item(n: &Node, orient: f64, back: bool) -> Node {
     let Node::List(items) = n else { return n.clone() };
+    let upright = n.head() != "pad" && keeps_upright(n);
     let items: Vec<Node> = items
         .iter()
         .map(|i| {
             if i.head() == "at"
                 && let (Some(x), Some(y)) = (i.num(0), i.num(1))
             {
-                let a = i.num(2).unwrap_or(0.0) - orient;
+                let a = i.num(2).unwrap_or(0.0);
+                let a = if upright { upright_angle(a) } else { a } - orient;
                 let a = if back { -a } else { a };
                 let y = if back { -y } else { y };
                 let mut v = vec![Node::Atom("at".into()), num(x), num(y)];

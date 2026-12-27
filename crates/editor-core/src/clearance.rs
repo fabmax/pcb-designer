@@ -181,7 +181,7 @@ fn rule(project: &Project, copper: &BoardConnectivity, a: Feature, b: Feature) -
     };
     match (a, b) {
         (Feature::Edge, Feature::Edge) => None,
-        (Feature::Edge, other) | (other, Feature::Edge) => info(other).map(|_| clear.default),
+        (Feature::Edge, other) | (other, Feature::Edge) => info(other).map(|_| project.board.rules.edge_clearance),
         _ => {
             let ((la, na), (lb, nb)) = (info(a)?, info(b)?);
             let same_net = na.is_some() && na == nb;

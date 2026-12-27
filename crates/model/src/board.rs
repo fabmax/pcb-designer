@@ -757,6 +757,10 @@ impl SilkColor {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct DesignRules {
     pub clearance: Coord,
+    /// Least distance of copper from the board edge (its outline and cutouts), whatever
+    /// the net.
+    #[serde(default = "default_edge_clearance")]
+    pub edge_clearance: Coord,
     pub track_width: Coord,
     pub via_diameter: Coord,
     pub via_drill: Coord,
@@ -886,6 +890,10 @@ pub fn glob_match(pattern: &str, name: &str) -> bool {
     p[i..].iter().all(|&c| c == '*')
 }
 
+fn default_edge_clearance() -> Coord {
+    mm(0.5)
+}
+
 fn default_mask_expansion() -> Coord {
     mm(0.05)
 }
@@ -910,6 +918,7 @@ impl Default for DesignRules {
     fn default() -> Self {
         DesignRules {
             clearance: mm(0.2),
+            edge_clearance: default_edge_clearance(),
             track_width: mm(0.25),
             via_diameter: mm(0.6),
             via_drill: mm(0.3),

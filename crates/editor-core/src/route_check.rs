@@ -158,12 +158,13 @@ pub fn check_with(
             .iter()
             .map(|c| c.iter().map(|p| Point::new(p[0].round() as Coord, p[1].round() as Coord)).collect())
             .collect();
+        let clearance = board.rules.edge_clearance as f64;
         for (geo, _) in &geos {
             let inside = |p: Point| rings.iter().filter(|r| crate::copper::point_in_polygon(p, r)).count() % 2 == 1;
             let edge = rings
                 .iter()
                 .flat_map(|r| (0..r.len()).map(move |i| Geo::Capsule { a: r[i], b: r[(i + 1) % r.len()], r: 0 }))
-                .find(|e| e.distance(geo) < clear.default as f64);
+                .find(|e| e.distance(geo) < clearance);
             let probe_point = match geo {
                 Geo::Capsule { a, .. } => *a,
                 _ => geo.bounds().center(),
@@ -171,7 +172,7 @@ pub fn check_with(
             if let Some(e) = edge {
                 return Some(Clash {
                     at: nearest(geo, &e),
-                    message: format!("too close to the board edge (clearance {})", mm(clear.default as f64)),
+                    message: format!("too close to the board edge (clearance {})", mm(clearance)),
                 });
             }
             if !inside(probe_point) {

@@ -313,11 +313,12 @@ pub fn fill_zones(
         }
         if let Some(area) = &outline_area {
             base = base.overlay(&vec![area.clone()], OverlayRule::Intersect, FillRule::NonZero);
-            // Edge clearance.
+            // Edge clearance, or the zone's own if that is larger.
+            let to_edge = rules.edge_clearance.max(clearance);
             for c in area {
                 let ring: Vec<Point> = c.iter().map(|&p| unpt(p)).collect();
                 for i in 0..ring.len() {
-                    clip.push(capsule_contour(ring[i], ring[(i + 1) % ring.len()], clearance));
+                    clip.push(capsule_contour(ring[i], ring[(i + 1) % ring.len()], to_edge));
                 }
             }
         }

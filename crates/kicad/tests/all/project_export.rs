@@ -107,6 +107,9 @@ fn round_trip(p: &Project, name: &str) -> Vec<String> {
             other => failures.push(format!("{name}: pad {k} at {v:?}, back at {other:?}")),
         }
     }
+    if back.board.rules.edge_clearance != p.board.rules.edge_clearance {
+        failures.push(format!("{name}: edge clearance {}", back.board.rules.edge_clearance));
+    }
     // Placement and routing keep their ids.
     for s in p.schematic.symbols.iter() {
         match back.schematic.symbols.get(s.id) {
@@ -137,6 +140,20 @@ fn round_trip(p: &Project, name: &str) -> Vec<String> {
                 if g.pos == f.pos && g.side == f.side && (g.rotation.degrees() - f.rotation.degrees()).abs() < 1e-6 => {
             }
             other => failures.push(format!("{name}: footprint {f:?} came back as {other:?}")),
+        }
+    }
+    // Reference and value texts cover the same place, reading the same way.
+    let shown = |p: &Project| -> BTreeMap<(Id, String), Text> {
+        p.placed_fields().map(|f| ((f.footprint.id, f.field.text.text.clone()), f.text)).collect()
+    };
+    let (a, b) = (shown(p), shown(&back));
+    for (k, t) in &a {
+        match b.get(k) {
+            Some(u)
+                if near(t.pos, u.pos, 1)
+                    && (t.rotation.degrees() - u.rotation.degrees()).abs() < 1e-6
+                    && (t.halign, t.valign) == (u.halign, u.valign) => {}
+            other => failures.push(format!("{name}: text {t:?} came back as {other:?}")),
         }
     }
     for t in p.board.tracks.iter() {
@@ -386,6 +403,57 @@ fn kicad_projects_survive_import_and_export() {
         );
     }
     assert!(failures.is_empty(), "{} problems:\n{}", failures.len(), failures.join("\n"));
+}
+
+/// KiCad keeps footprint texts upright by turning them around their anchor without
+/// swapping the alignment, so the exported angles must need no turning.
+#[test]
+fn turned_reference_texts_stay_where_they_are() {
+    let mut p = view::demo::Example::Led.project();
+    let ids: Vec<Id> = p.board.footprints.iter().map(|f| f.id).collect();
+    for (i, id) in ids.iter().enumerate() {
+        let f = p.board.footprints.get_mut(*id).unwrap();
+        f.rotation = Angle::deg(45.0 * i as f64);
+        f.side = if i % 3 == 2 { Side::Bottom } else { Side::Top };
+    }
+    let fields: Vec<Id> = p.board.fields.iter().map(|f| f.id).collect();
+    for (i, id) in fields.iter().enumerate() {
+        let f = p.board.fields.get_mut(*id).unwrap();
+        f.text.rotation = Angle::deg(90.0 * (i / 2) as f64);
+        (f.text.halign, f.text.valign) = (HAlign::Left, VAlign::Bottom);
+    }
+    let failures = round_trip(&p, "led");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+
+    let e = kicad::export::render_project(&p, "led");
+    let pcb = &e.files.iter().find(|(f, _)| f.to_string_lossy() == "led.kicad_pcb").unwrap().1;
+    let pcb = kicad::sexpr::parse(pcb).unwrap();
+    let mut seen = 0;
+    for f in pcb.lists().filter(|n| n.head() == "footprint") {
+        for t in f.lists().filter(|n| matches!(n.arg(0), Some("Reference" | "Value"))) {
+            let a = t.child("at").unwrap().num(2).unwrap_or(0.0);
+            assert!(a <= 90.0 || a > 270.0, "{t}");
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 2 * ids.len());
+}
+
+/// A text KiCad turns around its anchor lands where KiCad draws it.
+#[test]
+fn upside_down_kicad_texts_import_as_drawn() {
+    let text = |extra: &str| {
+        let s = format!(
+            r#"(footprint "T" (layer "F.Cu") (property "Reference" "R1" (at 1 2 180{extra}) (layer "F.SilkS")
+               (effects (font (size 1 1)) (justify left))))"#
+        );
+        let fp = kicad::footprint::parse("lib", &s).unwrap().footprint;
+        fp.texts.iter().next().unwrap().text.clone().upright()
+    };
+    let t = text("");
+    assert_eq!((t.rotation, t.halign, t.pos), (Angle::ZERO, HAlign::Left, Point::mm(1.0, -2.0)));
+    // Not kept upright: it runs to the left of its anchor.
+    assert_eq!(text(" unlocked").halign, HAlign::Right);
 }
 
 /// Sheet drawings become KiCad graphic polylines (y down), dashed lines KiCad's dashes

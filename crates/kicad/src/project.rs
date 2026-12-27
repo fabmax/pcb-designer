@@ -641,6 +641,10 @@ fn design_rules(settings: &serde_json::Value, rules: &mut DesignRules) {
     if let Some(v) = mm(&r["min_through_hole_diameter"]) {
         rules.min_drill = v;
     }
+    // 0 is a choice here (copper up to the edge).
+    if let Some(v) = r["min_copper_edge_clearance"].as_f64().filter(|&x| x >= 0.0) {
+        rules.edge_clearance = crate::common::nm(v);
+    }
     if let Some(v) = mm(&r["min_text_height"]) {
         rules.min_text_height = v;
     }

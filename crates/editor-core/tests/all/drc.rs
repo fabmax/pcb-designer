@@ -274,3 +274,29 @@ fn copper_near_a_non_plated_hole_is_flagged() {
     let found = clearance(&ed);
     assert!(found.len() == 1 && found[0].contains("crosses a non-plated hole"), "{found:?}");
 }
+
+/// Copper keeps the edge clearance from the outline, whatever the clearance between nets:
+/// the check and the routing check agree on it.
+#[test]
+fn the_board_edge_has_a_clearance_of_its_own() {
+    let (mut ed, _) = board();
+    // 0.4 mm between the edge at x = 0 and the copper.
+    let (a, b, width) = (Point::mm(0.5, 5.0), Point::mm(0.5, 15.0), mm(0.2));
+    let top = LayerId::TOP_COPPER;
+    ed.execute(Command::AddTrack { layer: top, points: vec![a, b], width: Some(width), mids: Vec::new() }).unwrap();
+    let edge = |ed: &Editor| check(ed).into_iter().find(|v| v.kind == K::BoardEdge);
+    let routed = |ed: &Editor| {
+        let copper = BoardConnectivity::build(ed.project(), &Connectivity::build(ed.project()));
+        let probe = editor_core::route_check::Probe::Track { layer: top, a, b, mid: None, width };
+        editor_core::route_check::check(ed.project(), &copper, &[probe], None, &[(top, a)]).map(|c| c.message)
+    };
+    let v = edge(&ed).expect("closer than 0.5 mm");
+    assert!(v.message.contains("0.400 mm") && v.message.contains("0.500 mm"), "{}", v.message);
+    assert!(routed(&ed).is_some_and(|m| m.contains("board edge (clearance 0.500 mm)")));
+
+    let mut rules = ed.project().board.rules.clone();
+    (rules.edge_clearance, rules.clearance) = (mm(0.3), mm(0.6));
+    ed.execute(Command::SetDesignRules { rules }).unwrap();
+    assert_eq!(edge(&ed), None);
+    assert_eq!(routed(&ed), None);
+}

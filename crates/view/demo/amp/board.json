@@ -70,6 +70,7 @@
   ],
   "rules": {
     "clearance": 200000,
+    "edge_clearance": 500000,
     "track_width": 250000,
     "via_diameter": 600000,
     "via_drill": 300000,

@@ -209,8 +209,9 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
   - `BoardConnectivity::clearances` resolves the clearance per net index once per check
     (`Clearances::between` is the larger of two nets'); DRC, `route_check`, the Measure
     tool's `clearance::rule` and zone fills use it (a zone's own clearance, else its
-    net's class's, against the other copper's class). Board edge clearance stays the
-    board's.
+    net's class's, against the other copper's class). Copper to the board edge keeps
+    `DesignRules::edge_clearance` whatever its class (0.5 mm by default, also for boards
+    saved without it); a zone keeps its own clearance there if that is larger.
   - Commands don't know nets, so `DocCore::execute_grouped` fills in `AddTrack.width` /
     `AddVia` sizes from the class of the copper at the track's ends / the via (only when
     classes exist); the Route tool sizes its tracks and vias by the routed net, the Via

@@ -133,8 +133,9 @@ mode; DRC then flags it. To go straight through what's in the way, switch to Hig
 mode (Shift+M).
 
 The rules checked while routing and placing vias: clearance to other nets' pads, tracks
-and vias, to non-plated holes (mounting holes, pegs), keepouts and the board outline. DRC
-checks the clearance to non-plated holes too.
+and vias, to non-plated holes (mounting holes, pegs), keepouts and the board edge (outline
+and cutouts). The board edge has a distance of its own, **Edge clearance** in Board setup
+(0.5 mm by default). DRC checks all of these too.
 
 ### Drag with shove
 
@@ -169,8 +170,8 @@ L adds.
 
 The Zone tool (**Z**) draws a copper zone corner by corner (click the first or last corner
 again to close it). Choose its net in the tool settings: it's GND unless you pick another (or
-the first net on a board without GND). Zones fill around other nets and non-plated holes with the clearance and refill on every
-change. They leave out copper thinner than the zone's **Min. width** (the design rules'
+the first net on a board without GND). Zones fill around other nets and non-plated holes with the clearance, stay the edge clearance
+away from the board edge, and refill on every change. They leave out copper thinner than the zone's **Min. width** (the design rules'
 **Min. track width** unless you set another, 0 for no limit), so no sliver seems to connect
 two areas; thermal spokes you set thinner stay. In
 Properties, choose how pads of the zone's net connect (thermal reliefs, reliefs for

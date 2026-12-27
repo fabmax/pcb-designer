@@ -160,6 +160,7 @@ pub fn export(p: &Project, file_name: &str) -> String {
             "design_settings": {
                 "rules": {
                     "min_clearance": 0.0,
+                    "min_copper_edge_clearance": mm(rules.edge_clearance),
                     "min_track_width": mm(rules.min_track_width),
                     "min_through_hole_diameter": mm(rules.min_drill),
                     "min_via_diameter": mm(rules.min_drill),

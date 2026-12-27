@@ -204,7 +204,12 @@ Part sources: KiCad's libraries and projects (`kicad`), the built-in library
     (`kicad_net_names`, from `SCH_PIN::GetDefaultNetName` and the driver sort: names
     without `-Pad` first, then the smallest), so `drc --schematic-parity` is clean. Zones
     unfilled, `min_thickness` the zone's `fill_min_width`; polygon pads are custom pads with a circle anchor inside
-    the outline. DNP is the `dnp` attribute only (KiCad's own BOM rule).
+    the outline. The edge clearance is
+    `min_copper_edge_clearance`, both ways. DNP is the `dnp` attribute only (KiCad's own BOM rule).
+  - Footprint texts: KiCad turns one that would read upside down by 180° around its
+    anchor and leaves the alignment, where `Text::upright` swaps it. So the export writes
+    them already upright (`Place::text`), and the import takes the angle KiCad ends up
+    with (`upright_angle`, unless the text is `unlocked`).
   - Tests (`kicad/tests/all/project_export.rs`): both examples and the hier fixture
     import back the same (nets, pads, symbols, wires, labels, footprints, tracks, vias,
     zones by id). With `KICAD_CLI`: KiCad's netlist has our nets (by KiCad pin number,

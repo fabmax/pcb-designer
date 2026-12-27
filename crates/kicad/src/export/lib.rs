@@ -420,11 +420,21 @@ impl Place {
         fp_layer(layer, back != self.back)
     }
 
-    /// An `(at x y [angle])` of a pad or text.
+    /// An `(at x y [angle])` of a pad.
     pub fn at(&self, p: Point, angle: f64) -> X {
         let a = self.angle(angle);
         let x = self.xy("at", p);
         if a.abs() > 1e-9 { x.num(a) } else { x }
+    }
+
+    /// The `(at …)` of a text, and the text with its alignment as KiCad needs it: KiCad
+    /// keeps footprint texts upright by turning them around their anchor, without
+    /// swapping the alignment as we do ([`Text::upright`]), so they are written upright.
+    pub fn text(&self, t: &Text) -> (X, Text) {
+        let shown = Text { rotation: Angle::deg(self.angle(t.rotation.degrees())), ..t.clone() }.upright();
+        let x = self.xy("at", t.pos);
+        let a = shown.rotation.degrees();
+        (if a.abs() > 1e-9 { x.num(a) } else { x }, shown)
     }
 }
 
@@ -532,7 +542,8 @@ pub fn footprint(fp: &Footprint, lib_id: &str, place: Place, placed: Option<&Pla
             (None, "Reference") => "REF**".to_string(),
             (None, _) => fp.name.clone(),
         };
-        let mut prop = l("property").str(key).str(value).push(place.at(text.pos, text.rotation.degrees()));
+        let (at, text) = place.text(&text);
+        let mut prop = l("property").str(key).str(value).push(at);
         prop = prop.push(l("layer").str(place.layer(layer, back)));
         if hidden {
             prop = prop.yes_no("hide", true);
@@ -592,14 +603,15 @@ pub fn footprint(fp: &Footprint, lib_id: &str, place: Place, placed: Option<&Pla
         );
     }
     for (i, t) in fp.texts.iter().enumerate().filter(|(_, t)| !t.is_field()) {
+        let (at, text) = place.text(&t.text);
         x = x.push(
             l("fp_text")
                 .sym("user")
                 .str(field_vars(&t.text.text))
-                .push(place.at(t.text.pos, t.text.rotation.degrees()))
+                .push(at)
                 .push(l("layer").str(place.layer(t.layer, t.back)))
                 .push(l("uuid").str(uuid_of(&format!("t{i}"))))
-                .push(effects(&t.text, place.back != t.back, Some(thickness(t.text.size)))),
+                .push(effects(&text, place.back != t.back, Some(thickness(text.size)))),
         );
     }
     for pad in fp.pads.iter() {

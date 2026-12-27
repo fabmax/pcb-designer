@@ -427,7 +427,7 @@ pub fn run(project: &Project, copper: &BoardConnectivity) -> Vec<Violation> {
             let p = c.anchors[0];
             let inside = rings.iter().filter(|r| crate::copper::point_in_polygon(p, r)).count() % 2 == 1;
             let near = edges.iter().map(|e| e.distance(&c.geo)).fold(f64::MAX, f64::min);
-            if !inside || near < rules.clearance as f64 {
+            if !inside || near < rules.edge_clearance as f64 {
                 let message = if inside && near <= 0.0 {
                     format!("{} crosses the board edge", name(c))
                 } else if inside {
@@ -435,7 +435,7 @@ pub fn run(project: &Project, copper: &BoardConnectivity) -> Vec<Violation> {
                         "{} is {} from the board edge (clearance {})",
                         name(c),
                         fmt_mm(near),
-                        fmt_mm(rules.clearance as f64)
+                        fmt_mm(rules.edge_clearance as f64)
                     )
                 } else {
                     format!("{} is outside the board", name(c))

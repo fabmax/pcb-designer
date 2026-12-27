@@ -31,7 +31,7 @@ pub fn parse(lib: &str, text: &str) -> Result<KiFootprint, sexpr::ParseError> {
     if !matches!(root.head(), "footprint" | "module") {
         return Err(sexpr::ParseError { line: 1, message: "not a KiCad footprint".into() });
     }
-    Ok(convert(lib, &root))
+    Ok(convert(lib, &crate::pcb::canonical(&root, 0.0, false)))
 }
 
 /// Footprint layer of a KiCad layer name, and whether it's on the back (`B.*`).
