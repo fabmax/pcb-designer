@@ -278,6 +278,12 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
     entry is searched back to the last corner not inside (`inside`: more than 0.5 nm),
     and an exit or entry at a corner on the outline takes the nearest edge
     (`nearest_edge`).
+  - **A target inside hulls** (`goal::nearest_free`, `walk_beside`): the leg gets one more
+    point, a place on the hulls' joint outline locally closest to the target, so the walk
+    slides along the outline to it (still `reached: false`). Of the places at most 1 mm
+    (`SIDES`) further off than the closest one, the way there decides (`DETOUR_COST`):
+    else a pointer just past the middle of a long track would send the leg round its end.
+    Never one further off than where the plain walk stops, which is the fallback.
   - `walkaround` gathers hulls from `query` (5 mm round the leg, more if a walk leaves
     that), walks both ways, smooths each walk, checks it exactly with `route_check` and
     cuts it to the longest clean start (binary search to 1 µm: the board edge and
@@ -450,7 +456,8 @@ Things decided to do later. Remove an entry when it's done; add what a change de
 - Cutouts that split a zone into two pieces (refused today; would need a second zone).
 - Routing: diff pairs (routing and shoving them as pairs), length tuning (meanders);
   shoving arc tracks, and the Route tool's arc corner styles while shoving or walking
-  round (the router lays straight segments); an index of pushed lines (each check scans
+  round (the router lays straight segments); a leg running along the board edge or a stuck
+  shove to the place closest to the pointer (both stop short on the leg); an index of pushed lines (each check scans
   them all) if cascades get deeper; dangling track ends moving with a push (a line's
   ends are fixed, so a free end inside the head's hull makes it unpushable); MCP `move`
   shoving like a drag (a `shove` flag running `router::shove_moved`); shoving

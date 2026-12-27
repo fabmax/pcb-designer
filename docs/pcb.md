@@ -119,8 +119,12 @@ The Route tool has three modes (Tool settings, or **Shift+M** to cycle):
 - **Highlight collisions**: a leg that breaks the design rules is drawn in the warning
   colour with a marker where it clashes, the status bar says why, and the click is refused.
 
-In Shove and Walk around modes, a leg that can't get to the pointer stops at the furthest
-point that works (the status bar says what's in the way) and a click adds it up to there. In
+In Shove and Walk around modes, a leg that can't get to the pointer because it is too close
+to something the leg goes round runs beside that, at the clearance, to the closest place
+with room: to lay a track tightly along another one in Walk around mode, move the pointer
+along that one. Elsewhere (the board edge, tracks that can't be pushed further) the leg
+stops at the furthest point that works. The marker shows where it ends, the status bar
+says what's in the way, and a click adds the leg up to there. In
 every mode, a double click adds a refused leg or via as drawn anyway (Shift+L for the via
 while routing), and **Allow violations** in the tool settings always does in Highlight
 mode; DRC then flags it. To go straight through what's in the way, switch to Highlight

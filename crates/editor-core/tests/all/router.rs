@@ -421,3 +421,64 @@ fn round_and_stopped_by_a_copper_drawing() {
     assert!(!r.reached && r.shoved.is_empty(), "{r:?}");
     assert!(r.points.last().unwrap().y < mm(-2.0), "{r:?}");
 }
+
+/// A track that turns down at 45° and then straight down, as one follows another one's bend.
+fn bend(ed: &mut Editor) {
+    let points = vec![Point::mm(0.0, 5.0), Point::mm(10.0, 5.0), Point::mm(20.0, -5.0), Point::mm(20.0, -15.0)];
+    ed.execute(Command::AddTrack { layer: L, points, width: Some(W), mids: Vec::new() }).unwrap();
+}
+
+#[test]
+fn runs_beside_a_track_the_pointer_is_too_close_to() {
+    let mut ed = Editor::new(Project::new("T"));
+    bend(&mut ed);
+    let copper = conn(ed.project());
+    let clearance = ed.project().board.rules.clearance;
+    let start = Point::mm(0.0, 2.0);
+    let mut last: Option<Point> = None;
+    // The pointer moves along the diagonal, off its copper but too close: the end moves along with it.
+    for i in 0..60 {
+        let c = Point::mm(12.0 + 0.1 * i as f64, 2.72 - 0.1 * i as f64);
+        let d = c.y - start.y;
+        let leg = [start, Point::new(c.x - d.abs(), start.y), c];
+        let r = walkaround(ed.project(), &copper, L, W, None, &leg);
+        assert!(!r.reached && r.blocked.is_some(), "{r:?}");
+        clean(ed.project(), &copper, &r.points);
+        octilinear(&r.points);
+        let end = *r.points.last().unwrap();
+        // Square off the pointer, exactly at the clearance (hulls keep 10 nm more).
+        assert!(((end.x - c.x) - (end.y - c.y)).abs() < 5, "{c:?}: {r:?}");
+        let off = (end.x + end.y - mm(15.0)).abs() as f64 / std::f64::consts::SQRT_2;
+        assert!((off - (W + clearance) as f64).abs() < 20.0, "{off}: {r:?}");
+        assert!(r.points.len() <= 4, "{r:?}");
+        if let Some(l) = last {
+            assert!((end - l).length() < mm(0.2) as f64, "no jumps: {l:?} {end:?}");
+        }
+        last = Some(end);
+    }
+}
+
+#[test]
+fn the_far_side_of_a_long_track_is_no_closer() {
+    let mut ed = Editor::new(Project::new("T"));
+    add_track(&mut ed, Point::mm(10.0, -20.0), Point::mm(10.0, 20.0));
+    let copper = conn(ed.project());
+    // The pointer beyond it, but too close: no way round the whole track for that.
+    let r = walkaround(ed.project(), &copper, L, W, None, &[Point::mm(0.0, 0.0), Point::mm(10.2, 0.0)]);
+    assert!(!r.reached);
+    assert_eq!(r.points.len(), 2, "{r:?}");
+    assert!(r.points[1].x > mm(9.0) && r.points[1].x < mm(10.0), "{r:?}");
+}
+
+#[test]
+fn shoving_runs_beside_a_locked_track() {
+    let mut ed = Editor::new(Project::new("T"));
+    let lock = Track { locked: true, ..Track::straight(L, Point::mm(5.0, 0.0), Point::mm(15.0, 10.0), W) };
+    ed.execute(Command::Insert { objects: vec![Object::Track(lock)] }).unwrap();
+    let copper = conn(ed.project());
+    let leg = [Point::mm(5.0, 4.0), Point::mm(9.0, 4.0), Point::mm(12.0, 7.0)];
+    let r = shove(ed.project(), &copper, L, W, None, &leg);
+    clean(ed.project(), &copper, &r.points);
+    let end = *r.points.last().unwrap();
+    assert!((end - leg[2]).length() < mm(0.7) as f64, "{r:?}");
+}

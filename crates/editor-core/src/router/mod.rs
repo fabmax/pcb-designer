@@ -2,6 +2,7 @@
 //! of other nets and keepouts, and a track leg that walks round them. Pure: it reads the
 //! project and its board connectivity and says where the leg goes; the Route tool adds it.
 
+pub mod goal;
 pub mod hull;
 pub mod line;
 pub mod shove;
@@ -225,8 +226,9 @@ pub fn shove_moved(project: &Project, copper: &BoardConnectivity, moved: &[Objec
 
 /// The leg along `points` (its first point is where it starts, the last the pointer) of
 /// a track `width` wide on `layer`, of `net` (`None`: not known yet), walked round the
-/// copper of other nets and the keepouts that forbid tracks, and cut short where it would
-/// still break a rule (the board edge; anything round which no way was found).
+/// copper of other nets and the keepouts that forbid tracks. A pointer too close to those
+/// is followed beside them, at the closest place with room. Cut short where it would still
+/// break a rule (the board edge; anything round which no way was found).
 pub fn walkaround(
     project: &Project,
     copper: &BoardConnectivity,
@@ -298,15 +300,27 @@ fn lay_with_skip(
     // Hulls of what's near the leg; more if the walk goes further.
     let mut region = bounds(points).grow(DETOUR);
     let mut walks = Vec::new();
+    let mut beside = Vec::new();
     for round in 0..3 {
         let hulls = obstacles.hulls(region);
         walks = [true, false].map(|ccw| walk::walk(points, &hulls, ccw)).to_vec();
-        let reach = walks.iter().map(|w| bounds(&w.path)).fold(bounds(points), Rect::union);
+        beside = walk_beside(points, &hulls, &walks);
+        let reach = walks.iter().chain(&beside).map(|w| bounds(&w.path)).fold(bounds(points), Rect::union);
         let needed = reach.grow(obstacles.reach);
         if round == 2 || (region.contains(needed.min) && region.contains(needed.max)) {
             break;
         }
         region = region.union(needed.grow(DETOUR));
+    }
+
+    // A target too close to something: to the closest place beside it.
+    for w in beside {
+        let clear = &mut |way: &[Point]| check(project, copper, layer, width, net, start, way, skip).is_none();
+        let path = smooth::smooth(w.path, clear);
+        if clear(&path) {
+            let blocked = check(project, copper, layer, width, net, start, points, skip);
+            return Routed { points: path, reached: false, blocked, shoved: Default::default() };
+        }
     }
 
     // Each way, checked exactly (hulls are a little larger than the copper, and the board
@@ -340,6 +354,43 @@ fn lay_with_skip(
     let blocked = (!reached).then(|| check(project, copper, layer, width, net, start, points, skip)).flatten();
     Routed { points: points_out, reached, blocked, shoved: Default::default() }
 }
+
+/// The leg along `points`, whose end lies in the hulls, walked on along their outline to
+/// the places closest to that end, the best first: only those it gets to, and none further
+/// from the end than where `stops` (the plain walks) stop. Empty when the end is free.
+fn walk_beside(points: &[Point], hulls: &[Hull], stops: &[walk::Walk]) -> Vec<walk::Walk> {
+    let Some(&target) = points.last() else { return Vec::new() };
+    let gap = |p: Point| (p - target).length();
+    let mut most = stops.iter().filter_map(|w| w.path.last()).map(|&p| gap(p)).fold(f64::INFINITY, f64::min) + 1.0;
+    let mut walks: Vec<(f64, walk::Walk)> = Vec::new();
+    for goal in goal::nearest_free(target, hulls).into_iter().take(GOALS) {
+        if gap(goal) > most {
+            break;
+        }
+        // From the target to the goal is all inside hulls: the walk replaces it by their
+        // outline.
+        let path: Vec<Point> = points.iter().copied().chain([goal]).collect();
+        for ccw in [true, false] {
+            let w = walk::walk(&path, hulls, ccw);
+            if w.reached {
+                most = most.min(gap(goal) + SIDES);
+                walks.push((gap(goal) + walk::length(&w.path) * DETOUR_COST, w));
+            }
+        }
+    }
+    walks.sort_by(|a, b| a.0.total_cmp(&b.0));
+    walks.into_iter().map(|(_, w)| w).collect()
+}
+
+/// Most places beside an obstacle tried for a target too close to it.
+const GOALS: usize = 6;
+
+/// How much further from the target than the closest place another one can be (the near
+/// side of a track instead of the far one), if the way to it is shorter.
+const SIDES: f64 = 1_000_000.0;
+
+/// That much of a longer way counts like distance from the target.
+const DETOUR_COST: f64 = 0.5;
 
 /// Most rounds of hugging what a shove got stuck on.
 const HUGS: usize = 4;
