@@ -191,7 +191,9 @@ Part sources: KiCad's libraries and projects (`kicad`), the built-in library
     (`text_center`, 0.82 cap heights per character). Power ports become power symbols
     `LIB:PWR_NAME` (a hidden power input pin named like the net, our glyph), power flags
     `LIB:PWR_FLAG`, both in the project library too. A `/` in a label is `{slash}`.
-    Sheet drawings are graphic polylines, rectangles, circles and arcs.
+    Sheet drawings are graphic polylines, rectangles, circles and arcs. KiCad joins a pin
+    (so a power port or flag) to a wire only at the wire's end: wires are split at every
+    junction and automatic dot (`Connectivity::dots`), and the dots written as junctions.
   - Dashed lines (board, footprints, symbols, sheet drawings) are `(type dash)`: KiCad
     has no dash lengths of its own (it derives them from the width), so ours are lost;
     Gerbers from KiCad differ there.

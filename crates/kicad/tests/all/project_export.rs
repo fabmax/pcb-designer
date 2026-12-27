@@ -470,6 +470,45 @@ fn footprints_have_their_symbols_description_and_datasheet() {
     assert!(!footprints.is_empty() && footprints.is_subset(&symbols), "{footprints:?}\n{symbols:?}");
 }
 
+/// Power ports and flags in the middle of a wire: KiCad joins a pin only to a wire's end,
+/// so the wire is written in two pieces, with a junction for the dot we draw.
+#[test]
+fn wires_end_at_ports_and_flags_in_their_middle() {
+    let mut p = Project::new("flags");
+    let sheet = p.schematic.root_sheet().unwrap();
+    let at = |n: i64| Point::new(n * 1_270_000, 100 * 1_270_000);
+    let wire = Wire { id: Id::new(), sheet, a: at(10), b: at(40) };
+    p.schematic.wires.insert(wire.clone());
+    let port = NetLabel {
+        id: Id::new(),
+        sheet,
+        pos: at(20),
+        name: "+5V".into(),
+        kind: LabelKind::Power,
+        shape: Default::default(),
+        style: None,
+        rotation: Angle::ZERO,
+    };
+    p.schematic.labels.insert(port);
+    p.schematic.power_flags.insert(PowerFlag { id: Id::new(), sheet, pos: at(30), rotation: Angle::ZERO });
+    let (_dir, pro, _) = export_to(&p, "flags");
+    let back = kicad::import_project(&pro).unwrap().project.schematic;
+    let mut ends: Vec<(Coord, Coord)> = back.wires.iter().map(|w| (w.a.x.min(w.b.x), w.a.x.max(w.b.x))).collect();
+    ends.sort();
+    assert_eq!(ends, [(at(10).x, at(20).x), (at(20).x, at(30).x), (at(30).x, at(40).x)]);
+    assert!(back.wires.get(wire.id).is_some(), "a piece keeps the wire's id");
+    let mut dots: Vec<Coord> = back.junctions.iter().map(|j| j.pos.x).collect();
+    dots.sort();
+    assert_eq!(dots, [at(20).x, at(30).x]);
+    if let Some(cli) = std::env::var_os("KICAD_CLI").map(PathBuf::from) {
+        // (It does say that the port is on a net without parts.)
+        let dir = pro.parent().unwrap();
+        erc_kinds(&cli, &pro.with_extension("kicad_sch"), dir);
+        let report = std::fs::read_to_string(dir.join("erc.rpt")).unwrap();
+        assert!(report.contains("ERC messages") && !report.contains("#FLG"), "{report}");
+    }
+}
+
 /// A text KiCad turns around its anchor lands where KiCad draws it.
 #[test]
 fn upside_down_kicad_texts_import_as_drawn() {

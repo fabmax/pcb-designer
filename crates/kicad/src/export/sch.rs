@@ -8,6 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use editor_core::connectivity::{Connectivity, on_segment_inside};
 use model::*;
 
 use super::lib::{Names, SymbolDef, effects, item_name, property, symbol};
@@ -46,6 +47,8 @@ struct Ctx<'a> {
     sheets: HashMap<Id, SheetInfo>,
     pages: HashMap<Id, usize>,
     snapped: bool,
+    /// The dots drawn where wires meet without a junction placed by hand.
+    dots: Vec<(Id, Point)>,
     /// Power symbol name per (style, net name), and their definitions.
     power: BTreeMap<(String, String), String>,
     power_defs: Vec<(String, X)>,
@@ -67,6 +70,7 @@ pub fn export(p: &Project, names: &Names, project_name: &str, report: &mut Repor
         sheets: HashMap::new(),
         pages: s.page_order().into_iter().enumerate().map(|(i, id)| (id, i + 1)).collect(),
         snapped: false,
+        dots: Connectivity::build(p).dots,
         power: BTreeMap::new(),
         power_defs: Vec::new(),
         power_refs: 0,
@@ -230,6 +234,26 @@ impl Ctx<'_> {
         format!("/{}{below}", self.root_uuid)
     }
 
+    /// A wire or bus from `a` to `b`, in pieces between the `joints` on it (the first one
+    /// keeps the id).
+    fn wire(&mut self, head: &str, sheet: Id, id: Id, (a, b): (Point, Point), joints: &[Point], items: &mut Vec<X>) {
+        let mut points: Vec<Point> = joints.iter().copied().filter(|&p| on_segment_inside(p, a, b)).collect();
+        points.sort_by_key(|p| (p.x - a.x).abs() + (p.y - a.y).abs());
+        points.dedup();
+        points.insert(0, a);
+        points.push(b);
+        for (i, w) in points.windows(2).enumerate() {
+            let pts = l("pts").push(self.pt("xy", sheet, w[0])).push(self.pt("xy", sheet, w[1]));
+            let id = if i == 0 { uuid(id) } else { sub_uuid(id, &format!("piece:{i}")) };
+            items.push(l(head).push(pts).push(default_stroke()).push(id));
+        }
+    }
+
+    fn junction(&mut self, sheet: Id, p: Point, id: X) -> X {
+        let color = l("color").num(0.0).num(0.0).num(0.0).num(0.0);
+        l("junction").push(self.pt("at", sheet, p)).push(l("diameter").num(0.0)).push(color).push(id)
+    }
+
     fn sheet_file(&mut self, sheet: &Sheet) -> String {
         let p = self.p;
         let s = &p.schematic;
@@ -259,13 +283,17 @@ impl Ctx<'_> {
         for f in s.power_flags.iter().filter(|f| f.sheet == id) {
             items.push(self.power_flag(f, &mut used));
         }
+        // KiCad joins what touches a wire's inside only at a junction, and pins (which
+        // power ports and flags become) only at a wire's end: the dots we draw by
+        // ourselves are written as junctions, and wires are split there.
+        let dots: Vec<Point> = self.dots.iter().filter(|d| d.0 == id).map(|d| d.1).collect();
+        let joints: Vec<Point> =
+            s.junctions.iter().filter(|j| j.sheet == id).map(|j| j.pos).chain(dots.iter().copied()).collect();
         for w in s.wires.iter().filter(|w| w.sheet == id) {
-            let pts = l("pts").push(self.pt("xy", id, w.a)).push(self.pt("xy", id, w.b));
-            items.push(l("wire").push(pts).push(default_stroke()).push(uuid(w.id)));
+            self.wire("wire", id, w.id, (w.a, w.b), &joints, &mut items);
         }
         for w in s.bus_wires.iter().filter(|w| w.sheet == id) {
-            let pts = l("pts").push(self.pt("xy", id, w.a)).push(self.pt("xy", id, w.b));
-            items.push(l("bus").push(pts).push(default_stroke()).push(uuid(w.id)));
+            self.wire("bus", id, w.id, (w.a, w.b), &joints, &mut items);
         }
         for e in s.bus_entries.iter().filter(|e| e.sheet == id) {
             let off = e.dir.offset();
@@ -275,14 +303,10 @@ impl Ctx<'_> {
             );
         }
         for j in s.junctions.iter().filter(|j| j.sheet == id) {
-            let at = self.pt("at", id, j.pos);
-            items.push(
-                l("junction")
-                    .push(at)
-                    .push(l("diameter").num(0.0))
-                    .push(l("color").num(0.0).num(0.0).num(0.0).num(0.0))
-                    .push(uuid(j.id)),
-            );
+            items.push(self.junction(id, j.pos, uuid(j.id)));
+        }
+        for &p in &dots {
+            items.push(self.junction(id, p, sub_uuid(id, &format!("dot:{},{}", p.x, p.y))));
         }
         for n in s.no_connects.iter().filter(|n| n.sheet == id) {
             let at = self.pt("at", id, n.pos);
