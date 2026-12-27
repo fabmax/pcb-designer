@@ -219,6 +219,10 @@ Part sources: KiCad's libraries and projects (`kicad`), the built-in library
   `crates/model/library/builtin.pcblib` (4.7 MB of JSON), embedded and parsed once
   (`OnceLock`, callers get a clone). Each part is one symbol with its packages as
   variants, the common one first (placing takes the first).
+- **Read-only** in the app and for agents (`LibraryDoc::builtin` sets
+  `DocCore::read_only`, which refuses every edit): it has no file to save to. Its editors
+  leave out the drawing tools, disable the properties and offer "Save a copy…". Placing a
+  part copies it into the project's library, which is editable.
 - **Contents:** `Resistor`, `Capacitor` (chip, disc), `Capacitor_Polarized` (tantalum,
   SMD electrolytic, radial), `Inductor` (chip, shielded power), `FerriteBead`, `Fuse`,
   `Diode`, `Diode_Schottky`, `Diode_Zener`, `TVS`, `TVS_Bidirectional` (SOD, MiniMELF,

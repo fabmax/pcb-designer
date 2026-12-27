@@ -491,6 +491,10 @@ impl ItemEditor<'_> {
             }
             return self.set_tool(alt);
         }
+        if self.lib.doc.read_only.is_some() && !matches!(tool, Tool::Select | Tool::Measure) {
+            *self.message = Some(READ_ONLY.into());
+            return;
+        }
         self.cancel_array();
         let mut t = ItemTarget { doc: &mut self.lib.doc, view: &mut self.tab.view };
         self.tab.it.set_selection(&mut t, Vec::new());
@@ -646,15 +650,7 @@ impl ItemEditor<'_> {
                 let frame = egui::Frame::NONE.fill(theme::panel()).inner_margin(egui::Margin::same(16));
                 frame.show(ui, |ui| {
                     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                        if self.lib.doc.read_only.is_some() {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(READ_ONLY).color(theme::warn()));
-                                if ui.button("Save a copy…").clicked() {
-                                    *self.save_copy = true;
-                                }
-                            });
-                            ui.add_space(8.0);
-                        }
+                        self.read_only_note(ui);
                         let mut message = None;
                         if let Some(open) = self.tab.part_form.ui(ui, self.lib, id, &mut message) {
                             self.tab.navigate = Some(open);
@@ -668,6 +664,20 @@ impl ItemEditor<'_> {
             Open::Item(item) => self.item_ui(ui, item, keymap),
         }
         pressed
+    }
+
+    /// Says that the library is read-only, if it is, and offers a copy.
+    fn read_only_note(&mut self, ui: &mut egui::Ui) {
+        if self.lib.doc.read_only.is_none() {
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(READ_ONLY).color(theme::warn()));
+            if ui.button("Save a copy…").clicked() {
+                *self.save_copy = true;
+            }
+        });
+        ui.add_space(8.0);
     }
 
     /// Floating tool strip, view buttons and pointer position over the item canvas.
@@ -702,8 +712,11 @@ impl ItemEditor<'_> {
             }
         };
         let id = crate::ids::unique(("item_toolbar", self.tab.id));
+        // Nothing to draw with in a read-only library.
+        let (connect, draw): (&[_], &[_]) =
+            if self.lib.doc.read_only.is_some() { (&[], &[]) } else { (&connect, &draw) };
         let groups: Vec<&[ToolButton<Tool>]> =
-            [&select[..], &connect[..], &draw[..], measure].into_iter().filter(|g| !g.is_empty()).collect();
+            [&select[..], connect, draw, measure].into_iter().filter(|g| !g.is_empty()).collect();
         let (chosen, _) = toolbar::strip(ui, rect, id, &groups, self.tab.placer.tool, keymap);
         if let Some(tool) = chosen {
             self.set_tool(tool);
@@ -1096,13 +1109,17 @@ impl ItemEditor<'_> {
         match self.tab.open {
             Open::Item(_) if self.tab.array.is_some() => self.array_panel(ui),
             Open::Item(item) if self.tab.placer.is_placing() => self.tool_settings(ui, item),
-            Open::Item(item) => match self.tab.it.selection.as_slice() {
-                [] => self.item_summary(ui, item),
-                elems => {
-                    let elems = elems.to_vec();
-                    self.elements(ui, item, &elems);
-                }
-            },
+            Open::Item(item) => {
+                self.read_only_note(ui);
+                let editable = self.lib.doc.read_only.is_none();
+                ui.add_enabled_ui(editable, |ui| match self.tab.it.selection.as_slice() {
+                    [] => self.item_summary(ui, item),
+                    elems => {
+                        let elems = elems.to_vec();
+                        self.elements(ui, item, &elems);
+                    }
+                });
+            }
             Open::Part(_) => {
                 fields::subject(ui, "Part", "", None);
                 hint(ui, "Edit units, footprint variants and the pin-pad mapping in the form.");

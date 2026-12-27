@@ -1133,7 +1133,7 @@ impl ProjectState {
             windows: vec![(lead, 1)],
             marks: 0,
             other_windows: Vec::new(),
-            session: session::Session::with_builtin(doc, LibraryDoc::new(builtin::builtin_library())),
+            session: session::Session::new(doc),
             recovery: None,
             outputs: Outputs::default(),
             outputs_scanned: None,

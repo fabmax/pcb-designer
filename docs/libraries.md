@@ -68,7 +68,9 @@ to M4, a fiducial) and simulation sources. Each part offers its common packages,
 through-hole, as footprint variants; set the value per component. Every part has a
 simulation model.
 
-It is read-only; **Save a copy as…** makes an editable library of your own from it.
+It is read-only: its symbols, footprints and parts open to look at, copy from and measure.
+To change one, place it and edit the copy in the Project Library, or make an editable
+library of your own with **Save a copy as…**.
 
 ## External libraries
 

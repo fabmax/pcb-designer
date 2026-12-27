@@ -45,18 +45,12 @@ impl Session {
     /// A session of `doc`, with the built-in library and the project's library files
     /// loaded.
     pub fn new(doc: DocCore) -> Self {
-        Session::with_builtin(doc, LibraryDoc::builtin())
-    }
-
-    /// [`Session::new`] with `builtin` as the built-in library (the app's isn't read-only
-    /// as a document: its editors refuse edits and offer to save a copy).
-    pub fn with_builtin(doc: DocCore, builtin: LibraryDoc) -> Self {
         let mut session = Session {
             project: LibraryDoc { doc, path: None },
             libraries: Libraries::default(),
             sim: SimRunner::default(),
         };
-        session.libraries.add(builtin);
+        session.libraries.add(LibraryDoc::builtin());
         session.sync_libraries();
         session
     }
@@ -112,6 +106,8 @@ mod tests {
         let mut s = Session::new(DocCore::new(model::Project::new("p")));
         assert_eq!(s.libraries.len(), 1);
         assert!(s.libraries[0].doc.is_builtin());
+        assert!(s.libraries[0].doc.doc.read_only.is_some(), "its edits couldn't be saved");
+        assert!(s.project.doc.read_only.is_none(), "parts copied from it can be changed");
         let key = s.libraries.add(LibraryDoc::new(model::Library::new("Mine")));
         assert_ne!(key, s.libraries[0].key);
         assert_eq!(s.libraries.by_name("Mine").map(|l| l.key), Some(key));
