@@ -1194,6 +1194,10 @@ impl Rows<'_> {
             let set = on!(Zone z.id, |o, v: f64| o.islands = IslandRemoval::BelowArea((v * 1e12).round() as i64));
             self.number("Minimum area", area as f64 * 1e-12, mm2, set);
         }
+        let fill = |manual: &bool| if *manual { "Manual" } else { "Automatic" };
+        let set = on!(Zone z.id, |o, v| o.manual_fill = v);
+        self.choice("Fill", fill(&z.manual_fill).into(), named([false, true], fill), set)
+            .tip("Automatic: after every edit, unless that takes too long. Manual: only when asked to.");
         self.corners(&z.outline, &z.holes);
     }
 

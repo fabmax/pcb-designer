@@ -103,6 +103,9 @@ impl Properties {
                 Err(why) => self.form.refuse(row, why),
             }
         }
+        if ids.iter().any(|id| matches!(id, ObjectId::Zone(_))) {
+            fill_buttons(ui, cx.doc);
+        }
         if let Some(o) = single {
             self.details(ui, cx, o);
         }
@@ -217,6 +220,27 @@ impl Properties {
             }
             _ => {}
         }
+    }
+}
+
+/// Filling the board's zones, or clearing the fills that don't update by themselves.
+fn fill_buttons(ui: &mut egui::Ui, doc: &mut DocCore) {
+    ui.add_space(4.0);
+    let time = doc.fill_time();
+    if doc.has_passing_fills() || !doc.copper().unfilled.is_empty() {
+        if time > doc.fill_limit {
+            let ms = time.as_millis();
+            crate::fields::hint(ui, &format!("Filling takes {ms} ms: the zones aren't filled after every edit."));
+        }
+        ui.horizontal(|ui| {
+            let waiting = !doc.copper().unfilled.is_empty();
+            if ui.add_enabled(waiting, egui::Button::new("Fill zones")).clicked() {
+                doc.fill_zones();
+            }
+            if ui.add_enabled(doc.has_passing_fills(), egui::Button::new("Clear fills")).clicked() {
+                doc.clear_fills();
+            }
+        });
     }
 }
 

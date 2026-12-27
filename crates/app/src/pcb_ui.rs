@@ -16,14 +16,20 @@ use crate::theme;
 use crate::toolbar::{self, ToolButton};
 use crate::units;
 
-/// Floating tool bar and header (active layer, routing status) over the board canvas. Returns a newly chosen tool.
+/// What was clicked in the board's tool bar and header.
+pub enum Pick {
+    Tool(PcbTool),
+    FillZones,
+}
+
+/// Floating tool bar and header (active layer, routing status) over the board canvas.
 pub fn toolbar(
     ui: &mut egui::Ui,
     canvas: egui::Rect,
     pcb: &mut PcbPlacer,
     doc: &DocCore,
     keymap: &Keymap,
-) -> Option<PcbTool> {
+) -> Option<Pick> {
     let b = |tool, icon, about, action| ToolButton::new(tool, icon, PcbTool::label(tool), about, Some(action));
     let select = [b(
         PcbTool::Select,
@@ -89,14 +95,15 @@ pub fn toolbar(
     let id = crate::ids::unique("pcb_toolbar");
     let groups: [&[ToolButton<PcbTool>]; 5] = [&select, &copper, &board, &measure, placing];
     let (chosen, right) = toolbar::strip(ui, canvas, id, &groups, pcb.tool(), keymap);
-    toolbar::header(ui, canvas, right, id.with("header"), |ui| {
+    let fill = toolbar::header(ui, canvas, right, id.with("header"), |ui| {
         layer_combo_width(ui, "pcb_layer", &mut pcb.settings.layer, doc, Some(68.0))
             .on_hover_text(format!("Active copper layer ({})", keymap.menu_text(ui.ctx(), Action::PcbNextLayer)));
         layer_focus(ui, &mut pcb.settings.layer_focus);
         ui.separator();
         let copper = doc.copper();
         let text = match copper.unrouted() {
-            0 => RichText::new("Fully routed").color(theme::success()),
+            // Not to be sure of while zones wait.
+            0 if copper.unfilled.is_empty() => RichText::new("Fully routed").color(theme::success()),
             n => RichText::new(format!("{n} unrouted")).color(theme::text_dim()),
         };
         ui.label(text).on_hover_text("Connections still to route (ratsnest lines)");
@@ -110,8 +117,20 @@ pub fn toolbar(
             ui.label(RichText::new(format!("{} short(s)", copper.shorts.len())).color(theme::warn()))
                 .on_hover_text(tip.join("\n"));
         }
+        !copper.unfilled.is_empty()
+            && ui
+                .button("Fill zones")
+                .on_hover_text(format!(
+                    "Zones wait to be filled ({}). Until then the routing status takes what is inside them as \
+                     connected.",
+                    keymap.menu_text(ui.ctx(), Action::FillZones)
+                ))
+                .clicked()
     });
-    chosen.filter(|&t| t != PcbTool::Place)
+    if fill {
+        return Some(Pick::FillZones);
+    }
+    chosen.filter(|&t| t != PcbTool::Place).map(Pick::Tool)
 }
 
 /// The buttons for how the layers other than the active one show.

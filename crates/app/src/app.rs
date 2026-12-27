@@ -138,6 +138,9 @@ impl Options {
 /// The name of a new project (until it's saved in a folder, whose name it then takes).
 const UNTITLED: &str = "Untitled";
 
+/// Zone fills that take longer than this in all wait to be asked for ([`DocCore::fill_limit`]).
+const FILL_LIMIT: std::time::Duration = std::time::Duration::from_millis(50);
+
 /// The name dialog's state: renaming a library item or a sheet, or naming a new sheet
 /// (all from the Project panel).
 struct Rename {
@@ -3873,6 +3876,17 @@ impl WindowCtx<'_> {
                 self.set_status(format!("Routing: {label}"));
                 return true;
             }
+            Action::FillZones => {
+                let doc = &mut self.proj.session.project.doc;
+                if !doc.copper().unfilled.is_empty() {
+                    doc.fill_zones();
+                } else if doc.has_passing_fills() {
+                    doc.clear_fills();
+                } else {
+                    self.set_status("The zones are filled after every edit");
+                }
+                return true;
+            }
             Action::NextViaAt => {
                 let s = &mut self.win.pcb.settings;
                 s.via_at = s.via_at.next();
@@ -7035,7 +7049,11 @@ impl<'a> TreeBehavior<'a> {
             *self.focus = Focus::Project;
         }
         if kind == ViewKind::Board {
-            if let Some(tool) = pcb_ui::toolbar(ui, rect, self.pcb, doc, self.keymap) {
+            let picked = pcb_ui::toolbar(ui, rect, self.pcb, doc, self.keymap);
+            if let Some(pcb_ui::Pick::FillZones) = picked {
+                doc.fill_zones();
+            }
+            if let Some(pcb_ui::Pick::Tool(tool)) = picked {
                 let pane = self.panes.get(view);
                 if tool != PcbTool::Select {
                     pane.it.reset();
@@ -8910,7 +8928,9 @@ impl WindowCtx<'_> {
         } else {
             self.proj.busy.remove(&self.win.id);
         }
-        let recomputed = self.proj.session.project.doc.update_connectivity(!self.proj.busy.is_empty());
+        let doc = &mut self.proj.session.project.doc;
+        doc.fill_limit = FILL_LIMIT;
+        let recomputed = doc.update_connectivity(!self.proj.busy.is_empty());
         if self.win.views.sync(&self.proj.session.project.doc) || recomputed {
             self.win.probe_key = None;
             ctx.request_repaint();

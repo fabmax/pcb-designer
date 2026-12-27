@@ -21,7 +21,10 @@ pub struct GerberExport {
 pub fn gerber(core: &mut DocCore) -> Result<GerberExport, gerber::ExportError> {
     let dir = core.path.clone().ok_or(gerber::ExportError::NotSaved)?;
     let warnings = core.run_drc().violations.clone();
-    let manifest = gerber::export(core.project(), core.copper(), &dir)?;
+    let manifest = {
+        let (project, copper) = core.filled();
+        gerber::export(project, copper, &dir)?
+    };
     Ok(GerberExport { dir: gerber::gerber_dir(&dir), manifest, warnings })
 }
 

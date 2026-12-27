@@ -346,6 +346,10 @@ pub struct Zone {
     /// Which fill pieces that reach no copper of the zone's net are removed.
     #[serde(default, skip_serializing_if = "is_default")]
     pub islands: IslandRemoval,
+    /// Filled only when asked to (and for the design rule check and exports), not after
+    /// every edit.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub manual_fill: bool,
     /// A pad of the zone's net, kept when the net is set: when no net is called `net`
     /// any more (it was renamed in the schematic), the zone is on this pad's net.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -389,6 +393,7 @@ impl Zone {
             thermal_gap: None,
             thermal_spoke: None,
             min_width: None,
+            manual_fill: false,
             islands: IslandRemoval::default(),
             anchor: None,
         }

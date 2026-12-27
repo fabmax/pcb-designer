@@ -17,6 +17,7 @@ use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay_rule::OverlayRule;
 use i_overlay::float::single::SingleFloatOverlay;
 use model::*;
+use web_time::{Duration, Instant};
 
 use crate::copper::{BoardConnectivity, CopperItem, Geo, RegionIndex, layer_bit};
 
@@ -264,8 +265,13 @@ fn thermal_cut(g: &Geo, center: Point, gap: Coord, spoke: Coord) -> Vec<Contour>
 }
 
 /// Fill every zone of the board. `copper` gives the nets of pads, tracks and vias (zones
-/// are not part of it yet).
-pub fn fill_zones(project: &Project, copper: &BoardConnectivity) -> Vec<ZoneFill> {
+/// are not part of it yet). Zones `fill` is false for get none, but keep their place from
+/// zones of lower priority. Also how long each took.
+pub fn fill_zones(
+    project: &Project,
+    copper: &BoardConnectivity,
+    fill: &dyn Fn(&Zone) -> bool,
+) -> (Vec<ZoneFill>, Vec<(Id, Duration)>) {
     let board = &project.board;
     let rules = &board.rules;
     let outline_area = board_area(board);
@@ -273,7 +279,14 @@ pub fn fill_zones(project: &Project, copper: &BoardConnectivity) -> Vec<ZoneFill
     zones.sort_by_key(|z| std::cmp::Reverse(z.priority));
     let clear = copper.clearances(rules);
     let mut fills: Vec<ZoneFill> = Vec::new();
+    let mut times = Vec::new();
     for z in zones {
+        if !fill(z) {
+            let shapes = vec![std::iter::once(z.outline.clone()).chain(z.holes.iter().cloned()).collect()];
+            fills.push(ZoneFill { zone: z.id, layer: z.layer, net: copper.zone_net(z).to_string(), shapes });
+            continue;
+        }
+        let started = Instant::now();
         // The zone's own clearance, else its net's class's; to other copper the larger of
         // that and the other net's class clearance.
         // The net by its name, or what it is called now (`zone_net`).
@@ -374,8 +387,10 @@ pub fn fill_zones(project: &Project, copper: &BoardConnectivity) -> Vec<ZoneFill
             })
             .collect();
         fills.push(ZoneFill { zone: z.id, layer: z.layer, net: zone_net.to_string(), shapes });
+        times.push((z.id, started.elapsed()));
     }
-    fills
+    fills.retain(|f| times.iter().any(|(id, _)| *id == f.zone));
+    (fills, times)
 }
 
 #[cfg(test)]

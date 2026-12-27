@@ -8,13 +8,13 @@
 //! ([`DocCore::log_end`], [`DocCore::changes_since`]), and a generation of each derived
 //! value that goes up when it is recomputed.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use web_time::{Duration, Instant};
 
 use model::io::{FileError, load_project, save_project};
-use model::{Check, Exclusion, LayerId, ObjectId, Point, Project, Simulation};
+use model::{Check, Exclusion, Id, LayerId, ObjectId, Point, Project, Simulation, Zone};
 
 use crate::connectivity::Connectivity;
 use crate::copper::BoardConnectivity;
@@ -65,6 +65,16 @@ pub struct DocCore {
     /// The board (or the schematic) changed since `copper` was computed.
     copper_stale: bool,
     copper_time: Duration,
+    /// The board's copper with every zone filled, at [`Self::copper_gen`], while `copper` has
+    /// zones waiting.
+    filled: Option<(u64, BoardConnectivity)>,
+    /// How long filling a zone took, the last two times.
+    fill_times: HashMap<Id, [Duration; 2]>,
+    /// A zone was edited: fill once more, however long it takes.
+    fill_once: bool,
+    /// Zones aren't filled after every edit when that takes longer than this in all: they
+    /// wait for [`Self::fill_zones`]. No limit by default (nobody waits for a frame).
+    pub fill_limit: Duration,
     drc: Option<DrcReport>,
     /// The DRC settings changed: the last check is redone with them.
     drc_settings_changed: bool,
@@ -126,6 +136,10 @@ impl DocCore {
             copper: BoardConnectivity::default(),
             copper_stale: true,
             copper_time: Duration::ZERO,
+            filled: None,
+            fill_times: HashMap::new(),
+            fill_once: false,
+            fill_limit: Duration::MAX,
             drc: None,
             drc_settings_changed: false,
             drc_recheck: false,
@@ -175,6 +189,7 @@ impl DocCore {
     pub fn take_over(&mut self, mut fresh: DocCore) {
         fresh.revision = self.revision + 1;
         fresh.slow = self.slow;
+        fresh.fill_limit = self.fill_limit;
         fresh.read_only = self.read_only.take();
         *self = fresh;
     }
@@ -296,14 +311,23 @@ impl DocCore {
             self.connectivity_gen += 1;
             done = true;
         }
-        if self.copper_stale && !self.connectivity_stale && !slow(self.copper_time) {
-            let t = Instant::now();
-            self.copper = BoardConnectivity::build(self.editor.project(), &self.connectivity);
-            self.copper_time = t.elapsed();
-            self.copper_stale = false;
-            self.copper_gen += 1;
-            self.drc_recheck = self.drc.is_some();
-            done = true;
+        // An edited zone shows its fill once, after the drag.
+        let fill_once = self.fill_once && !busy;
+        if fill_once {
+            self.fill_once = false;
+            let zones = &self.editor.project().board.zones;
+            self.copper_stale |= self.copper.unfilled.iter().any(|&z| zones.get(z).is_some_and(|z| !z.manual_fill));
+        }
+        if self.copper_stale && !self.connectivity_stale {
+            let fill = fill_once || self.fills_are_fast();
+            let fills = |z: &Zone| fill && !z.manual_fill;
+            // The last time says nothing when it had fills this one won't.
+            let zones = &self.editor.project().board.zones;
+            let alike = self.copper.fills.iter().all(|f| zones.get(f.zone).is_none_or(fills));
+            if !(alike && slow(self.copper_time)) {
+                self.build_copper(&|z| fill && !z.manual_fill);
+                done = true;
+            }
         }
         if self.drc_settings_changed && !self.copper_stale {
             self.drc_settings_changed = false;
@@ -313,18 +337,87 @@ impl DocCore {
             }
         }
         // Not while a route is previewed: its tracks aren't the board's yet.
-        if self.drc_recheck && !self.copper_stale && !busy && self.route_preview.is_none() {
+        // Nor while zones wait: their findings would seem fixed.
+        let settled = !self.copper_stale && self.copper.unfilled.is_empty();
+        if self.drc_recheck && settled && !busy && self.route_preview.is_none() {
             self.recheck_drc();
             done = true;
         }
         done
     }
 
-    /// Run the design rule check on the current board.
+    /// Whether filling the zones that aren't manual takes no longer than
+    /// [`Self::fill_limit`]. Of the last two times the shorter counts: one can be a hiccup.
+    fn fills_are_fast(&self) -> bool {
+        let zones = self.editor.project().board.zones.iter().filter(|z| !z.manual_fill);
+        let times = zones.filter_map(|z| self.fill_times.get(&z.id)).map(|[a, b]| *a.min(b));
+        times.sum::<Duration>() <= self.fill_limit
+    }
+
+    /// How long filling all zones took, as far as they were filled.
+    pub fn fill_time(&self) -> Duration {
+        let zones = self.editor.project().board.zones.iter();
+        zones.filter_map(|z| self.fill_times.get(&z.id)).map(|[a, b]| *a.min(b)).sum()
+    }
+
+    /// Whether some zone shows a fill that the next edit takes away (see
+    /// [`Self::clear_fills`]).
+    pub fn has_passing_fills(&self) -> bool {
+        let fast = self.fills_are_fast();
+        let zones = &self.editor.project().board.zones;
+        self.copper.fills.iter().filter_map(|f| zones.get(f.zone)).any(|z| z.manual_fill || !fast)
+    }
+
+    fn build_copper(&mut self, fill: &dyn Fn(&Zone) -> bool) {
+        let t = Instant::now();
+        self.copper = BoardConnectivity::build_filling(self.editor.project(), &self.connectivity, fill);
+        self.copper_time = t.elapsed();
+        for &(id, time) in &self.copper.fill_times {
+            let last = self.fill_times.get(&id).map_or(time, |t| t[1]);
+            self.fill_times.insert(id, [last, time]);
+        }
+        self.copper_stale = false;
+        self.filled = None;
+        self.copper_gen += 1;
+        self.drc_recheck = self.drc.is_some();
+    }
+
+    /// Fill all zones, manual ones too. The fills stay until the next edit of the board.
+    pub fn fill_zones(&mut self) {
+        self.update_connectivity(false);
+        if !self.copper.unfilled.is_empty() {
+            self.build_copper(&|_| true);
+        }
+    }
+
+    /// Take the fills away that wouldn't come back by themselves after an edit.
+    pub fn clear_fills(&mut self) {
+        self.copper_stale = true;
+        self.update_connectivity(false);
+    }
+
+    /// The project and its board connectivity with every zone filled, whether they show
+    /// filled or wait: for checks and exports.
+    pub fn filled(&mut self) -> (&Project, &BoardConnectivity) {
+        self.update_connectivity(false);
+        let copper = if self.copper.unfilled.is_empty() {
+            &self.copper
+        } else {
+            if self.filled.as_ref().is_none_or(|(at, _)| *at != self.copper_gen) {
+                let copper = BoardConnectivity::build(self.editor.project(), &self.connectivity);
+                self.filled = Some((self.copper_gen, copper));
+            }
+            &self.filled.as_ref().expect("built above").1
+        };
+        (self.editor.project(), copper)
+    }
+
+    /// Run the design rule check on the current board, with all zones filled.
     pub fn run_drc(&mut self) -> &DrcReport {
         self.update_connectivity(false);
         let t = Instant::now();
-        let violations = drc::run(self.editor.project(), &self.copper);
+        let (project, copper) = self.filled();
+        let violations = drc::run(project, copper);
         let report = DrcReport { violations, revision: self.revision, time: t.elapsed() };
         self.drc_recheck = false;
         self.drc_gen += 1;
@@ -641,7 +734,7 @@ impl DocCore {
                 if !sizes && !anchors {
                     return Ok(command);
                 }
-                let copper = BoardConnectivity::build(project, &Connectivity::build(project));
+                let copper = BoardConnectivity::build_filling(project, &Connectivity::build(project), &|_| false);
                 let command = if sizes { with_class_sizes(project, &copper, command) } else { command };
                 Ok(with_zone_anchors(project, &copper, command))
             }
@@ -749,6 +842,9 @@ impl DocCore {
         }
         if changes.drc_changed() {
             self.drc_settings_changed = true;
+        }
+        if changes.changes.iter().any(|c| matches!(c.id, ObjectId::Zone(_))) {
+            self.fill_once = true;
         }
         if changes.touches_board() || self.connectivity_stale {
             self.copper_stale = true;

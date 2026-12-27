@@ -158,13 +158,25 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
   Copper thinner than `Zone::fill_min_width` (the zone's `min_width`, else the board's
   `min_track_width`; at most the thermal spokes' width, or pads would come off) is taken out
   before islands are judged (`zones/min_width.rs`): a morphological opening, only around the thin spots (facing edges, found with a
-  grid), as doing the whole fill took 34 s on the 10k stress board instead of ~0.5 s more.
+  grid; after a cut, again around it only), as doing the whole fill took 34 s on the 10k stress board instead of ~0.5 s more.
   Sections whose discs only overlap across a pinch are parted by the minimum width.
   Gotcha: i_overlay takes minutes on inputs with thousands of almost coincident edges, so
   no overlay there gets two shapes with nearly the same edges (what stays reaches 0.5 µm
   outside the fill, the places looked at are grid tiles).
   Connectivity runs twice: copper without zones → fill → rebuild with fills.
   `RegionIndex` grids fill edges (without it, touch tests on 80k vertices took 0.7 s).
+- **When zones are filled** (`DocCore`): after every edit, unless the fills of the zones that
+  aren't `Zone::manual_fill` took longer than `fill_limit` in all (the app: 50 ms; no limit
+  elsewhere, so tests and the headless host don't depend on the computer's speed). Then
+  copper is built without them (`BoardConnectivity::build_filling`), `unfilled` names them,
+  and `fill_zones` fills everything until the next edit. An edited zone is filled once
+  after the drag (`fill_once`). Of a zone's last two times the shorter counts.
+  - An unfilled zone joins its net's copper and netless vias inside its outline
+    (`inside`), without copper of its own: else each edit would bring up a ratsnest line per
+    pad and flag every stitching via. It still keeps lower zones out.
+  - `DocCore::filled` has the board with all zones filled, for DRC, Gerber and MCP's
+    routing state: anything that must be right uses it, not `copper()`.
+  - The DRC's recheck after edits pauses while zones wait (their findings would seem fixed).
 - **New zones' net** (`PcbSettings::zone_net`): the chosen one while the board has it, else
   GND, `/GND`, the first net. The choice isn't saved, and the copper under the first
   corner doesn't matter. Read when the zone closes, so it can change while drawing.

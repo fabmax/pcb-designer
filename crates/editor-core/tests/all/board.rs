@@ -652,6 +652,72 @@ fn a_zone_can_have_its_own_minimum_width() {
     assert!(!filled(&b.bc(), id, neck), "the board's by default");
 }
 
+/// A document of [`grounded`] with a stitching via (no track) in the zone.
+fn grounded_doc() -> (editor_core::DocCore, Id, Id) {
+    let (b, _, z) = grounded();
+    let mut doc = editor_core::DocCore::new(b.ed.project().clone());
+    let add = Command::AddVia { pos: Point::mm(4.0, 16.0), diameter: None, drill: None, span: None };
+    doc.execute(add).unwrap();
+    let via = doc.project().board.vias.iter().next().unwrap().id;
+    (doc, z, via)
+}
+
+#[test]
+fn manual_zones_wait_to_be_filled() {
+    let (mut doc, z, via) = grounded_doc();
+    assert!(doc.current_copper().unfilled.is_empty() && !doc.has_passing_fills());
+    let filled = doc.copper().clone();
+    let zone = Zone { manual_fill: true, ..doc.project().board.zones.get(z).unwrap().clone() };
+    doc.execute(Command::Update { objects: vec![Object::Zone(zone)] }).unwrap();
+    let copper = doc.current_copper();
+    assert!(copper.fills.is_empty() && copper.unfilled == [z]);
+    // What it would connect counts as connected.
+    assert_eq!(copper.unrouted(), filled.unrouted());
+    assert_eq!(copper.net_of(CopperItem::Via(via)), Some("GND"));
+    assert!(copper.flagged().next().is_none() && copper.shorts.is_empty());
+    // Checks and exports see it filled, and leave it as it is.
+    assert_eq!(doc.filled().1.fills, filled.fills);
+    doc.run_drc();
+    assert!(doc.copper().fills.is_empty());
+    // Asked for: until the next edit.
+    doc.fill_zones();
+    assert_eq!(doc.copper().fills, filled.fills);
+    assert!(doc.has_passing_fills());
+    doc.execute(Command::Move { ids: vec![ObjectId::Via(via)], delta: Point::mm(1.0, 0.0), keep_connected: false })
+        .unwrap();
+    assert!(doc.current_copper().fills.is_empty());
+    doc.fill_zones();
+    doc.clear_fills();
+    assert!(doc.copper().fills.is_empty() && !doc.has_passing_fills());
+}
+
+#[test]
+fn slow_fills_wait_to_be_asked_for() {
+    let (mut doc, z, via) = grounded_doc();
+    let nudge = |doc: &mut editor_core::DocCore| {
+        let ids = vec![ObjectId::Via(via)];
+        doc.execute(Command::Move { ids, delta: Point::mm(0.1, 0.0), keep_connected: false }).unwrap();
+        doc.update_connectivity(false);
+        !doc.copper().fills.is_empty()
+    };
+    assert!(nudge(&mut doc), "no limit");
+    doc.fill_limit = std::time::Duration::ZERO;
+    assert!(!nudge(&mut doc), "every fill is too slow");
+    doc.fill_zones();
+    assert!(!doc.copper().fills.is_empty() && doc.has_passing_fills());
+    assert!(!nudge(&mut doc));
+    // Editing the zone itself shows what came of it, after the drag.
+    let zone = Zone { priority: 1, ..doc.project().board.zones.get(z).unwrap().clone() };
+    doc.execute(Command::Update { objects: vec![Object::Zone(zone)] }).unwrap();
+    doc.update_connectivity(true);
+    assert!(doc.copper().fills.is_empty(), "not while dragging");
+    doc.update_connectivity(false);
+    assert!(!doc.copper().fills.is_empty());
+    assert!(!nudge(&mut doc));
+    doc.fill_limit = std::time::Duration::MAX;
+    assert!(nudge(&mut doc), "fast enough again");
+}
+
 // ---- Zone settings and keepouts
 
 fn rect_points(a: (f64, f64), b: (f64, f64)) -> Vec<Point> {

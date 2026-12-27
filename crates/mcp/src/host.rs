@@ -928,8 +928,8 @@ fn respond(request: Request, host: &mut dyn Host) -> Result<Reply, String> {
         }
         Request::Routing => {
             let doc = host.document_mut();
-            doc.update_connectivity(false);
-            routing(doc.project(), doc.copper())
+            let (project, copper) = doc.filled();
+            routing(project, copper)
         }
         Request::Drc { limit, include_excluded } => {
             let report = host.document_mut().run_drc();
@@ -958,8 +958,7 @@ fn respond(request: Request, host: &mut dyn Host) -> Result<Reply, String> {
         }
         Request::MeasureClearance { a, b } => {
             let doc = host.document_mut();
-            doc.update_connectivity(false);
-            let (project, copper) = (doc.project(), doc.copper());
+            let (project, copper) = doc.filled();
             let gap =
                 editor_core::clearance::gap(project, copper, a, b).ok_or("no such object (or it has no copper)")?;
             json!({

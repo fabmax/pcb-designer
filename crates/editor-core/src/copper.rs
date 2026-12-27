@@ -284,6 +284,10 @@ pub struct BoardConnectivity {
     /// Non-plated drill holes (mounting holes, alignment pegs, mechanical slots), which
     /// have no copper layers but pass through every copper layer.
     pub npth_holes: Vec<NpthHole>,
+    /// Zones that wait to be filled (see [`Self::build_filling`]).
+    pub unfilled: Vec<Id>,
+    /// How long each fill took.
+    pub fill_times: Vec<(Id, web_time::Duration)>,
     index: HashMap<CopperItem, usize>,
     net_index: HashMap<String, u32>,
     /// Bounding boxes of `items`, built on the first [`BoardConnectivity::query`].
@@ -309,20 +313,65 @@ fn aabb(r: Rect) -> rstar::AABB<[i64; 2]> {
 }
 
 impl BoardConnectivity {
+    /// With all zones filled.
     pub fn build(project: &Project, sch: &Connectivity) -> BoardConnectivity {
+        Self::build_filling(project, sch, &|_| true)
+    }
+
+    /// With the zones filled that `fill` is true for. The others ([`Self::unfilled`]) count as
+    /// connecting what is inside their outline: their net's pads don't show as unrouted
+    /// and stitching vias keep their net.
+    pub fn build_filling(project: &Project, sch: &Connectivity, fill: &dyn Fn(&Zone) -> bool) -> BoardConnectivity {
         // Zone fills need the nets of tracks and vias, and connect copper themselves:
         // first without zones, then with the fills.
-        let first = Self::build_with(project, sch, &[]);
+        let first = Self::build_with(project, sch, &[], &[]);
         if project.board.zones.is_empty() {
             return first;
         }
-        let fills = crate::zones::fill_zones(project, &first);
-        let mut bc = Self::build_with(project, sch, &fills);
+        let (fills, times) = crate::zones::fill_zones(project, &first, fill);
+        let unfilled: Vec<&Zone> = project.board.zones.iter().filter(|z| !fill(z)).collect();
+        let joined: Vec<Vec<usize>> = unfilled.iter().map(|z| first.inside(project, z)).collect();
+        let mut bc = Self::build_with(project, sch, &fills, &joined);
         bc.fills = fills;
+        bc.fill_times = times;
+        bc.unfilled = unfilled.iter().map(|z| z.id).collect();
         bc
     }
 
-    fn build_with(project: &Project, sch: &Connectivity, fills: &[crate::zones::ZoneFill]) -> BoardConnectivity {
+    /// The items (their indices) a fill of `z` would likely connect: copper of its net, and
+    /// vias without a net, inside its outline. Vias inside several zones go by the one with
+    /// the highest priority.
+    fn inside(&self, project: &Project, z: &Zone) -> Vec<usize> {
+        let Some(net) = self.net_index(self.zone_net(z)) else { return Vec::new() };
+        let within =
+            |z: &Zone, p: Point| point_in_polygon(p, &z.outline) && !z.holes.iter().any(|h| point_in_polygon(p, h));
+        let bit = layer_bit(z.layer);
+        let above: Vec<&Zone> = (project.board.zones.iter())
+            .filter(|o| o.layer == z.layer && o.priority > z.priority && self.zone_net(o) != self.zone_net(z))
+            .collect();
+        let connects = |c: &Copper| match c.item {
+            CopperItem::Pad { .. } => c.net == Some(net) && z.connection != ZoneConnection::None,
+            CopperItem::Track(_) => c.net == Some(net),
+            CopperItem::Via(_) => c.net.is_none_or(|n| n == net),
+            _ => false,
+        };
+        (0..self.items.len())
+            .filter(|&i| {
+                let c = &self.items[i];
+                c.layers & bit != 0
+                    && connects(c)
+                    && c.anchors.iter().any(|&p| within(z, p) && !above.iter().any(|o| within(o, p)))
+            })
+            .collect()
+    }
+
+    /// `joined`: items that count as connected though they don't touch.
+    fn build_with(
+        project: &Project,
+        sch: &Connectivity,
+        fills: &[crate::zones::ZoneFill],
+        joined: &[Vec<usize>],
+    ) -> BoardConnectivity {
         let mut bc = BoardConnectivity::default();
         // Pad nets: (component, pad name) → net.
         let mut pad_net: HashMap<(Id, &str), u32> = HashMap::default();
@@ -455,6 +504,12 @@ impl BoardConnectivity {
                 uf.union(i, j);
             }
         });
+        // Pads, tracks and vias come first in `items`, whatever is filled.
+        for items in joined {
+            for pair in items.windows(2) {
+                uf.union(pair[0], pair[1]);
+            }
+        }
         let mut island_of_root: HashMap<usize, u32> = HashMap::default();
         for i in 0..bc.items.len() {
             let root = uf.find(i);

@@ -78,6 +78,8 @@ pub enum Action {
     PcbVia,
     PcbOutline,
     PcbZone,
+    /// Fill the zones that wait for it, or clear the fills that the next edit would.
+    FillZones,
     PcbKeepout,
     PcbCutout,
     ConvertToPolygon,
@@ -203,6 +205,7 @@ impl Action {
         Action::PcbVia,
         Action::PcbOutline,
         Action::PcbZone,
+        Action::FillZones,
         Action::PcbKeepout,
         Action::PcbCutout,
         Action::ConvertToPolygon,
@@ -303,6 +306,7 @@ impl Action {
             Action::PcbVia => "Via tool (PCB)",
             Action::PcbOutline => "Board outline tool (PCB)",
             Action::PcbZone => "Copper zone tool (PCB)",
+            Action::FillZones => "Fill zones, or clear fills that don't update by themselves (PCB)",
             Action::PcbKeepout => "Keepout tool (PCB)",
             Action::PcbCutout => "Cutout tool (PCB)",
             Action::ConvertToPolygon => "Convert to polygon",
@@ -430,6 +434,7 @@ impl Action {
             | Action::PcbVia
             | Action::PcbOutline
             | Action::PcbZone
+            | Action::FillZones
             | Action::PcbKeepout
             | Action::PcbCutout
             | Action::ConvertToPolygon
@@ -478,6 +483,7 @@ impl Action {
             | Action::PcbVia
             | Action::PcbOutline
             | Action::PcbZone
+            | Action::FillZones
             | Action::PcbKeepout
             | Action::PcbCutout
             | Action::MeasureClearance
@@ -717,6 +723,7 @@ impl Default for Keymap {
             (Action::PcbVia, vec![S::shift(Key::V)]),
             (Action::PcbOutline, vec![S::key(Key::O)]),
             (Action::PcbZone, vec![S::key(Key::Z)]),
+            (Action::FillZones, vec![S::shift(Key::Z)]),
             (Action::PcbKeepout, vec![S::key(Key::K)]),
             (Action::MeasureClearance, vec![S::key(Key::E)]),
             (Action::PcbText, vec![S::shift(Key::T)]),

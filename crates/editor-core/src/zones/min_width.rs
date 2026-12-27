@@ -21,10 +21,8 @@ type Shape = Vec<Contour>;
 
 const NONE: Vec<Contour> = Vec::new();
 
-/// Angle steps of rounded offsets (rad): shrinking (what is thin is judged by it), and growing
-/// back, where fewer corners make a lighter fill.
-const SHRINK_STEP: f64 = 0.15;
-const GROW_STEP: f64 = 0.3;
+/// Angle step of rounded offsets (rad): their corners are up to 1.2 % off the true circle.
+const STEP: f64 = 0.3;
 
 /// `filled` without what is thinner than `width`. Sections joined only by something thinner
 /// come out apart.
@@ -34,48 +32,64 @@ pub(super) fn without_thin(mut filled: Vec<Shape>, width: Coord) -> Vec<Shape> {
     if r <= 0.0 {
         return filled;
     }
+    let size = width as f64;
+    let whole = |s: &Shape| !s.is_empty() && !is_splinter(&s[0], 2.0 * r);
+    // Splinters can be too small to have edges facing each other.
+    filled.retain(whole);
+    let mut tiles = thin_spots(&filled, 2.0 * r, size);
     // Parting two sections takes copper off both, which can leave a thin spot next to it:
-    // look again then.
+    // look again there.
     for _ in 0..4 {
-        // Splinters can be too small to have edges facing each other.
-        filled.retain(|s| !s.is_empty() && !is_splinter(&s[0], 2.0 * r));
-        let parted = pass(&mut filled, r, width as f64);
-        if !parted {
+        if tiles.is_empty() {
             break;
         }
+        let gaps = pass(&mut filled, &tiles, r, size);
+        filled.retain(whole);
+        if gaps.is_empty() {
+            break;
+        }
+        let gaps = grown_tiles(&gaps, 2);
+        tiles = thin_spots(&filled, 2.0 * r, size);
+        tiles.retain(|t| gaps.contains(t));
     }
-    filled.retain(|s| !s.is_empty() && !is_splinter(&s[0], 2.0 * r));
     filled
 }
 
-/// Takes away what is thinner than `2 * r` once; whether that parted sections. `width`: a
-/// little more than `2 * r`.
-fn pass(filled: &mut Vec<Shape>, r: f64, width: f64) -> bool {
-    let tiles = thin_spots(filled, 2.0 * r, width);
-    if tiles.is_empty() {
-        return false;
-    }
+/// Takes away what is thinner than `2 * r` around `tiles` once; the tiles where that parted
+/// sections. `width`, the tiles' size: a little more than `2 * r`.
+fn pass(filled: &mut Vec<Shape>, tiles: &Tiles, r: f64, width: f64) -> Tiles {
     // Copper is taken away up to a tile around the spots. Whether a place stays depends on the
     // fill less than `width` away from it: with a tile more, the cut edge of the piece
     // looked at has no influence.
-    let near = filled.overlay(&vec![tiles_around(&tiles, 2, width)], OverlayRule::Intersect, FillRule::NonZero);
-    let mut parted = false;
-    let stays = reached(&near, r, &mut parted);
+    let near = filled.overlay(&vec![tiles_around(tiles, 2, width)], OverlayRule::Intersect, FillRule::NonZero);
+    let mut gaps = Tiles::new();
+    let stays = reached(&near, r, |p| {
+        gaps.insert(tile(p, width));
+    });
     // Overlaying shapes with almost the same edges can take the library minutes, so `filled`
     // only meets shapes whose edges are elsewhere: these are a little outside its own.
-    let thin = vec![tiles_around(&tiles, 1, width)].overlay(&stays, OverlayRule::Difference, FillRule::NonZero);
+    let thin = vec![tiles_around(tiles, 1, width)].overlay(&stays, OverlayRule::Difference, FillRule::NonZero);
     *filled = filled.overlay(&thin, OverlayRule::Difference, FillRule::NonZero);
-    parted
+    gaps
+}
+
+/// Tiles (row, column) of a grid.
+type Tiles = BTreeSet<(i64, i64)>;
+
+fn tile(p: P, size: f64) -> (i64, i64) {
+    ((p[1] / size).floor() as i64, (p[0] / size).floor() as i64)
+}
+
+/// The tiles and `n` more on every side.
+fn grown_tiles(tiles: &Tiles, n: i64) -> Tiles {
+    tiles.iter().flat_map(|&(y, x)| (-n..=n).flat_map(move |dy| (-n..=n).map(move |dx| (y + dy, x + dx)))).collect()
 }
 
 /// The tiles and `n` more on every side, as rectangles that don't overlap: outlines around
 /// each spot would, by the thousand where two arcs face each other, which makes the
 /// overlay take minutes.
-fn tiles_around(tiles: &BTreeSet<(i64, i64)>, n: i64, size: f64) -> Vec<Contour> {
-    let grown: BTreeSet<(i64, i64)> = tiles
-        .iter()
-        .flat_map(|&(y, x)| (-n..=n).flat_map(move |dy| (-n..=n).map(move |dx| (y + dy, x + dx))))
-        .collect();
+fn tiles_around(tiles: &Tiles, n: i64, size: f64) -> Vec<Contour> {
+    let grown = grown_tiles(tiles, n);
     // Runs of tiles along each row.
     let mut runs: Vec<(i64, i64, i64)> = Vec::new();
     for (y, x) in grown {
@@ -98,25 +112,24 @@ fn is_splinter(outer: &Contour, limit: f64) -> bool {
 }
 
 /// What discs of radius `r` reach inside `shapes`, and a little more. Places where discs
-/// from two sides only overlap in a bridge they can't pass are parted (and `parted` set).
-fn reached(shapes: &Vec<Shape>, r: f64, parted: &mut bool) -> Vec<Shape> {
-    let offset = |s: &Vec<Shape>, d: f64, step: f64| -> Vec<Shape> {
-        s.outline(&OutlineStyle::new(d).line_join(LineJoin::Round(step)))
-    };
+/// from two sides only overlap in a bridge they can't pass are parted (`parted` gets the corners of the bridge).
+fn reached(shapes: &Vec<Shape>, r: f64, mut parted: impl FnMut(P)) -> Vec<Shape> {
+    let offset =
+        |s: &Vec<Shape>, d: f64| -> Vec<Shape> { s.outline(&OutlineStyle::new(d).line_join(LineJoin::Round(STEP))) };
     // Rounded joins cut inside the true circle by up to 1.2 %: more than that, so that the
     // fill's own edges stay.
     let back = 1.02 * r + 500.0;
     // Where the disc's centre can be, grown back: each on its own, to see where two
     // overlap.
-    let cores = offset(shapes, -r, SHRINK_STEP);
-    let grown: Vec<Shape> = cores.into_iter().flat_map(|core| offset(&vec![core], back, GROW_STEP)).collect();
+    let cores = offset(shapes, -r);
+    let grown: Vec<Shape> = cores.into_iter().flat_map(|core| offset(&vec![core], back)).collect();
     let all = grown.overlay(&NONE, OverlayRule::Subject, FillRule::NonZero);
     let bridges = overlaps(&grown);
     if bridges.is_empty() {
         return all;
     }
-    *parted = true;
-    all.overlay(&offset(&bridges, r, GROW_STEP), OverlayRule::Difference, FillRule::NonZero)
+    bridges.iter().flatten().flatten().for_each(|&p| parted(p));
+    all.overlay(&offset(&bridges, r), OverlayRule::Difference, FillRule::NonZero)
 }
 
 /// Where two of `shapes` overlap.
@@ -152,7 +165,7 @@ struct Edge {
 
 /// The tiles (row, column) of a `size` grid that the fill's edges pass through where another
 /// edge is closer than `limit` across the fill.
-fn thin_spots(filled: &[Shape], limit: f64, size: f64) -> BTreeSet<(i64, i64)> {
+fn thin_spots(filled: &[Shape], limit: f64, size: f64) -> Tiles {
     let mut all: Vec<Edge> = Vec::new();
     for shape in filled {
         for (i, c) in shape.iter().enumerate() {
@@ -181,7 +194,7 @@ fn thin_spots(filled: &[Shape], limit: f64, size: f64) -> BTreeSet<(i64, i64)> {
     });
     pairs.sort_unstable();
     pairs.dedup();
-    let mut out = BTreeSet::new();
+    let mut out = Tiles::new();
     for (i, j) in pairs {
         let (e, f) = (&all[i as usize], &all[j as usize]);
         for (e, f) in [(e, f), (f, e)] {
@@ -190,7 +203,7 @@ fn thin_spots(filled: &[Shape], limit: f64, size: f64) -> BTreeSet<(i64, i64)> {
             for i in 0..=n as usize {
                 let p = [0, 1].map(|k| e.a[k] + (e.b[k] - e.a[k]) * i as f64 / n);
                 if to_segment(p, f) < limit {
-                    out.insert(((p[1] / size).floor() as i64, (p[0] / size).floor() as i64));
+                    out.insert(tile(p, size));
                 }
             }
         }
@@ -314,7 +327,7 @@ mod tests {
         for seed in 1..=4 {
             let filled = board(seed);
             let local = without_thin(filled.clone(), width);
-            let whole = reached(&filled, width as f64 / 2.0 - 1_000.0, &mut false);
+            let whole = reached(&filled, width as f64 / 2.0 - 1_000.0, |_| {});
             let whole = filled.overlay(&whole, OverlayRule::Intersect, FillRule::NonZero);
             // What the thorough way keeps is only lost at pinches (which it doesn't part
             // when the sections are joined elsewhere), ...

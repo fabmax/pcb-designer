@@ -32,6 +32,7 @@ Pad names and net names fade and hide with their pads.
 | Via | ⇧V |
 | Board outline | O |
 | Zone | Z |
+| Fill zones, clear fills | ⇧Z |
 | Keepout | K |
 | Text | ⇧T |
 | Draw: line, rectangle, circle, arc, polygon | D, B, C, A, G |
@@ -180,6 +181,15 @@ A zone stays on its net when the net is renamed in the schematic (a label gets a
 name): it remembers one of the net's pads. Zones drawn with an earlier version get that
 the next time their net is set; until then a rename leaves them without a net, which
 the design rule check reports.
+
+Zones refill after every edit as long as that is quick. When filling the board's zones
+takes longer than 50 ms, an edit clears the fills instead, and they wait for **Fill zones**:
+in the board's header, in a zone's Properties, or **Shift+Z** (again to clear them). Editing
+a zone itself fills it once, to show the result. With **Fill** set to **Manual** in its
+Properties, a zone always waits, whatever it takes: useful while routing. Until zones are
+filled, the routing status counts the pads and vias of their net inside them as
+connected. The design rule check and the Gerber and KiCad exports always work with all
+zones filled.
 
 The Keepout tool (**K**) draws an area, on all copper layers or one, that zone fills leave
 out. DRC reports tracks, vias, pads and, if enabled, footprint courtyards inside it.
