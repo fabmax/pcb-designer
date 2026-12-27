@@ -1,0 +1,559 @@
+{
+  "format": "pcb-designer/schematic",
+  "version": 1,
+  "sheets": [
+    {
+      "id": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "name": "Schematic",
+      "pos": [0, 0],
+      "size": [0, 0],
+      "page": {
+        "size": "a4"
+      },
+      "title_block": {}
+    },
+    {
+      "id": "895126a1-e008-4f1c-88f5-e7ce49777a4a",
+      "name": "Indicator",
+      "parent": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "pos": [127000000, 106680000],
+      "size": [25400000, 20320000],
+      "page": {
+        "size": "a4"
+      }
+    },
+    {
+      "id": "f9f048e5-067b-4735-8dac-963d8328e836",
+      "name": "Testbench",
+      "parent": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "pos": [165100000, 106680000],
+      "size": [25400000, 20320000],
+      "page": {
+        "size": "a4"
+      }
+    }
+  ],
+  "components": [
+    {
+      "id": "00908be1-0e33-4e73-b8d8-642957ca2691",
+      "part": "5ce10000-0000-4000-9000-447040fc7209",
+      "variant": "5ce10000-0000-4000-9000-4b586ba8bdcc",
+      "refdes": "J1",
+      "value": "Conn"
+    },
+    {
+      "id": "21c6e8ad-005e-42da-b8f0-bb8070d6e83f",
+      "part": "5ce10000-0000-4000-9000-1596e0022042",
+      "variant": "5ce10000-0000-4000-9000-6c81ba07e676",
+      "refdes": "R1",
+      "value": "330"
+    },
+    {
+      "id": "2c9b6315-3c89-4b50-9193-af2577c38b36",
+      "part": "5ce10000-0000-4000-9000-0ace831f67d6",
+      "variant": "5ce10000-0000-4000-9000-574ecc369282",
+      "refdes": "D1",
+      "value": "red"
+    },
+    {
+      "id": "9ae909bf-fb3c-4f94-a4bb-6545bc19b952",
+      "part": "5ce10000-0000-4000-9000-f5f6c40b8a2b",
+      "variant": "5ce10000-0000-4000-9000-66ec8b36d1f5",
+      "refdes": "C1",
+      "value": "100n"
+    },
+    {
+      "id": "57b6abcf-f1d6-48d7-902d-789473f17132",
+      "part": "5ce10000-0000-4000-9000-1596e0022042",
+      "variant": "5ce10000-0000-4000-9000-6c81ba07e676",
+      "refdes": "R2",
+      "value": "10k"
+    },
+    {
+      "id": "70175b5c-8e88-42ed-b89a-41496edf385c",
+      "part": "5ce10000-0000-4000-9000-c2699b2b9768",
+      "variant": "5ce10000-0000-4000-9000-b59e98b05d0d",
+      "refdes": "V1",
+      "value": "SIN 5 V ± 500 mV 1 kHz AC 1 V",
+      "sim": {
+        "source": {
+          "waveform": {
+            "type": "sine",
+            "offset": 5.0,
+            "amplitude": 0.5,
+            "frequency": 1000.0,
+            "delay": 0.0,
+            "damping": 0.0,
+            "phase": 0.0
+          },
+          "ac": 1.0
+        }
+      }
+    }
+  ],
+  "symbols": [
+    {
+      "id": "958e88f6-a8ae-43c1-a307-4d601998b0bd",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "component": "00908be1-0e33-4e73-b8d8-642957ca2691",
+      "unit": 0,
+      "pos": [101600000, 101600000],
+      "rotation": 0.0,
+      "mirror": false
+    },
+    {
+      "id": "ab1b41ea-779d-458b-8e95-1dec4af07803",
+      "sheet": "895126a1-e008-4f1c-88f5-e7ce49777a4a",
+      "component": "21c6e8ad-005e-42da-b8f0-bb8070d6e83f",
+      "unit": 0,
+      "pos": [127000000, 109220000],
+      "rotation": 0.0,
+      "mirror": false
+    },
+    {
+      "id": "ab3f6a90-cada-4cd8-beff-996da3d68dfd",
+      "sheet": "895126a1-e008-4f1c-88f5-e7ce49777a4a",
+      "component": "2c9b6315-3c89-4b50-9193-af2577c38b36",
+      "unit": 0,
+      "pos": [147320000, 109220000],
+      "rotation": 0.0,
+      "mirror": false
+    },
+    {
+      "id": "693fc0ea-4f67-4deb-970c-f3a7ffea0343",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "component": "9ae909bf-fb3c-4f94-a4bb-6545bc19b952",
+      "unit": 0,
+      "pos": [127000000, 93980000],
+      "rotation": 90.0,
+      "mirror": false
+    },
+    {
+      "id": "6ade03e3-654c-440b-91ae-ed126488ed2b",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "component": "57b6abcf-f1d6-48d7-902d-789473f17132",
+      "unit": 0,
+      "pos": [147320000, 93980000],
+      "rotation": 90.0,
+      "mirror": false
+    },
+    {
+      "id": "346fe5c7-d1fc-44b2-bc56-b9dd89e658ed",
+      "sheet": "f9f048e5-067b-4735-8dac-963d8328e836",
+      "component": "70175b5c-8e88-42ed-b89a-41496edf385c",
+      "unit": 0,
+      "pos": [127000000, 101600000],
+      "rotation": 0.0,
+      "mirror": false
+    }
+  ],
+  "wires": [
+    {
+      "id": "0a24d9b3-1013-4963-af50-4257a78bf1e4",
+      "sheet": "895126a1-e008-4f1c-88f5-e7ce49777a4a",
+      "a": [132080000, 109220000],
+      "b": [142240000, 109220000]
+    },
+    {
+      "id": "5228fdaa-5e16-4f93-af72-26d51f7963f2",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "a": [96520000, 104140000],
+      "b": [93980000, 104140000]
+    },
+    {
+      "id": "d96eb4ca-1d36-45c2-a95b-7feaa8a481b0",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "a": [96520000, 101600000],
+      "b": [93980000, 101600000]
+    },
+    {
+      "id": "56f53a8c-089d-48f9-ac1d-a62061df6043",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "a": [96520000, 96520000],
+      "b": [93980000, 96520000]
+    },
+    {
+      "id": "a15a3143-cae6-41fa-b60e-1be191165db4",
+      "sheet": "895126a1-e008-4f1c-88f5-e7ce49777a4a",
+      "a": [152400000, 109220000],
+      "b": [154940000, 109220000]
+    },
+    {
+      "id": "c1cc082c-620f-4bbc-9fd6-53f3c2cc872c",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "a": [127000000, 99060000],
+      "b": [127000000, 101600000]
+    },
+    {
+      "id": "51bcad8b-4602-4044-a3f7-091087550515",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "a": [127000000, 88900000],
+      "b": [127000000, 86360000]
+    },
+    {
+      "id": "d494c5f4-eae6-4c28-b976-4ea4bef93db2",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "a": [147320000, 99060000],
+      "b": [147320000, 101600000]
+    },
+    {
+      "id": "4d209e32-9236-4cf1-b10d-84bdd46a448d",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "a": [147320000, 88900000],
+      "b": [147320000, 86360000]
+    },
+    {
+      "id": "cc338063-caa8-4237-ad75-f784a4810f1f",
+      "sheet": "895126a1-e008-4f1c-88f5-e7ce49777a4a",
+      "a": [121920000, 109220000],
+      "b": [119380000, 109220000]
+    },
+    {
+      "id": "b5ce860b-9ffd-4c19-97ad-d06dfa772052",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "a": [127000000, 124460000],
+      "b": [121920000, 124460000]
+    },
+    {
+      "id": "57040cce-ae05-46dc-a08a-c07a5f90c801",
+      "sheet": "f9f048e5-067b-4735-8dac-963d8328e836",
+      "a": [127000000, 106680000],
+      "b": [127000000, 109220000]
+    },
+    {
+      "id": "37165eef-15f2-462f-a003-e0926ad9716a",
+      "sheet": "f9f048e5-067b-4735-8dac-963d8328e836",
+      "a": [127000000, 96520000],
+      "b": [127000000, 93980000]
+    }
+  ],
+  "junctions": [],
+  "no_connects": [
+    {
+      "id": "b4abb60b-5757-4bc8-b13b-1c855abd7958",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "pos": [96520000, 99060000]
+    }
+  ],
+  "labels": [
+    {
+      "id": "8c219276-4e2d-405a-839e-a54e446f8e4c",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "pos": [93980000, 104140000],
+      "name": "+5V",
+      "kind": "power",
+      "shape": "input",
+      "rotation": 0.0
+    },
+    {
+      "id": "2b9fc749-7e80-4dbc-9326-ca06a318e48e",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "pos": [93980000, 101600000],
+      "name": "SIG",
+      "kind": "local",
+      "shape": "input",
+      "rotation": 180.0
+    },
+    {
+      "id": "0233cb9d-9b31-4b07-8608-1c04aa15fe5e",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "pos": [93980000, 96520000],
+      "name": "GND",
+      "kind": "power",
+      "shape": "input",
+      "rotation": 0.0
+    },
+    {
+      "id": "422d233b-9b10-402b-b87c-14c35dd906bf",
+      "sheet": "895126a1-e008-4f1c-88f5-e7ce49777a4a",
+      "pos": [154940000, 109220000],
+      "name": "GND",
+      "kind": "power",
+      "shape": "input",
+      "rotation": 0.0
+    },
+    {
+      "id": "ce7782b9-a3ec-4004-9747-f580bcce4601",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "pos": [127000000, 101600000],
+      "name": "+5V",
+      "kind": "power",
+      "shape": "input",
+      "rotation": 0.0
+    },
+    {
+      "id": "a004d799-788b-494e-b881-e4527be3a180",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "pos": [127000000, 86360000],
+      "name": "GND",
+      "kind": "power",
+      "shape": "input",
+      "rotation": 0.0
+    },
+    {
+      "id": "4de0b3e5-2cd4-4d1b-8472-ce0580630b23",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "pos": [147320000, 101600000],
+      "name": "SIG",
+      "kind": "local",
+      "shape": "input",
+      "rotation": 0.0
+    },
+    {
+      "id": "acfcc9a0-4b38-4fa6-87f6-1065317cbdca",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "pos": [147320000, 86360000],
+      "name": "GND",
+      "kind": "power",
+      "shape": "input",
+      "rotation": 0.0
+    },
+    {
+      "id": "ab5b964f-580b-4f4d-a6a1-8e0526c2dce2",
+      "sheet": "895126a1-e008-4f1c-88f5-e7ce49777a4a",
+      "pos": [119380000, 109220000],
+      "name": "IN",
+      "kind": "hierarchical",
+      "shape": "input",
+      "rotation": 180.0
+    },
+    {
+      "id": "9dc859e6-b982-4694-9f5b-a42d5ed86111",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "pos": [121920000, 124460000],
+      "name": "+5V",
+      "kind": "power",
+      "shape": "input",
+      "rotation": 0.0
+    },
+    {
+      "id": "9e093d1a-3084-4cb3-abd6-300e6d009b6c",
+      "sheet": "f9f048e5-067b-4735-8dac-963d8328e836",
+      "pos": [127000000, 109220000],
+      "name": "+5V",
+      "kind": "power",
+      "shape": "input",
+      "rotation": 0.0
+    },
+    {
+      "id": "f9eb7b9e-4f1b-434c-bf99-49b65e693fcd",
+      "sheet": "f9f048e5-067b-4735-8dac-963d8328e836",
+      "pos": [127000000, 93980000],
+      "name": "GND",
+      "kind": "power",
+      "shape": "input",
+      "rotation": 0.0
+    }
+  ],
+  "texts": [
+    {
+      "id": "7356dc26-820a-4662-825c-2323533b8d9e",
+      "sheet": "fd01bf9e-7797-447b-81e7-929b43c00530",
+      "text": {
+        "text": "LED DEMO",
+        "pos": [101600000, 119380000],
+        "size": 2540000,
+        "rotation": 0.0,
+        "halign": "left",
+        "valign": "bottom"
+      }
+    }
+  ],
+  "fields": [
+    {
+      "id": "1bfc0499-077a-4c01-9129-d0d5f4ce9f25",
+      "symbol": "958e88f6-a8ae-43c1-a307-4d601998b0bd",
+      "text": {
+        "text": "${REF}",
+        "pos": [0, 4340000],
+        "size": 1270000,
+        "rotation": 0.0,
+        "halign": "center",
+        "valign": "bottom"
+      }
+    },
+    {
+      "id": "f9a13bea-637b-4fb3-ac2f-15eb5014723b",
+      "symbol": "958e88f6-a8ae-43c1-a307-4d601998b0bd",
+      "text": {
+        "text": "${VALUE}",
+        "pos": [0, -6880000],
+        "size": 1270000,
+        "rotation": 0.0,
+        "halign": "center",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "cf1153d8-32d5-48c2-b7e4-6b7078974afe",
+      "symbol": "ab1b41ea-779d-458b-8e95-1dec4af07803",
+      "text": {
+        "text": "${REF}",
+        "pos": [0, 1400000],
+        "size": 1270000,
+        "rotation": 0.0,
+        "halign": "center",
+        "valign": "bottom"
+      }
+    },
+    {
+      "id": "05b8f30f-0c39-4802-b31b-ceaca6c3a74f",
+      "symbol": "ab1b41ea-779d-458b-8e95-1dec4af07803",
+      "text": {
+        "text": "${VALUE}",
+        "pos": [0, -1400000],
+        "size": 1270000,
+        "rotation": 0.0,
+        "halign": "center",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "34fc049f-335d-40f7-b12d-c50036ca101a",
+      "symbol": "ab3f6a90-cada-4cd8-beff-996da3d68dfd",
+      "text": {
+        "text": "${REF}",
+        "pos": [0, 3000000],
+        "size": 1270000,
+        "rotation": 0.0,
+        "halign": "center",
+        "valign": "bottom"
+      }
+    },
+    {
+      "id": "7865149e-7792-4765-874b-06ffe9b19c0e",
+      "symbol": "ab3f6a90-cada-4cd8-beff-996da3d68dfd",
+      "text": {
+        "text": "${VALUE}",
+        "pos": [0, -3000000],
+        "size": 1270000,
+        "rotation": 0.0,
+        "halign": "center",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "631b6b05-7cbd-4df3-8dc2-41a96e1d8515",
+      "symbol": "693fc0ea-4f67-4deb-970c-f3a7ffea0343",
+      "text": {
+        "text": "${REF}",
+        "pos": [0, 2500000],
+        "size": 1270000,
+        "rotation": 0.0,
+        "halign": "center",
+        "valign": "bottom"
+      }
+    },
+    {
+      "id": "68437e05-0967-4374-89e5-8cc40b7de812",
+      "symbol": "693fc0ea-4f67-4deb-970c-f3a7ffea0343",
+      "text": {
+        "text": "${VALUE}",
+        "pos": [0, -2500000],
+        "size": 1270000,
+        "rotation": 0.0,
+        "halign": "center",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "f5864144-c0da-47f1-94ce-4a0e28d65281",
+      "symbol": "6ade03e3-654c-440b-91ae-ed126488ed2b",
+      "text": {
+        "text": "${REF}",
+        "pos": [0, 1400000],
+        "size": 1270000,
+        "rotation": 0.0,
+        "halign": "center",
+        "valign": "bottom"
+      }
+    },
+    {
+      "id": "b04377a2-e129-436e-9f38-d021a1959d65",
+      "symbol": "6ade03e3-654c-440b-91ae-ed126488ed2b",
+      "text": {
+        "text": "${VALUE}",
+        "pos": [0, -1400000],
+        "size": 1270000,
+        "rotation": 0.0,
+        "halign": "center",
+        "valign": "top"
+      }
+    },
+    {
+      "id": "5e95288c-84aa-459d-bd49-d968f26921d2",
+      "symbol": "346fe5c7-d1fc-44b2-bc56-b9dd89e658ed",
+      "text": {
+        "text": "${REF}",
+        "pos": [3340000, 600000],
+        "size": 1270000,
+        "rotation": 0.0,
+        "halign": "left",
+        "valign": "bottom"
+      }
+    },
+    {
+      "id": "ee004bd6-aa05-4898-ae26-c6eb19833bd2",
+      "symbol": "346fe5c7-d1fc-44b2-bc56-b9dd89e658ed",
+      "text": {
+        "text": "${VALUE}",
+        "pos": [3340000, -600000],
+        "size": 1270000,
+        "rotation": 0.0,
+        "halign": "left",
+        "valign": "top"
+      }
+    }
+  ],
+  "simulation": {
+    "analyses": [
+      {
+        "id": "bf53279a-d397-4837-a02f-79763985fe3f",
+        "name": "Operating point",
+        "kind": {
+          "type": "op"
+        }
+      },
+      {
+        "id": "55f0718d-db02-40f6-9210-b3f6cb9bd8e6",
+        "name": "Transient",
+        "kind": {
+          "type": "tran",
+          "stop": 0.003,
+          "step": 5e-6,
+          "max_step": 5e-6
+        },
+        "probes": [
+          {
+            "type": "voltage",
+            "net": "+5V"
+          },
+          {
+            "type": "voltage",
+            "net": "Net-(D1-2)"
+          }
+        ]
+      },
+      {
+        "id": "ee097027-e4b4-4e62-81a4-56dae728ff4c",
+        "name": "AC",
+        "kind": {
+          "type": "ac",
+          "start": 1.0,
+          "stop": 10000000.0,
+          "points_per_decade": 50
+        },
+        "probes": [
+          {
+            "type": "voltage",
+            "net": "+5V"
+          },
+          {
+            "type": "voltage",
+            "net": "Net-(D1-2)"
+          }
+        ]
+      }
+    ]
+  }
+}
