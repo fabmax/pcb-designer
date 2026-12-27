@@ -206,6 +206,8 @@ Part sources: KiCad's libraries and projects (`kicad`), the built-in library
     unfilled, `min_thickness` the zone's `fill_min_width`; polygon pads are custom pads with a circle anchor inside
     the outline. The edge clearance is
     `min_copper_edge_clearance`, both ways. DNP is the `dnp` attribute only (KiCad's own BOM rule).
+  - Footprints carry their symbol's Datasheet and Description (hidden): KiCad's
+    schematic parity check compares the fields.
   - Footprint texts: KiCad turns one that would read upside down by 180° around its
     anchor and leaves the alignment, where `Text::upright` swaps it. So the export writes
     them already upright (`Place::text`), and the import takes the angle KiCad ends up

@@ -192,7 +192,11 @@ pub fn export(p: &Project, names: &Names, sch: &SchExport, report: &mut Report) 
         }
         let in_bom = c.properties.get("In BOM").is_none_or(|v| v != "no");
         let mut properties = c.properties.clone();
-        properties.retain(|k, _| k != "In BOM");
+        properties.retain(|k, _| !["In BOM", "Reference", "Value", "Footprint"].contains(&k.as_str()));
+        // As the symbol has them: KiCad compares a footprint's fields with its symbol's.
+        let datasheet = c.properties.get("Datasheet").or(part.properties.get("Datasheet"));
+        properties.insert("Datasheet".into(), datasheet.cloned().unwrap_or_default());
+        properties.insert("Description".into(), part.description.clone());
         let placed = Placed {
             at: origin.at(inst.pos),
             id: inst.id,

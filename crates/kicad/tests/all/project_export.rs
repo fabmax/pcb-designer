@@ -439,6 +439,37 @@ fn turned_reference_texts_stay_where_they_are() {
     assert_eq!(seen, 2 * ids.len());
 }
 
+/// KiCad compares a footprint's fields with its symbol's: both say the same.
+#[test]
+fn footprints_have_their_symbols_description_and_datasheet() {
+    let mut p = view::demo::Example::Led.project();
+    let parts: Vec<Id> = p.library.parts.iter().map(|x| x.id).collect();
+    for (i, id) in parts.iter().enumerate() {
+        let part = p.library.parts.get_mut(*id).unwrap();
+        part.description = format!("Description {i}");
+        part.properties.insert("Datasheet".into(), format!("https://example.com/{i}.pdf"));
+    }
+    let e = kicad::export::render_project(&p, "led");
+    // (reference, description, datasheet) of the symbols or footprints of the files.
+    let fields = |ext: &str, head: &str| -> BTreeSet<[String; 3]> {
+        let files = e.files.iter().filter(|(f, _)| f.extension().is_some_and(|x| x == ext));
+        let nodes: Vec<_> = files.map(|(_, t)| kicad::sexpr::parse(t).unwrap()).collect();
+        let items = nodes.iter().flat_map(|n| n.lists()).filter(|n| n.head() == head);
+        items
+            .map(|n| {
+                ["Reference", "Description", "Datasheet"].map(|k| {
+                    let mut found = n.lists().filter(|x| x.head() == "property" && x.arg(0) == Some(k));
+                    let value = found.next().and_then(|x| x.arg(1)).unwrap_or("missing").to_string();
+                    assert!(found.next().is_none(), "{k} twice");
+                    value
+                })
+            })
+            .collect()
+    };
+    let (symbols, footprints) = (fields("kicad_sch", "symbol"), fields("kicad_pcb", "footprint"));
+    assert!(!footprints.is_empty() && footprints.is_subset(&symbols), "{footprints:?}\n{symbols:?}");
+}
+
 /// A text KiCad turns around its anchor lands where KiCad draws it.
 #[test]
 fn upside_down_kicad_texts_import_as_drawn() {
