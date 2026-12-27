@@ -40,9 +40,14 @@ default):
   silkscreen must be at least the minimum text height (0.8 mm by default). Small texts
   print better in bold.
 
-**Dangling vias** (a warning by default) are connected on one layer only, like one left
-over after rerouting a track: delete it, or exclude the finding if it's there on purpose
-(a test point). Tracks, pads and zone fills count as connections.
+DRC also finds what is left over after rerouting (warnings by default). Delete it, or
+exclude the finding if it's there on purpose (a test point):
+
+- **Dangling via:** a via connected on one layer only.
+- **Loose track end:** a track with an end that touches nothing; the marker is at that end.
+
+Tracks, vias, pads and zone fills count as connections. Copper that touches no pad at all is
+reported as **Unconnected copper** instead.
 
 While routing, the design rules are checked as you draw: see
 [PCB → Routing](pcb.md#routing). DRC also flags copper whose net no longer matches the

@@ -244,8 +244,8 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
   (`lines_and_texts`: board drawings, images and texts, footprint fields; not the
   library's footprint graphics, whose 0.12 mm silkscreen would flood it), via spans
   (`ViaSpan`: a layer off the board, `from == to`, or `from` below `to`), zone net,
-  unconnected copper, dangling vias (`ViaDangling`: other copper on fewer than two of the via's
-  layers; judged on filled zones, so while fills wait a recheck keeps an old finding), unrouted.
+  unconnected copper, leftovers (`drc::dangling`; `ViaDangling`: other copper on fewer than two of the via's
+  layers; `TrackDangling`: the round end of a track touches nothing but the track it continues, one finding per track; judged on filled zones, so while fills wait a recheck keeps an old finding), unrouted.
 - **After board edits** (copper rebuilt, not while `busy` or a route is previewed),
   `DocCore::recheck_drc` runs it again and keeps only what the last report had
   (`drc::remaining`): fixed findings and their markers go, new ones wait for Run DRC

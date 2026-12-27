@@ -29,7 +29,7 @@ pub const DRC_RULES: [(&str, ViolationKind); 11] = [
     ("track_width", ViolationKind::TrackWidth),
     ("text_height", ViolationKind::TextHeight),
     ("drill_out_of_range", ViolationKind::Drill),
-    ("track_dangling", ViolationKind::Unconnected),
+    ("track_dangling", ViolationKind::TrackDangling),
     ("via_dangling", ViolationKind::ViaDangling),
     ("unconnected_items", ViolationKind::Unrouted),
 ];

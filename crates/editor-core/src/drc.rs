@@ -1,5 +1,5 @@
 //! Design rule check: clearance between copper of different nets, shorts, unrouted
-//! connections, copper not touching any pad, vias that lead nowhere, keepouts, courtyard overlaps, copper at or
+//! connections, copper not touching any pad, vias and track ends that lead nowhere, keepouts, courtyard overlaps, copper at or
 //! outside the board edge, minimum track width and drill, and images that can't be drawn.
 //!
 //! Zone fills are not checked for clearance: they are built to keep it (see
@@ -9,7 +9,7 @@ use model::*;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use serde::Serialize;
 
-use crate::copper::{BoardConnectivity, CopperItem, Flag, Geo, Grid, RegionIndex, layer_bit};
+use crate::copper::{BoardConnectivity, Copper, CopperItem, Flag, Geo, Grid, LayerMask, RegionIndex, layer_bit};
 
 pub use model::ViolationKind;
 
@@ -571,7 +571,7 @@ pub fn run(project: &Project, copper: &BoardConnectivity) -> Vec<Violation> {
             ..Default::default()
         });
     }
-    dangling_vias(project, copper, &mut out);
+    dangling(project, copper, &mut out);
     for r in &copper.ratsnest {
         let net = &copper.nets[r.net as usize];
         let mut objects: Vec<ObjectId> = [r.a, r.b]
@@ -595,43 +595,88 @@ pub fn run(project: &Project, copper: &BoardConnectivity) -> Vec<Violation> {
     out
 }
 
-/// Vias whose copper meets other copper on fewer than two of their layers, left over from
-/// a rerouted track, say. Those that touch no pad at all are reported as unconnected.
-fn dangling_vias(project: &Project, copper: &BoardConnectivity, out: &mut Vec<Violation>) {
-    // Zone fills can have many thousand vertices: indexed when first met.
-    let mut regions: HashMap<CopperItem, RegionIndex> = HashMap::default();
-    for via in copper.items.iter().filter(|c| matches!(c.item, CopperItem::Via(_)) && c.flag.is_none()) {
-        // One on a single layer has a wrong span, which is reported.
-        if via.layers.count_ones() < 2 {
-            continue;
-        }
-        let mut joined = 0;
-        for c in copper.query(via.geo.bounds()) {
-            let common = c.layers & via.layers;
-            // Drawings are on islands of their own.
-            if joined | common == joined || c.item == via.item || c.island != via.island {
+/// Which copper touches which, for the checks of leftovers.
+struct Contacts<'a> {
+    copper: &'a BoardConnectivity,
+    /// Zone fills can have many thousand vertices: indexed when first met.
+    regions: HashMap<CopperItem, RegionIndex>,
+}
+
+impl Contacts<'_> {
+    /// The layers on which other copper touches `geo`, a part of `item` (at least two of
+    /// them, if there are: it stops looking then). `skip`: copper that doesn't count.
+    fn layers(&mut self, item: &Copper, geo: &Geo, skip: &dyn Fn(&Copper) -> bool) -> LayerMask {
+        let mut joined: LayerMask = 0;
+        for c in self.copper.query(geo.bounds()) {
+            let common = c.layers & item.layers;
+            // What touches is on the same island (drawings are on none).
+            if joined | common == joined || c.item == item.item || c.island != item.island || skip(c) {
                 continue;
             }
             let touches = match &c.geo {
                 Geo::Region { outer, holes } => {
-                    regions.entry(c.item).or_insert_with(|| RegionIndex::new(outer, holes)).touches(&via.geo)
+                    self.regions.entry(c.item).or_insert_with(|| RegionIndex::new(outer, holes)).touches(geo)
                 }
-                geo => geo.touches(&via.geo),
+                other => other.touches(geo),
             };
             if touches {
                 joined |= common;
             }
+            if joined.count_ones() >= 2 {
+                break;
+            }
         }
-        if joined.count_ones() >= 2 {
-            continue;
-        }
-        let layer = project.board.copper_layers().find(|l| layer_bit(l.id) == joined);
-        let on = layer.map_or("no layer".to_string(), |l| format!("{} only", l.name));
+        joined
+    }
+}
+
+/// Leftovers, from rerouting say: vias whose copper meets other copper on fewer than two
+/// of their layers, and tracks with an end that touches nothing. Copper that touches no
+/// pad at all is reported as unconnected instead.
+fn dangling(project: &Project, copper: &BoardConnectivity, out: &mut Vec<Violation>) {
+    let board = &project.board;
+    let mut contacts = Contacts { copper, regions: HashMap::default() };
+    for c in copper.items.iter().filter(|c| c.flag != Some(Flag::Unconnected)) {
+        let (kind, message, pos) = match c.item {
+            // One on a single layer has a wrong span, which is reported.
+            CopperItem::Via(_) if c.layers.count_ones() >= 2 => {
+                let joined = contacts.layers(c, &c.geo, &|_| false);
+                if joined.count_ones() >= 2 {
+                    continue;
+                }
+                let layer = board.copper_layers().find(|l| layer_bit(l.id) == joined);
+                let on = layer.map_or("no layer".to_string(), |l| format!("{} only", l.name));
+                (ViolationKind::ViaDangling, format!("is connected on {on}"), c.anchors[0])
+            }
+            CopperItem::Track(id) => {
+                let r = board.tracks.get(id).map_or(0, |t| t.width / 2);
+                let [a, b] = c.anchors[..] else { continue };
+                // The track it continues at its other end doesn't count: a piece shorter
+                // than its width touches that with both ends.
+                let mut loose = |end: Point, other: Point| {
+                    let before = |o: &Copper| {
+                        matches!(o.item, CopperItem::Track(_))
+                            && o.anchors.contains(&other)
+                            && !o.anchors.contains(&end)
+                    };
+                    contacts.layers(c, &Geo::Capsule { a: end, b: end, r }, &before) == 0
+                };
+                let end = if loose(a, b) {
+                    a
+                } else if loose(b, a) {
+                    b
+                } else {
+                    continue;
+                };
+                (ViolationKind::TrackDangling, "has a loose end".into(), end)
+            }
+            _ => continue,
+        };
         out.push(Violation {
-            kind: ViolationKind::ViaDangling,
-            message: format!("{} is connected on {on}", copper_name(project, copper, via)),
-            pos: via.anchors[0],
-            objects: vec![via.item.object()],
+            kind,
+            message: format!("{} {message}", copper_name(project, copper, c)),
+            pos,
+            objects: vec![c.item.object()],
             ..Default::default()
         });
     }

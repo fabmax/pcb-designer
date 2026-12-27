@@ -346,3 +346,48 @@ fn finds_vias_connected_on_one_layer_only() {
     let v: Vec<K> = check(&ed).into_iter().filter(|v| v.objects == [lone]).map(|v| v.kind).collect();
     assert!(v.contains(&K::Unconnected) && !v.contains(&K::ViaDangling), "{v:?}");
 }
+
+/// Both ends of a track have to touch something: a pad, a via, another track, a zone.
+#[test]
+fn finds_tracks_with_a_loose_end() {
+    let (mut ed, [f1, f2]) = board();
+    let (a, b) = (pad(&ed, f1, "2"), pad(&ed, f2, "1"));
+    let top = LayerId::TOP_COPPER;
+    let track = |ed: &mut Editor, points: Vec<Point>| {
+        ed.execute(Command::AddTrack { layer: top, points, width: None, mids: Vec::new() }).unwrap();
+    };
+    let loose = |ed: &Editor| -> Vec<Point> {
+        check(ed).into_iter().filter(|v| v.kind == K::TrackDangling).map(|v| v.pos).collect()
+    };
+    track(&mut ed, vec![a, b]);
+    assert_eq!(loose(&ed), []);
+    // A stub off the middle, with a corner: only its last piece ends in nothing.
+    let mid = Point::new((a.x + b.x) / 2, a.y);
+    let (corner, end) = (mid + Point::mm(0.0, 3.0), mid + Point::mm(2.0, 3.0));
+    track(&mut ed, vec![mid, corner, end]);
+    assert_eq!(loose(&ed), [end]);
+
+    // Also when that piece is shorter than its width, so that it touches the one before.
+    ed.undo();
+    let short = corner + Point::mm(0.1, 0.0);
+    track(&mut ed, vec![mid, corner, short]);
+    assert_eq!(loose(&ed), [short]);
+    ed.undo();
+    track(&mut ed, vec![mid, corner, end]);
+
+    // A via at the end takes it (and is dangling itself); so does a zone of the net.
+    ed.execute(Command::AddVia { pos: end, diameter: None, drill: None, span: None }).unwrap();
+    assert_eq!(loose(&ed), []);
+    ed.undo();
+    assert_eq!(loose(&ed), [end]);
+    let net = Connectivity::build(ed.project()).nets.iter().find(|n| n.pins.len() == 2).unwrap().name.clone();
+    let outline =
+        vec![corner, corner + Point::mm(5.0, 0.0), corner + Point::mm(5.0, 4.0), corner + Point::mm(0.0, 4.0)];
+    ed.execute(Command::Insert { objects: vec![Object::Zone(Zone::new(top, &net, outline))] }).unwrap();
+    assert_eq!(loose(&ed), []);
+
+    // A track that touches no pad is unconnected, not loose as well.
+    track(&mut ed, vec![Point::mm(3.0, 3.0), Point::mm(6.0, 3.0)]);
+    assert_eq!(loose(&ed), []);
+    assert_eq!(check(&ed).iter().filter(|v| v.kind == K::Unconnected).count(), 1);
+}
