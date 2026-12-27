@@ -40,9 +40,7 @@ pub fn nearest_free(target: Point, hulls: &[Hull]) -> Vec<Point> {
                     let p = on_line(a, b, t);
                     if !free(p) {
                         // Rounded into another hull.
-                    } else if t == foot {
-                        out.push(p);
-                    } else if ends.iter().any(|&e| same(e, p)) {
+                    } else if t == foot || ends.iter().any(|&e| same(e, p)) {
                         out.push(p);
                     } else {
                         ends.push(p);
