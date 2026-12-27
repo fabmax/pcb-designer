@@ -2,7 +2,7 @@
 //! copper zones and keepouts, measure, place board parts.
 //! Independent of the GUI toolkit.
 
-use editor_core::copper::{CopperItem, layer_bit};
+use editor_core::copper::{BoardConnectivity, CopperItem, layer_bit};
 use editor_core::route_check::Clash;
 pub use editor_core::router::RouteMode;
 use editor_core::router::Routed;
@@ -199,9 +199,10 @@ pub struct PcbSettings {
     /// Layers the via tool's vias join (blind and buried vias); through when the same or
     /// not on the board.
     pub via_span: [LayerId; 2],
-    /// Net of new zones; empty: the net of the copper under the first corner.
+    /// The net chosen for new zones, if one was; see [`PcbSettings::zone_net`] for the one
+    /// they get.
     #[serde(skip)]
-    pub zone_net: String,
+    pub zone_net: Option<String>,
     /// New keepouts cover all copper layers (else the active one).
     pub keepout_all_layers: bool,
     /// The Measure tool measures the gap between two objects' edges (else between two
@@ -245,7 +246,7 @@ impl Default for PcbSettings {
             via_pair: false,
             via_at: ViaAt::default(),
             via_span: [LayerId::TOP_COPPER, LayerId::BOTTOM_COPPER],
-            zone_net: String::new(),
+            zone_net: None,
             keepout_all_layers: true,
             clearance: false,
             text_layer: LayerId::TOP_SILK,
@@ -262,6 +263,19 @@ impl Default for PcbSettings {
             rotation: Angle::ZERO,
             side: Side::Top,
         }
+    }
+}
+
+impl PcbSettings {
+    /// The net new zones get: the chosen one while the board has it, else GND (a sheet's
+    /// own `/GND` when there is no global one), else the first net.
+    pub fn zone_net<'a>(&self, copper: &'a BoardConnectivity) -> Option<&'a str> {
+        let named = |name: &str| copper.net_index(name).map(|n| copper.nets[n as usize].as_str());
+        let local = || copper.nets.iter().map(String::as_str).find(|n| n.ends_with("/GND"));
+        (self.zone_net.as_deref().and_then(named))
+            .or_else(|| named("GND"))
+            .or_else(local)
+            .or_else(|| copper.nets.first().map(String::as_str))
     }
 }
 
@@ -916,9 +930,9 @@ impl PcbPlacer {
     }
 
     /// Net of the zone being drawn.
-    pub fn zone_net(&self) -> Option<&str> {
+    pub fn zone_net<'a>(&self, copper: &'a BoardConnectivity) -> Option<&'a str> {
         match &self.state {
-            State::Area(a) if a.kind == area::AreaKind::Zone => a.zone_net(),
+            State::Area(a) if a.kind == area::AreaKind::Zone && a.in_progress() => self.settings.zone_net(copper),
             _ => None,
         }
     }

@@ -60,15 +60,13 @@ pub(super) enum AreaKind {
 pub(super) struct Area {
     pub kind: AreaKind,
     corners: Vec<Point>,
-    /// Net of the zone being drawn.
-    net: Option<String>,
     /// The zone or keepout the cutout being drawn cuts into.
     cut_into: Option<ObjectId>,
 }
 
 impl Area {
     pub fn new(kind: AreaKind) -> Area {
-        Area { kind, corners: Vec::new(), net: None, cut_into: None }
+        Area { kind, corners: Vec::new(), cut_into: None }
     }
 
     pub fn in_progress(&self) -> bool {
@@ -80,14 +78,8 @@ impl Area {
             return false;
         }
         self.corners.clear();
-        self.net = None;
         self.cut_into = None;
         true
-    }
-
-    /// Net of the zone being drawn.
-    pub fn zone_net(&self) -> Option<&str> {
-        self.net.as_deref().filter(|_| self.in_progress())
     }
 
     /// The zone or keepout the cutout being drawn cuts into.
@@ -111,19 +103,11 @@ impl Area {
 
     /// Add a zone corner; clicking the first or last corner again closes the zone.
     fn zone_click(&mut self, ctx: &Ctx, doc: &mut DocCore, p: Point) -> Result<bool, String> {
-        let layer = ctx.s.layer;
-        if self.corners.is_empty() {
-            let copper = doc.current_copper();
-            let under = copper.at(p, layer).and_then(|c| copper.net_of(c.item)).map(str::to_string);
-            let net = if ctx.s.zone_net.is_empty() { under } else { Some(ctx.s.zone_net.clone()) };
-            let Some(net) = net else {
-                return Err("choose the zone's net in the tool settings, or start on copper of the net".into());
-            };
-            self.net = Some(net);
-        }
+        let Some(net) = ctx.s.zone_net(doc.current_copper()).map(str::to_string) else {
+            return Err("the board has no nets a zone could be on".into());
+        };
         let Some(outline) = self.polygon_click(p, "a zone")? else { return Ok(false) };
-        let net = self.net.take().unwrap_or_default();
-        let zone = Zone::new(layer, net, outline);
+        let zone = Zone::new(ctx.s.layer, net, outline);
         doc.execute(Command::Insert { objects: vec![Object::Zone(zone)] }).map_err(|e| e.to_string())?;
         Ok(true)
     }

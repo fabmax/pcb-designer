@@ -157,6 +157,9 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
   everything, all islands kept, no `ZoneNet`. Fills are derived, never saved.
   Connectivity runs twice: copper without zones → fill → rebuild with fills.
   `RegionIndex` grids fill edges (without it, touch tests on 80k vertices took 0.7 s).
+- **New zones' net** (`PcbSettings::zone_net`): the chosen one while the board has it, else
+  GND, `/GND`, the first net. The choice isn't saved, and the copper under the first
+  corner doesn't matter. Read when the zone closes, so it can change while drawing.
 - **A zone's net** is bound by *name* (`Zone.net`, sheet-qualified for local labels:
   `/MID`), unlike everything else, whose nets come from pads; and it remembers a pad of
   that net (`Zone::anchor`, a `PadRef`). The net a zone is on is

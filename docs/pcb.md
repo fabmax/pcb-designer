@@ -167,8 +167,8 @@ L adds.
 ## Zones and keepouts
 
 The Zone tool (**Z**) draws a copper zone corner by corner (click the first or last corner
-again to close it). Its net comes from the copper under the first corner or from the tool
-settings. Zones fill around other nets and non-plated holes with the clearance and refill on every
+again to close it). Choose its net in the tool settings: it's GND unless you pick another (or
+the first net on a board without GND). Zones fill around other nets and non-plated holes with the clearance and refill on every
 change. In
 Properties, choose how pads of the zone's net connect (thermal reliefs, reliefs for
 through-hole pads only, solid, or not at all), override the clearance and thermal sizes,

@@ -243,31 +243,64 @@ fn draw_a_zone_that_connects_its_net() {
 
     let mut t = PcbPlacer::default();
     t.set_tool(PcbTool::Zone);
-    // Without a net (free space, no net chosen) the zone can't start.
-    let free = Point::mm(-20.0, -20.0);
-    t.hover(&mut doc, Some((free, free)), mm(0.3));
-    assert!(t.click(&mut doc).is_err());
-    // Start on J1.1: the zone takes its net.
     let j1 = pad(&doc, fj, "1");
-    let net = doc.current_copper().nets.clone();
+    let copper = doc.current_copper();
+    let j1_net = copper.at(j1, LayerId::TOP_COPPER).and_then(|c| copper.net_of(c.item)).unwrap().to_string();
+    t.settings.zone_net = Some(j1_net.clone());
     let corners = [j1, Point::mm(-5.0, -10.0), Point::mm(20.0, -10.0), Point::mm(20.0, 10.0), Point::mm(-5.0, 10.0)];
     for c in corners {
         t.hover(&mut doc, Some((c, c)), mm(0.3));
         assert!(!t.click(&mut doc).unwrap());
     }
-    let zone_net = t.zone_net().unwrap().to_string();
-    assert!(net.contains(&zone_net));
+    assert_eq!(t.zone_net(doc.current_copper()), Some(j1_net.as_str()));
     assert!(matches!(&t.ghosts(&doc)[0], PcbGhost::Zone { points, .. } if points.len() == 6));
     // Click the last corner again: closed.
     let last = corners[4];
     t.hover(&mut doc, Some((last, last)), mm(0.3));
     assert!(t.click(&mut doc).unwrap());
     let z = doc.project().board.zones.iter().next().unwrap();
-    assert_eq!((z.net.as_str(), z.outline.len(), z.layer), (zone_net.as_str(), 5, LayerId::TOP_COPPER));
+    assert_eq!((z.net.as_str(), z.outline.len(), z.layer), (j1_net.as_str(), 5, LayerId::TOP_COPPER));
     let copper = doc.current_copper();
     assert!(copper.fills[0].shapes.len() == 1);
     assert_eq!(copper.unrouted(), 1, "the zone connects J1.1 and R1.1: {:?}", copper.ratsnest);
     assert!(copper.shorts.is_empty());
+}
+
+#[test]
+fn new_zones_are_on_gnd_unless_another_net_is_chosen() {
+    let nets = |names: &[&str]| {
+        let mut doc = Document::new(Project::new("T"));
+        doc.execute(Command::import_parts(&builtin::builtin_library(), &[PART_HEADER_1X4]).unwrap()).unwrap();
+        let (s, _) = place(&mut doc, PART_HEADER_1X4, 0.0, Point::mm(0.0, 0.0));
+        for (i, name) in names.iter().enumerate() {
+            let at = pin(&doc, s, &(i + 1).to_string());
+            let (kind, shape) = (LabelKind::Global, LabelShape::default());
+            let name = name.to_string();
+            let label =
+                Command::AddLabel { sheet: None, pos: at, name, kind, shape, style: None, rotation: Angle::ZERO };
+            doc.execute(label).unwrap();
+        }
+        doc
+    };
+    let mut s = view::pcb_tools::PcbSettings::default();
+    let mut doc = nets(&["AAA", "GND", "VCC"]);
+    let copper = doc.current_copper();
+    assert_eq!(s.zone_net(copper), Some("GND"));
+    s.zone_net = Some("VCC".into());
+    assert_eq!(s.zone_net(copper), Some("VCC"));
+    s.zone_net = Some("gone".into());
+    assert_eq!(s.zone_net(copper), Some("GND"), "a net the board doesn't have");
+    let mut doc = nets(&["VCC", "AAA"]);
+    let copper = doc.current_copper();
+    assert_eq!(s.zone_net(copper), Some(copper.nets[0].as_str()), "no GND: the first net");
+
+    // Without any net a zone can't start.
+    let mut doc = Document::new(Project::new("T"));
+    let mut t = PcbPlacer::default();
+    t.set_tool(PcbTool::Zone);
+    let p = Point::mm(0.0, 0.0);
+    t.hover(&mut doc, Some((p, p)), mm(0.3));
+    assert!(t.click(&mut doc).is_err() && !t.in_progress());
 }
 
 #[test]

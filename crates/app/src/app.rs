@@ -3718,7 +3718,7 @@ impl WindowCtx<'_> {
     fn update_highlights(&mut self) {
         let sheet = self.sheet_view();
         let (board, schematic) = (self.win.panes.selection(ViewId::Board), self.win.panes.selection(sheet));
-        let routing = self.win.pcb.routing_net().or(self.win.pcb.zone_net()).map(str::to_string);
+        let routing = self.win.pcb.routing_net().or(self.win.pcb.zone_net(self.doc().copper())).map(str::to_string);
         let key = Some((sheet, board.clone(), schematic.clone(), self.doc().revision, routing.clone()));
         if key == self.win.probe_key {
             return;

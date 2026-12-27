@@ -458,11 +458,13 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &DocCore) {
                 layer_combo(ui, "pcb_tool_layer", &mut s.layer, doc);
                 ui.end_row();
                 label(ui, "Net");
-                let text = if s.zone_net.is_empty() { "From the first corner" } else { s.zone_net.as_str() };
-                fields::combo_box(ui, "zone_net").selected_text(text).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut s.zone_net, String::new(), "From the first corner");
-                    for n in &doc.copper().nets {
-                        ui.selectable_value(&mut s.zone_net, n.clone(), n);
+                let copper = doc.copper();
+                let net = s.zone_net(copper);
+                fields::combo_box(ui, "zone_net").selected_text(net.unwrap_or("No nets yet")).show_ui(ui, |ui| {
+                    for n in &copper.nets {
+                        if ui.selectable_label(net == Some(n.as_str()), n).clicked() {
+                            s.zone_net = Some(n.clone());
+                        }
                     }
                 });
                 ui.end_row();

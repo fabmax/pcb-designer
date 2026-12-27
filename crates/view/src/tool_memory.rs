@@ -39,14 +39,14 @@ mod tests {
             corners: Corners::Arc90,
             width: Some(mm(0.4)),
             layer: LayerId::BOTTOM_COPPER,
-            zone_net: "GND".into(),
+            zone_net: Some("GND".into()),
             ..Default::default()
         };
         pcb.rotation = Angle::DEG90;
         let back: PcbSettings = recall(Some(&remember(&pcb)));
         assert_eq!((back.corners, back.width), (Corners::Arc90, Some(mm(0.4))));
         assert_eq!(back.layer, LayerId::TOP_COPPER, "the routing layer starts on top");
-        assert!(back.zone_net.is_empty() && back.rotation == Angle::ZERO);
+        assert!(back.zone_net.is_none() && back.rotation == Angle::ZERO);
 
         let sch = SchSettings { label: "SDA".into(), text_size: mm(2.0), ..Default::default() };
         let back: SchSettings = recall(Some(&remember(&sch)));
