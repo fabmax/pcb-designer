@@ -6,6 +6,9 @@
 //! Positions are left out on purpose: one position for several objects would stack them.
 //! Reference and value texts whose symbol or footprint is selected too ride along with
 //! it and don't count.
+//!
+//! Selected symbols and footprints also share what their components have: value,
+//! footprint variant and "do not populate" ([`parts`], [`set_parts`]).
 
 use editor_core::Command;
 use model::*;
@@ -657,6 +660,107 @@ pub fn set_all(project: &Project, ids: &[ObjectId], prop: Prop, value: Value) ->
             let before = o.clone();
             set(&mut o, prop, value);
             (o != before).then_some(o)
+        })
+        .collect();
+    (!objects.is_empty()).then_some(Command::Update { objects })
+}
+
+// ---------------------------------------------------------------------------------------
+// Parts: what selected symbols and footprints have from their component
+
+/// What the components of the selected symbols and footprints share.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Parts {
+    /// The components, each once.
+    pub components: Vec<Id>,
+    /// Only symbols and footprints are selected (their own texts aside).
+    pub only_parts: bool,
+    /// Their value when all agree (`None`: they differ).
+    pub value: Option<String>,
+    /// Names of the footprint variants all their parts have, in the first part's order.
+    /// With a footprint selected only variants with a footprint: the others would delete it.
+    pub footprints: Vec<String>,
+    /// The variant's name when all agree.
+    pub footprint: Option<String>,
+    /// "Do not populate" when all agree; outer `None`: only board parts, which have none.
+    pub dnp: Option<Option<bool>>,
+}
+
+/// A new value for the components of several selected parts ([`set_parts`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum PartValue {
+    Value(String),
+    /// The footprint variant of this name.
+    Footprint(String),
+    Dnp(bool),
+}
+
+/// The components of the selected symbols and footprints, each once, with their part.
+fn components<'a>(project: &'a Project, ids: &[ObjectId]) -> Vec<(&'a Component, &'a Part)> {
+    let mut seen = std::collections::HashSet::new();
+    ids.iter()
+        .filter_map(|id| match id {
+            ObjectId::Symbol(s) => project.schematic.symbols.get(*s).map(|s| s.component),
+            ObjectId::Footprint(f) => project.board.footprints.get(*f).map(|f| f.component),
+            _ => None,
+        })
+        .filter(|c| seen.insert(*c))
+        .filter_map(|c| {
+            let c = project.schematic.components.get(c)?;
+            Some((c, project.library.parts.get(c.part)?))
+        })
+        .collect()
+}
+
+/// The value all of `values` have.
+fn agreed<T: PartialEq>(mut values: impl Iterator<Item = T>) -> Option<T> {
+    let first = values.next()?;
+    values.all(|v| v == first).then_some(first)
+}
+
+/// What the selected parts share (`None`: no symbol or footprint is selected).
+pub fn parts(project: &Project, ids: &[ObjectId]) -> Option<Parts> {
+    let comps = components(project, ids);
+    let (_, first) = comps.first()?;
+    let on_board = ids.iter().any(|id| matches!(id, ObjectId::Footprint(_)));
+    let offered =
+        |part: &Part, name: &str| part.variants.iter().any(|v| v.name == name && (!on_board || v.footprint.is_some()));
+    let footprints = first
+        .variants
+        .iter()
+        .map(|v| &v.name)
+        .filter(|name| comps.iter().all(|(_, part)| offered(part, name)))
+        .cloned()
+        .collect();
+    let populated: Vec<bool> = comps.iter().filter(|(_, part)| !part.is_board_part()).map(|(c, _)| c.dnp).collect();
+    Some(Parts {
+        components: comps.iter().map(|(c, _)| c.id).collect(),
+        only_parts: objects(project, ids).iter().all(|o| matches!(o, Object::Symbol(_) | Object::Footprint(_))),
+        value: agreed(comps.iter().map(|(c, _)| &c.value)).cloned(),
+        footprints,
+        footprint: agreed(comps.iter().map(|(c, part)| part.variant(c.variant).map(|v| &v.name))).flatten().cloned(),
+        dnp: (!populated.is_empty()).then(|| agreed(populated.into_iter())),
+    })
+}
+
+/// Set `value` on the components of all selected symbols and footprints, as one command
+/// (`None` when nothing would change). Parts without a footprint variant of that name
+/// keep theirs, board parts are always populated.
+pub fn set_parts(project: &Project, ids: &[ObjectId], value: &PartValue) -> Option<Command> {
+    let objects: Vec<Object> = components(project, ids)
+        .into_iter()
+        .filter_map(|(old, part)| {
+            let mut c = old.clone();
+            match value {
+                PartValue::Value(v) => c.value = v.clone(),
+                // One that already has the name keeps its variant.
+                PartValue::Footprint(name) if part.variant(c.variant).is_none_or(|v| v.name != *name) => {
+                    c.variant = part.variants.iter().find(|v| v.name == *name)?.id;
+                }
+                PartValue::Dnp(dnp) if !part.is_board_part() => c.dnp = *dnp,
+                PartValue::Footprint(_) | PartValue::Dnp(_) => {}
+            }
+            (c != *old).then_some(Object::Component(c))
         })
         .collect();
     (!objects.is_empty()).then_some(Command::Update { objects })

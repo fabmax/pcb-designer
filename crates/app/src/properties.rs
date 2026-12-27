@@ -10,6 +10,7 @@ use egui::RichText;
 use model::*;
 use view::DocCore;
 use view::interaction::new_group;
+use view::multi::PartValue;
 
 use crate::theme;
 use crate::units;
@@ -42,7 +43,6 @@ impl Properties {
             ids => {
                 multiple(ui, ids);
                 self.shared(ui, &mut cx, ids);
-                dnp_many(ui, &mut cx, ids);
                 exclude_many(ui, &mut cx, ids);
             }
         }
@@ -935,7 +935,23 @@ impl Properties {
     fn shared(&mut self, ui: &mut egui::Ui, cx: &mut Ctx, ids: &[ObjectId]) {
         use view::multi::{Prop, Value};
         let props = view::multi::shared(cx.doc.project(), ids);
-        if props.is_empty() {
+        let parts = view::multi::parts(cx.doc.project(), ids);
+        // Selected with other objects (wires, tracks), the parts get a section of their own.
+        let (parts, among_others) = match parts {
+            Some(p) if p.only_parts => (Some(p), None),
+            p => (None, p),
+        };
+        if let Some(parts) = among_others {
+            crate::fields::section(
+                ui,
+                "Parts",
+                Some("What the selected parts share. A change sets it on all of them, not on the other objects."),
+            );
+            let mut change = None;
+            grid(ui, |ui| change = self.part_rows(ui, &parts));
+            self.set_parts(cx, ids, change);
+        }
+        if props.is_empty() && parts.is_none() {
             return;
         }
         crate::fields::section(
@@ -950,7 +966,11 @@ impl Properties {
         let locked_footprint = view::multi::any_locked_footprint(project, ids);
         // The change, and whether it's a drag (grouped into one undo step).
         let mut change: Option<(Prop, Value, bool)> = None;
+        let mut part_change = None;
         grid(ui, |ui| {
+            if let Some(parts) = &parts {
+                part_change = self.part_rows(ui, parts);
+            }
             for s in &props {
                 label(ui, s.prop.label());
                 match (s.first, s.value) {
@@ -1009,6 +1029,45 @@ impl Properties {
             && let Some(cmd) = view::multi::set_all(cx.doc.project(), ids, prop, value)
         {
             self.run(cx, cmd, grouped);
+        }
+        self.set_parts(cx, ids, part_change);
+    }
+
+    /// The rows several parts have from their components, in the order of a single
+    /// part's form. Returns the change.
+    fn part_rows(&mut self, ui: &mut egui::Ui, parts: &view::multi::Parts) -> Option<PartValue> {
+        label(ui, "Value");
+        // Keyed by the parts: an edit never lands on another selection.
+        let id = ui.make_persistent_id(("multi_value", &parts.components));
+        let hint = if parts.value.is_none() { "mixed" } else { "" };
+        let current = parts.value.as_deref().unwrap_or_default();
+        let (_, value) =
+            crate::fields::committed(ui, id, current, false, |e| e.desired_width(f32::INFINITY).hint_text(hint));
+        let mut change = value.map(PartValue::Value);
+        ui.end_row();
+        // Parts of different kinds may have no footprint variant in common.
+        if !parts.footprints.is_empty() {
+            label(ui, "Footprint");
+            let options: Vec<(String, String)> = parts.footprints.iter().map(|n| (n.clone(), n.clone())).collect();
+            let chosen = crate::fields::combo_mixed(ui, "multi_variant", parts.footprint.as_ref(), &options);
+            change = chosen.map(PartValue::Footprint).or(change);
+            ui.end_row();
+        }
+        if let Some(dnp) = parts.dnp {
+            label(ui, "Do not populate");
+            let mut on = dnp == Some(true);
+            let check = egui::Checkbox::new(&mut on, "").indeterminate(dnp.is_none());
+            if ui.add(check).on_hover_text(DNP_TIP).changed() {
+                change = Some(PartValue::Dnp(on));
+            }
+            ui.end_row();
+        }
+        change
+    }
+
+    fn set_parts(&mut self, cx: &mut Ctx, ids: &[ObjectId], change: Option<PartValue>) {
+        if let Some(cmd) = change.and_then(|v| view::multi::set_parts(cx.doc.project(), ids, &v)) {
+            self.run(cx, cmd, false);
         }
     }
 
@@ -1420,46 +1479,6 @@ fn multiple(ui: &mut egui::Ui, ids: &[ObjectId]) {
 }
 
 const DNP_TIP: &str = "On the board (pads, copper) but not assembled: left out of the BOM and the position file";
-
-/// "Do not populate" for the components of several selected symbols and footprints
-/// (board parts aside): ticked when all are; one command sets them all.
-fn dnp_many(ui: &mut egui::Ui, cx: &mut Ctx, ids: &[ObjectId]) {
-    let p = cx.doc.project();
-    let mut comps: Vec<Component> = Vec::new();
-    for id in ids {
-        let component = match id {
-            ObjectId::Symbol(s) => p.schematic.symbols.get(*s).map(|s| s.component),
-            ObjectId::Footprint(f) => p.board.footprints.get(*f).map(|f| f.component),
-            _ => None,
-        };
-        let Some(c) = component.and_then(|c| p.schematic.components.get(c)) else { continue };
-        let board_part = p.library.parts.get(c.part).is_some_and(|part| part.is_board_part());
-        if !board_part && !comps.iter().any(|x| x.id == c.id) {
-            comps.push(c.clone());
-        }
-    }
-    if comps.is_empty() {
-        return;
-    }
-    let mut all = comps.iter().all(|c| c.dnp);
-    crate::fields::section(ui, "Assembly", None);
-    let mut changed = false;
-    grid(ui, |ui| {
-        changed = crate::fields::check_row(ui, "Do not populate", &mut all).on_hover_text(DNP_TIP).changed();
-    });
-    if changed {
-        let objects = comps
-            .into_iter()
-            .map(|mut c| {
-                c.dnp = all;
-                Object::Component(c)
-            })
-            .collect();
-        if let Err(e) = cx.doc.execute(Command::Update { objects }) {
-            *cx.message = Some(e.to_string());
-        }
-    }
-}
 
 /// "Exclude from simulation" for several selected symbols (all of them simulated):
 /// ticked when all are excluded; one command sets them all.

@@ -3,7 +3,7 @@
 use model::*;
 use view::Document;
 use view::demo::demo_project;
-use view::multi::{Prop, Value, any_locked_footprint, set_all, shared};
+use view::multi::{PartValue, Prop, Value, any_locked_footprint, parts, set_all, set_parts, shared};
 
 fn value(doc: &Document, ids: &[ObjectId], prop: Prop) -> Option<Option<Value>> {
     shared(doc.project(), ids).into_iter().find(|s| s.prop == prop).map(|s| s.value)
@@ -131,6 +131,81 @@ fn drawings_share_width_layer_fill_and_line_style() {
     assert_eq!(value(&doc, &[id(&rect), id(&outline)], Prop::Layer), None);
     // The outline has a width like the rest.
     assert!(value(&doc, &[id(&rect), id(&outline)], Prop::Width).is_some());
+}
+
+// ---- Parts: value, footprint variant, do not populate
+
+fn amp() -> Document {
+    Document::new(view::demo::Example::Amp.project())
+}
+
+fn component<'a>(doc: &'a Document, refdes: &str) -> &'a Component {
+    doc.project().schematic.component_by_refdes(refdes).unwrap()
+}
+
+fn symbols(doc: &Document, refs: &[&str]) -> Vec<ObjectId> {
+    let sch = &doc.project().schematic;
+    refs.iter().map(|r| ObjectId::Symbol(sch.symbols_of(component(doc, r).id).next().unwrap().id)).collect()
+}
+
+fn footprints(doc: &Document, refs: &[&str]) -> Vec<ObjectId> {
+    let b = &doc.project().board;
+    refs.iter()
+        .map(|r| component(doc, r).id)
+        .map(|c| ObjectId::Footprint(b.footprints.iter().find(|f| f.component == c).unwrap().id))
+        .collect()
+}
+
+#[test]
+fn resistors_take_a_value_and_footprint_together() {
+    let mut doc = amp();
+    let refs = ["R1", "R2", "R3"];
+    let ids = symbols(&doc, &refs);
+    let p = parts(doc.project(), &ids).unwrap();
+    assert!(p.only_parts);
+    assert_eq!(p.components.len(), 3);
+    assert_eq!(p.value, None, "mixed");
+    assert_eq!(p.dnp, Some(Some(false)));
+    assert!(p.footprints.iter().any(|n| n == "1206"));
+
+    doc.execute(set_parts(doc.project(), &ids, &PartValue::Value("10k".into())).unwrap()).unwrap();
+    assert!(refs.iter().all(|r| component(&doc, r).value == "10k"));
+    assert_eq!(parts(doc.project(), &ids).unwrap().value.as_deref(), Some("10k"));
+    assert!(set_parts(doc.project(), &ids, &PartValue::Value("10k".into())).is_none(), "nothing changes");
+    doc.undo();
+    assert_eq!(parts(doc.project(), &ids).unwrap().value, None, "one undo step");
+
+    // The same from the footprints; the board follows.
+    let on_board = footprints(&doc, &refs);
+    doc.execute(set_parts(doc.project(), &on_board, &PartValue::Footprint("1206".into())).unwrap()).unwrap();
+    assert_eq!(parts(doc.project(), &ids).unwrap().footprint.as_deref(), Some("1206"));
+    for r in refs {
+        let c = component(&doc, r);
+        let part = doc.project().library.parts.get(c.part).unwrap();
+        assert_eq!(part.variant(c.variant).unwrap().name, "1206");
+        assert_eq!(doc.project().board.footprints.iter().filter(|f| f.component == c.id).count(), 1);
+    }
+    doc.execute(set_parts(doc.project(), &ids[..1], &PartValue::Dnp(true)).unwrap()).unwrap();
+    assert_eq!(parts(doc.project(), &ids).unwrap().dnp, Some(None), "mixed");
+}
+
+#[test]
+fn different_parts_share_the_footprints_of_the_same_name() {
+    let mut doc = amp();
+    let ids = symbols(&doc, &["R1", "C1"]);
+    let p = parts(doc.project(), &ids).unwrap();
+    assert_eq!(p.footprints, ["0603", "0402", "0805", "1206"]);
+    doc.execute(set_parts(doc.project(), &ids, &PartValue::Footprint("0402".into())).unwrap()).unwrap();
+    assert_eq!(parts(doc.project(), &ids).unwrap().footprint.as_deref(), Some("0402"));
+    // Nothing in common.
+    assert!(parts(doc.project(), &symbols(&doc, &["R1", "Q1"])).unwrap().footprints.is_empty());
+
+    // With a wire selected too the parts still have theirs, but not everything selected.
+    let mut mixed = ids;
+    mixed.push(ObjectId::Wire(doc.project().schematic.wires.iter().next().unwrap().id));
+    let p = parts(doc.project(), &mixed).unwrap();
+    assert!(!p.only_parts && p.components.len() == 2);
+    assert!(parts(doc.project(), &mixed[2..]).is_none(), "a wire alone has no part");
 }
 
 // ---- Library elements (symbol and footprint editors)

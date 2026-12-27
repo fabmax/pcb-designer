@@ -82,7 +82,11 @@ With several objects selected, Properties shows **Shared properties**: the ones 
 them have, such as the width and layer of tracks, Locked of tracks, vias and parts, the
 size of texts, the rotation of parts, or the width, layer, Filled and line style of
 drawings (Filled when all of them can be filled, the dash lengths when all are dashed). A change sets it on all of them (one undo step);
-*mixed* means their values differ. Positions aren't among them: one position would stack
+*mixed* means their values differ. Several parts also share their value, footprint and Do
+not populate: box some resistors and give them all another footprint. Different parts (a
+resistor and a capacitor) offer the footprints that have the same name in all of them.
+With other objects such as wires selected too, these rows are under **Parts** and change
+only the parts. Positions aren't among them: one position would stack
 the objects on top of each other.
 
 The symbol and footprint editors do the same for the selected elements: drawings and

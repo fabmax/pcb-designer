@@ -339,7 +339,12 @@ selected object has (a getter per `(Prop, Object)`), with the value when all agr
 `set_all` sets one on all of them as a single `Update`. Positions are deliberately not a
 `Prop`. Reference and value texts whose owner is selected too are skipped (else a part
 and its text would share nothing). Via sizes keep a 0.05 mm ring per via; rotation is
-disabled when a selected footprint is locked. Drawings (`shape_get` / `shape_set`):
+disabled when a selected footprint is locked. What parts have from their component (value,
+footprint variant, do not populate) is no `Prop`, as it isn't on the selected object:
+`parts` / `set_parts` collect the components of the selected symbols and footprints.
+Variants are matched by name, so different parts can share them; with a footprint selected
+"no footprint" variants are left out (they would delete it). Their rows are in "Shared
+properties" when only parts are selected, else in a "Parts" section. Drawings (`shape_get` / `shape_set`):
 `Width` (shared with tracks; the rules' minimum only with a track), `Layer` (any but the
 outline; outline drawings have none), `Filled` (rect, circle, polygon), `Dashed`
 (unfilled ones), `DashLength` / `GapLength` (dashed ones). The summary names kinds with
