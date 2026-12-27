@@ -278,8 +278,8 @@ simulation, plot views, hover, the overlay cache); `SimUi` pairs the two for a b
     `SimModel::can_toggle` is "the subcircuit header declares `toggle`"
     (`SubcktHeader::params`); older copies of the switches don't, and the netlist refuses
     a toggle time for them with "update the part" instead of ngspice failing.
-    Properties (`sim_form::switch_ui`) has State / Initial state and "Toggles at" rows
-    and leaves both out of the generic override rows.
+    Properties (`view::props::sim`) has State (Initial state when it can toggle) and
+    "Toggles at" rows and leaves both out of the generic override rows.
 - **Logic** (`builtin::generate::logic`, the 74HC parts): XSPICE digital inside a
   subcircuit, so every pin stays an analog net. An input: `v(pin)/v(vcc)` from a B-source
   into an `adc_bridge` at 0.5 (Schmitt inputs: ±0.1 shifted by their own state, fed back
@@ -336,9 +336,10 @@ simulation, plot views, hover, the overlay cache); `SimUi` pairs the two for a b
   (`ModelCard`, `SubcktHeader`, `SimModel::problems`, `SimDevice::ports`) so the
   netlister, the library's issues (`sim_issues`: pins mapped twice or not on the part)
   and the forms agree. `auto_map_pins` matches port names and aliases, then fills with
-  unused pins; a subcircuit whose ports change is mapped again. `ComponentForm`
-  (Properties) edits a clone of the component, committed as one `Update`; an empty
-  override field is no override.
+  unused pins; a subcircuit whose ports change is mapped again. A component's
+  settings are rows of `view::props::sim`, shared by several parts like the other
+  properties (`views.md`); an empty override field is no override. `sim_form` adds the
+  section's note, hints and waveform preview.
 
 ## Plot
 

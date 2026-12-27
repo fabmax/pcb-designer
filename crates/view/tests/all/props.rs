@@ -4,7 +4,7 @@ use editor_core::Command;
 use model::*;
 use view::Document;
 use view::demo::{Example, demo_project};
-use view::props::{Editor, Row, Value, form, set};
+use view::props::{Editor, Row, Section, Value, form, set};
 
 fn rows(doc: &mut Document, ids: &[ObjectId]) -> Vec<Row> {
     form(doc.parts().0, ids)
@@ -26,7 +26,7 @@ fn labels(rows: &[Row]) -> Vec<&str> {
 /// Set the row `label`; returns how many commands that took.
 fn change(doc: &mut Document, ids: &[ObjectId], label: &str, value: Value) -> usize {
     let row = find(doc, ids, label).unwrap_or_else(|| panic!("no {label} row"));
-    let commands = set(doc.parts().0, ids, &row, &value);
+    let commands = set(doc.parts().0, ids, &row, &value).unwrap();
     let n = commands.len();
     doc.parts().0.execute_commands(commands).unwrap();
     n
@@ -163,6 +163,7 @@ fn another(row: &Row) -> Value {
         (Editor::Flag { .. }, Value::Flag(b)) => Value::Flag(!b),
         (Editor::Angle | Editor::Turns(_), Value::Angle(a)) => Value::Angle(Angle::deg(a.degrees() + 90.0)),
         (Editor::Rule { rule, .. }, _) => Value::Rule(Some(rule + mm(0.5))),
+        (Editor::Si { .. }, Value::Si(v)) => Value::Si(Some(v.unwrap_or(0.0) + 0.5)),
         (Editor::EntryDir, _) => Value::Dir(EntryDir::DownLeft),
         (Editor::Choice { options, .. }, Value::Choice(now)) => {
             // From the middle: the outer copper layers may be a via's other end.
@@ -201,7 +202,7 @@ fn every_property_is_shared_and_set_on_all() {
             let Some(shared) = shared else { continue };
 
             let new = another(shared);
-            let commands = set(doc.parts().0, &ids, shared, &new);
+            let commands = set(doc.parts().0, &ids, shared, &new).unwrap();
             assert!(!commands.is_empty(), "{kind:?}: {:?} changes nothing: {shared:?}", row.label);
             doc.parts().0.execute_commands(commands).unwrap_or_else(|e| panic!("{kind:?}: {:?}: {e}", row.label));
             for id in ids {
@@ -228,7 +229,8 @@ fn resistors_take_a_value_and_footprint_together() {
     let ids = symbols(&doc, &refs);
     let shown = rows(&mut doc, &ids);
     let want = ["Value", "Footprint", "Do not populate", "Rotation", "Mirrored", "Reference text", "Value text"];
-    assert_eq!(labels(&shown), want, "in the order of a single part, without reference and position");
+    let main: Vec<&str> = shown.iter().filter(|r| r.section == Section::Main).map(|r| &*r.label).collect();
+    assert_eq!(main, want, "in the order of a single part, without reference and position");
     assert_eq!(value(&mut doc, &ids, "Value"), None, "mixed");
 
     assert_eq!(change(&mut doc, &ids, "Value", text("10k")), 1);
@@ -386,4 +388,107 @@ fn via_sizes_keep_a_ring() {
     assert!(doc.project().board.vias.iter().all(|v| v.diameter == mm(0.6)));
     // No inner layers: through vias, no layers to choose.
     assert!(find(&mut doc, &ids, "From layer").is_none());
+}
+
+/// Two copies of the built-in part `name`.
+fn two_of(name: &str) -> (Document, Vec<ObjectId>) {
+    let mut doc = Document::new(Project::new("T"));
+    let lib = model::builtin::builtin_library();
+    let part = lib.parts.iter().find(|p| p.name == name).unwrap_or_else(|| panic!("no part {name}")).id;
+    doc.execute(Command::import_parts(&lib, &[part]).unwrap()).unwrap();
+    let part = doc.project().library.parts.iter().find(|p| p.name == name).unwrap().id;
+    for x in [0.0, 50.0] {
+        let (pos, rotation) = (Point::mm(x, 0.0), Angle::ZERO);
+        let none = (None, None, None, None);
+        let (variant, sheet, refdes, value) = none;
+        doc.execute(Command::PlacePart { part, variant, sheet, pos, rotation, mirror: false, refdes, value }).unwrap();
+    }
+    let ids = doc.project().schematic.symbols.ids().map(ObjectId::Symbol).collect();
+    (doc, ids)
+}
+
+fn sims(doc: &Document) -> Vec<ComponentSim> {
+    doc.project().schematic.components.iter().map(|c| c.sim.clone()).collect()
+}
+
+#[test]
+fn sources_share_their_waveform() {
+    let (mut doc, ids) = two_of("VSource");
+    // One is a sine: only what both have is shared.
+    change(&mut doc, &ids[..1], "Waveform", choice("Sine"));
+    assert_eq!(value(&mut doc, &ids, "Waveform"), None, "mixed");
+    assert!(find(&mut doc, &ids, "Frequency").is_none());
+    change(&mut doc, &ids, "Waveform", choice("Sine"));
+    change(&mut doc, &ids, "Frequency", Value::Si(Some(50.0)));
+    for s in sims(&doc) {
+        let Some(Source { waveform: Waveform::Sine { frequency, .. }, .. }) = s.source else { panic!() };
+        assert_eq!(frequency, 50.0);
+    }
+    // The rest of the waveform kinds: every row sets both.
+    for kind in ["DC", "Sine", "Pulse", "Exponential", "Piecewise linear"] {
+        if value(&mut doc, &ids, "Waveform") != Some(choice(kind)) {
+            change(&mut doc, &ids, "Waveform", choice(kind));
+        }
+        change(&mut doc, &ids, "AC magnitude", Value::Si(Some(1.0)));
+        for row in rows(&mut doc, &ids).into_iter().filter(|r| r.section == Section::Simulation) {
+            if matches!(&*row.label, "Waveform" | "Points") {
+                continue;
+            }
+            let new = another(&row);
+            let commands = set(doc.parts().0, &ids, &row, &new).unwrap();
+            assert_eq!(commands.len(), 1, "{kind}: {}", row.label);
+            doc.parts().0.execute_commands(commands).unwrap();
+            assert!(rows(&mut doc, &ids).iter().any(|r| r.label == row.label && r.value.as_ref() == Some(&new)));
+            doc.undo();
+        }
+    }
+    // Points that don't parse are refused.
+    let row = find(&mut doc, &ids, "Points").unwrap();
+    assert!(set(doc.parts().0, &ids, &row, &text("1m 5, 0 0")).is_err());
+    change(&mut doc, &ids, "Points", text("0 0, 1m 5"));
+    let points = vec![(0.0, 0.0), (1e-3, 5.0)];
+    let want = Waveform::Pwl { points, repeat: false };
+    assert!(sims(&doc).iter().all(|s| s.source.as_ref().unwrap().waveform == want));
+}
+
+#[test]
+fn model_parameters_are_shared_overrides() {
+    let mut doc = amp();
+    let ids = symbols(&doc, &["D1", "D2"]);
+    let row = rows(&mut doc, &ids).into_iter().find(|r| r.section == Section::SimParameters).unwrap();
+    let Editor::Text { hint, .. } = &row.editor else { panic!("{row:?}") };
+    assert!(!hint.is_empty(), "the part's value");
+    let name = row.label.to_string();
+    change(&mut doc, &ids, &name, text("1.5"));
+    assert_eq!(sims(&doc).iter().filter(|s| s.params.get(&name).is_some_and(|v| v == "1.5")).count(), 2);
+    change(&mut doc, &ids, &name, text(" "));
+    assert!(sims(&doc).iter().all(|s| !s.params.contains_key(&name)), "empty: no override");
+    // Another one, added to both.
+    change(&mut doc, &ids, "Override another parameter", text("XYZ"));
+    assert_eq!(value(&mut doc, &ids, "XYZ"), Some(text("0")));
+    // A transistor has none of them in common but can be excluded with the diodes.
+    let other = symbols(&doc, &["D1", "Q1"]);
+    assert!(find(&mut doc, &other, "XYZ").is_none());
+    change(&mut doc, &other, "Exclude", Value::Flag(true));
+    assert_eq!(sims(&doc).iter().filter(|s| s.exclude).count(), 2);
+}
+
+#[test]
+fn switches_share_state_and_toggle_time() {
+    let name = model::builtin::builtin_library()
+        .parts
+        .iter()
+        .find(|p| p.sim.as_ref().is_some_and(|m| m.can_toggle()))
+        .unwrap()
+        .name
+        .clone();
+    let (mut doc, ids) = two_of(&name);
+    change(&mut doc, &ids, "Toggles at", Value::Si(Some(0.01)));
+    let row = find(&mut doc, &ids, "Initial state").unwrap();
+    let before = sims(&doc);
+    change(&mut doc, &ids, "Initial state", another(&row));
+    assert!(sims(&doc).iter().zip(&before).all(|(a, b)| a != b));
+    change(&mut doc, &ids, "Initial state", row.first);
+    change(&mut doc, &ids, "Toggles at", Value::Si(None));
+    assert!(sims(&doc).iter().all(ComponentSim::is_default), "the part's defaults are no override");
 }

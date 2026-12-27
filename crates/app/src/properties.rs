@@ -22,8 +22,12 @@ pub struct Properties {
     group: Option<u64>,
     /// A grouped widget is being dragged or edited this frame.
     active: bool,
-    sim: crate::sim_form::ComponentForm,
+    si: crate::fields::SiFields,
+    /// The name typed for [`Editor::Add`].
+    new_name: String,
     form: Option<Form>,
+    /// The last value that couldn't be set: of which objects and row, and why.
+    refused: Option<(Vec<ObjectId>, Row, String)>,
 }
 
 /// The rows last shown, and what they were made from.
@@ -80,55 +84,107 @@ impl Properties {
         // Not while dragging a value of ours: it has to show.
         let dragging = self.group.is_none() && ui.input(|i| i.pointer.any_down());
         let rows = self.rows(cx.doc, ids, dragging);
+        let of = |section, of_parts| rows.iter().filter(move |r: &&Row| r.section == section && r.of_parts == of_parts);
         let mut change = None;
-        for section in Section::ALL {
-            let mut own = rows.iter().filter(|r| r.section == section && !r.of_parts).peekable();
-            // An object with nothing to edit may still have a net.
-            if own.peek().is_none() && !(section == Section::Main && single.is_some()) {
-                continue;
-            }
-            match section {
-                Section::Main if single.is_none() => crate::fields::section(
-                    ui,
-                    "Shared properties",
-                    Some(
-                        "What all the selected objects have. A change sets it on all of them; \"mixed\": their values differ.",
-                    ),
-                ),
-                Section::Main => {}
-                Section::Page => crate::fields::section(ui, "Page", None),
-                Section::TitleBlock => crate::fields::section_note(ui, "Title block", "all sheets"),
+        // An object with nothing to edit may still have a net.
+        if single.is_some() || of(Section::Main, false).next().is_some() {
+            if single.is_none() {
+                let info = "What all the selected objects have. A change sets it on all of them; \"mixed\": their values differ.";
+                crate::fields::section(ui, "Shared properties", Some(info));
             }
             grid(ui, |ui| {
-                for row in own {
-                    change = self.row(ui, ids, row).map(|v| (row, v)).or(change.take());
-                }
-                if let (Section::Main, Some(o)) = (section, &single) {
+                self.draw(ui, ids, of(Section::Main, false), &mut change);
+                if let Some(o) = &single {
                     nets(ui, cx.doc, o);
                 }
             });
         }
-        let mut of_parts = rows.iter().filter(|r| r.of_parts).peekable();
-        if of_parts.peek().is_some() {
-            crate::fields::section(
-                ui,
-                "Parts",
-                Some("What the selected parts share. A change sets it on all of them, not on the other objects."),
-            );
-            grid(ui, |ui| {
-                for row in of_parts {
-                    change = self.row(ui, ids, row).map(|v| (row, v)).or(change.take());
-                }
-            });
+        for section in [Section::Page, Section::TitleBlock] {
+            if of(section, false).next().is_none() {
+                continue;
+            }
+            match section {
+                Section::Page => crate::fields::section(ui, "Page", None),
+                _ => crate::fields::section_note(ui, "Title block", "all sheets"),
+            }
+            grid(ui, |ui| self.draw(ui, ids, of(section, false), &mut change));
         }
+        if of(Section::Main, true).next().is_some() {
+            let info = "What the selected parts share. A change sets it on all of them, not on the other objects.";
+            crate::fields::section(ui, "Parts", Some(info));
+            grid(ui, |ui| self.draw(ui, ids, of(Section::Main, true), &mut change));
+        }
+        self.simulation(ui, cx, ids, &rows, single.as_ref(), &mut change);
         if let Some((row, value)) = change {
-            let commands = view::props::set(cx.doc, ids, row, &value);
-            self.run(cx, commands, is_drag(&value));
+            match view::props::set(cx.doc, ids, &row, &value) {
+                Ok(commands) => {
+                    self.refused = None;
+                    self.run(cx, commands, is_drag(&value));
+                }
+                Err(why) => self.refused = Some((ids.to_vec(), row, why)),
+            }
         }
-        match single {
-            Some(o) => self.details(ui, cx, o),
-            None => exclude_many(ui, cx, ids),
+        if let Some(o) = single {
+            self.details(ui, cx, o);
         }
+    }
+
+    /// Draw `rows` into a grid; an edit goes to `change`.
+    fn draw<'a>(
+        &mut self,
+        ui: &mut egui::Ui,
+        ids: &[ObjectId],
+        rows: impl Iterator<Item = &'a Row>,
+        change: &mut Option<(Row, Value)>,
+    ) {
+        for row in rows {
+            if let Some(v) = self.row(ui, ids, row) {
+                *change = Some((row.clone(), v));
+            }
+        }
+    }
+
+    /// The simulation settings: a section closed at first, for symbols only.
+    fn simulation(
+        &mut self,
+        ui: &mut egui::Ui,
+        cx: &Ctx,
+        ids: &[ObjectId],
+        rows: &[Row],
+        single: Option<&Object>,
+        change: &mut Option<(Row, Value)>,
+    ) {
+        let project = cx.doc.project();
+        let of = |section| rows.iter().filter(move |r: &&Row| r.section == section);
+        let component = match single {
+            Some(Object::Symbol(s)) => project.schematic.components.get(s.component),
+            _ => None,
+        };
+        let note = match component {
+            Some(c) => crate::sim_form::note(project, c),
+            None if of(Section::Simulation).next().is_none() => return,
+            None => {
+                let excluded =
+                    of(Section::Simulation).any(|r| r.label == "Exclude" && r.value == Some(Value::Flag(true)));
+                if excluded { "excluded".into() } else { String::new() }
+            }
+        };
+        crate::fields::collapsing_note(ui, "Simulation", &note, "sim_component", false, |ui| {
+            grid(ui, |ui| self.draw(ui, ids, of(Section::Simulation), change));
+            if let Some(c) = component {
+                crate::sim_form::details(ui, project, c);
+            }
+            let is_add = |r: &&Row| matches!(r.editor, Editor::Add { .. });
+            if of(Section::SimParameters).any(|r| !is_add(&r)) {
+                crate::fields::hint(ui, "Parameters (empty: the part's value)");
+                grid(ui, |ui| self.draw(ui, ids, of(Section::SimParameters).filter(|r| !is_add(r)), change));
+            }
+            for row in of(Section::SimParameters).filter(is_add) {
+                if let Some(v) = self.editor(ui, ids, row) {
+                    *change = Some((row.clone(), v));
+                }
+            }
+        });
     }
 
     /// Run the commands of one edit as one undo step; a drag's edits are one, too.
@@ -153,7 +209,7 @@ impl Properties {
     /// Draw a property; returns its new value.
     fn row(&mut self, ui: &mut egui::Ui, ids: &[ObjectId], row: &Row) -> Option<Value> {
         // The top line of a multi-line field, else the middle.
-        if let Editor::Text { multiline: true } = row.editor {
+        if let Editor::Text { multiline: true, .. } = row.editor {
             crate::fields::label_top(ui, &row.label);
         } else {
             label(ui, &row.label);
@@ -167,6 +223,11 @@ impl Properties {
             }
         };
         ui.end_row();
+        if let Some((_, _, why)) = self.refused.as_ref().filter(|(at, r, _)| at == ids && r.label == row.label) {
+            ui.label("");
+            ui.label(RichText::new(why).color(theme::error()));
+            ui.end_row();
+        }
         value
     }
 
@@ -183,11 +244,11 @@ impl Properties {
                 ui.label(text);
                 None
             }
-            (Editor::Text { multiline }, _) => {
+            (Editor::Text { multiline, hint }, _) => {
                 // Keyed by the selection: an edit never lands on another one.
                 let id = ui.make_persistent_id((ids, salt));
                 let (current, hint) = match &row.value {
-                    Some(Value::Text(t)) => (t.as_str(), ""),
+                    Some(Value::Text(t)) => (t.as_str(), hint.as_str()),
                     _ => ("", "mixed"),
                 };
                 crate::fields::committed(ui, id, current, *multiline, |e| {
@@ -292,6 +353,33 @@ impl Properties {
                 let value = if let Some(Value::Dir(d)) = row.value { Some(d) } else { None };
                 crate::sch_ui::entry_dir_picker(ui, value).map(Value::Dir)
             }
+            (Editor::Si { unit, empty }, _) => {
+                let (value, hint) = match row.value {
+                    Some(Value::Si(v)) => (v, *empty),
+                    _ => (None, "mixed"),
+                };
+                self.si.field(ui, (ids, salt), value, unit, hint).map(Value::Si)
+            }
+            (Editor::Add { taken }, _) => {
+                let mut added = None;
+                // The button first (right to left), the field filling what's left.
+                let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+                ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let name = self.new_name.trim().to_string();
+                    let ok = !name.is_empty() && !taken.iter().any(|t| t.eq_ignore_ascii_case(&name));
+                    let add = ui.add_enabled(ok, egui::Button::new("Add")).clicked();
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut self.new_name)
+                            .hint_text(&*row.label)
+                            .desired_width(ui.available_width()),
+                    );
+                    if add || (ok && crate::fields::entered(ui, &r)) {
+                        self.new_name.clear();
+                        added = Some(Value::Text(name));
+                    }
+                });
+                added
+            }
             // `view::props` pairs each editor with its kind of value.
             (Editor::Length { .. } | Editor::Rule { .. } | Editor::Number { .. } | Editor::Point, _) => None,
         }
@@ -309,10 +397,7 @@ impl Properties {
     fn details(&mut self, ui: &mut egui::Ui, cx: &mut Ctx, object: Object) {
         match object {
             Object::Symbol(s) => {
-                let Some(c) = cx.doc.project().schematic.components.get(s.component).cloned() else { return };
-                if let Some(new) = self.sim.ui(ui, cx.doc.project(), &c) {
-                    self.update(cx, Object::Component(new));
-                }
+                let Some(c) = cx.doc.project().schematic.components.get(s.component) else { return };
                 pin_table(ui, cx.doc, Some(s.id), c.id);
             }
             Object::Footprint(f) => {
@@ -364,7 +449,7 @@ const MAX_LENGTH: Coord = 1_000_000_000_000;
 fn is_drag(value: &Value) -> bool {
     match value {
         Value::Length(_) | Value::Number(_) | Value::Angle(_) | Value::Point(_) | Value::Rule(Some(_)) => true,
-        Value::Text(_) | Value::Flag(_) | Value::Choice(_) | Value::Rule(None) | Value::Dir(_) => false,
+        Value::Text(_) | Value::Flag(_) | Value::Choice(_) | Value::Rule(None) | Value::Dir(_) | Value::Si(_) => false,
     }
 }
 
@@ -646,52 +731,6 @@ fn multiple(ui: &mut egui::Ui, ids: &[ObjectId]) {
     });
     ui.add_space(6.0);
     ui.label(RichText::new("R rotate · X mirror · F flip · Del delete").color(theme::text_dim()));
-}
-
-/// "Exclude from simulation" for several selected symbols (all of them simulated):
-/// ticked when all are excluded; one command sets them all.
-fn exclude_many(ui: &mut egui::Ui, cx: &mut Ctx, ids: &[ObjectId]) {
-    let p = cx.doc.project();
-    let mut comps: Vec<Component> = Vec::new();
-    for id in ids {
-        let ObjectId::Symbol(s) = id else { return };
-        let Some(c) = p.schematic.symbols.get(*s).and_then(|s| p.schematic.components.get(s.component)) else { return };
-        let simulated = p
-            .library
-            .parts
-            .get(c.part)
-            .and_then(|part| part.sim.as_ref())
-            .is_some_and(|m| m.device != SimDevice::Ignore);
-        if !simulated {
-            return;
-        }
-        if !comps.iter().any(|x| x.id == c.id) {
-            comps.push(c.clone());
-        }
-    }
-    let mut all = comps.iter().all(|c| c.sim.exclude);
-    let note = if all { "excluded" } else { "" };
-    let mut changed = false;
-    // Closed at first, like a single component's (shares its open state).
-    crate::fields::collapsing_note(ui, "Simulation", note, "sim_component", false, |ui| {
-        grid(ui, |ui| {
-            changed = crate::fields::check_row(ui, "Exclude", &mut all)
-                .on_hover_text("Left out of the netlist, as if they weren't there")
-                .changed();
-        });
-    });
-    if changed {
-        let objects = comps
-            .into_iter()
-            .map(|mut c| {
-                c.sim.exclude = all;
-                Object::Component(c)
-            })
-            .collect();
-        if let Err(e) = cx.doc.execute(Command::Update { objects }) {
-            *cx.message = Some(e.to_string());
-        }
-    }
 }
 
 /// Project statistics (Overview panel), by area. Counts of problems show in the warning

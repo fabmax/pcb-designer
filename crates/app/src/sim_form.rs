@@ -1,9 +1,9 @@
 //! Simulation forms: a part's model (the part form's Simulation section) and a
-//! component's simulation settings in Properties (exclude, parameter overrides, a
-//! source's waveform).
+//! component's simulation settings in Properties show besides their rows ([`view::props`]).
 
 use egui::RichText;
 use model::*;
+use view::props::sim::{source_unit, switch_states};
 
 use crate::fields::{self, Fields, hint, label};
 use crate::theme;
@@ -365,15 +365,6 @@ fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
 
-/// A switch's two states by its `state`: on/off, or a changeover's throw (three ports).
-fn switch_states(model: &SimModel) -> [&'static str; 2] {
-    let ports = match &model.device {
-        SimDevice::Subckt { text } => SubcktHeader::parse(text).map_or(0, |h| h.ports.len()),
-        _ => 0,
-    };
-    if ports == 3 { ["COM to A", "COM to B"] } else { ["Open", "Closed"] }
-}
-
 /// "closed", "open, closes at 10 ms", "COM to B, to A at 5 ms".
 fn switch_note(model: &SimModel, sim: &ComponentSim) -> String {
     let names = switch_states(model);
@@ -393,303 +384,46 @@ fn switch_note(model: &SimModel, sim: &ComponentSim) -> String {
     }
 }
 
-/// The Simulation rows of a component in Properties.
-#[derive(Default)]
-pub struct ComponentForm {
-    fields: Fields,
-    si: fields::SiFields,
-    new_param: String,
-    /// The PWL text typed last didn't parse.
-    bad_pwl: bool,
+/// What a component's simulation settings come to, for the header of their (usually
+/// closed) section in Properties.
+pub fn note(project: &Project, c: &Component) -> String {
+    let model = project.library.parts.get(c.part).and_then(|p| p.sim.as_ref());
+    match model {
+        None => "no model".to_string(),
+        Some(m) if m.device == SimDevice::Ignore => "not simulated".to_string(),
+        _ if c.sim.exclude => "excluded".to_string(),
+        Some(m) if m.control() == Some(SimControl::Switch) => switch_note(m, &c.sim),
+        Some(m) => match (source_unit(m), c.sim.params.len()) {
+            (Some(unit), _) => c.sim.source.clone().unwrap_or_default().describe(unit),
+            (None, 0) => String::new(),
+            (None, 1) => "1 override".to_string(),
+            (None, n) => format!("{n} overrides"),
+        },
+    }
 }
 
-impl ComponentForm {
-    /// Exclude, parameter overrides and a source's waveform. Returns the changed
-    /// component.
-    pub fn ui(&mut self, ui: &mut egui::Ui, project: &Project, c: &Component) -> Option<Component> {
-        let part = project.library.parts.get(c.part)?;
-        let unit = |m: &SimModel| if m.device == SimDevice::VoltageSource { "V" } else { "A" };
-        // What's inside, for the header of the (usually closed) section.
-        let note = match &part.sim {
-            None => "no model".to_string(),
-            Some(m) if m.device == SimDevice::Ignore => "not simulated".to_string(),
-            _ if c.sim.exclude => "excluded".to_string(),
-            Some(m) if matches!(m.device, SimDevice::VoltageSource | SimDevice::CurrentSource) => {
-                c.sim.source.clone().unwrap_or_default().describe(unit(m))
-            }
-            Some(m) if m.control() == Some(SimControl::Switch) => switch_note(m, &c.sim),
-            _ => match c.sim.params.len() {
-                0 => String::new(),
-                1 => "1 override".to_string(),
-                n => format!("{n} overrides"),
-            },
-        };
-        let mut out = None;
-        fields::collapsing_note(ui, "Simulation", &note, "sim_component", false, |ui| {
-            out = self.body(ui, part, c, unit);
-        });
-        out
-    }
-
-    fn body(
-        &mut self,
-        ui: &mut egui::Ui,
-        part: &Part,
-        c: &Component,
-        unit: impl Fn(&SimModel) -> &'static str,
-    ) -> Option<Component> {
-        let mut new = c.clone();
-        let Some(model) = &part.sim else {
-            hint(ui, "No model: edit the part to add one. Left out of simulations, with a warning.");
-            return None;
-        };
-        if model.device == SimDevice::Ignore {
-            hint(ui, "Not simulated (the part's model says so).");
-            return None;
-        }
-        fields::grid(ui, ("sim_exclude", c.id), |ui| {
-            fields::check_row(ui, "Exclude", &mut new.sim.exclude)
-                .on_hover_text("Left out of the netlist, as if it weren't there");
-        });
-        match &model.device {
-            SimDevice::VoltageSource | SimDevice::CurrentSource => {
-                let source = new.sim.source.get_or_insert_with(Source::default);
-                self.source_ui(ui, c.id, source, unit(model));
-                // Looking at a part that has no source yet doesn't give it one.
-                if c.sim.source.is_none() && new.sim.source == Some(Source::default()) {
-                    new.sim.source = None;
-                }
-            }
-            SimDevice::Subckt { .. } if model.control() == Some(SimControl::Switch) => {
-                self.switch_ui(ui, c.id, model, &mut new.sim);
-                self.overrides_ui(ui, c.id, model, &mut new.sim.params, &[SimControl::Switch.param(), TOGGLE]);
-            }
-            SimDevice::Primitive { .. } | SimDevice::Subckt { .. } | SimDevice::Spice { .. } => {
-                self.overrides_ui(ui, c.id, model, &mut new.sim.params, &[]);
-            }
-            _ => {}
-        }
-        (new != *c).then_some(new)
-    }
-
-    /// A switch's state and the time of a transient it toggles at (empty: never).
-    fn switch_ui(&mut self, ui: &mut egui::Ui, id: Id, model: &SimModel, sim: &mut ComponentSim) {
-        let key = SimControl::Switch.param();
-        let state = model.control_value(SimControl::Switch, sim);
-        let toggle = model.toggle_time(sim);
-        let can_toggle = model.can_toggle();
-        let names = switch_states(model);
-        fields::grid(ui, ("sim_switch", id), |ui| {
-            label(ui, if toggle.is_some() { "Initial state" } else { "State" });
-            let options = [(0u8, names[0].to_string()), (1u8, names[1].to_string())];
-            if let Some(v) = fields::combo(ui, ("sim_switch_state", id), &(state as u8), &options) {
-                let text = SimControl::Switch.format(v as f64);
-                // The part's default is no override.
-                if model.params.get(key).is_some_and(|d| SimControl::Switch.format(si::parse(d).unwrap_or(0.0)) == text)
-                {
-                    sim.params.remove(key);
-                } else {
-                    sim.params.insert(key.into(), text);
-                }
-            }
-            ui.end_row();
-            if can_toggle {
-                label(ui, "Toggles at");
-                let r = self.si.field(ui, ("sim_switch_toggle", id), toggle, "s", "never");
-                if let Some(t) = r {
-                    match t.filter(|t| *t > 0.0) {
-                        Some(t) => sim.params.insert(TOGGLE.into(), si::spice(t)),
-                        None => sim.params.remove(TOGGLE),
-                    };
-                }
-                ui.end_row();
-            }
-        });
-        if !can_toggle {
-            hint(ui, "This model can't toggle during a run (a built-in switch: update the part from its library).");
-        } else if toggle.is_some() {
-            hint(ui, &format!("In a transient: {}. Other analyses use the initial state.", switch_note(model, sim)));
-        }
-    }
-
-    /// Overrides of the model's parameters: a row per parameter of the part's model (and
-    /// of a primitive's card) with the part's value as the hint; empty is no override.
-    /// `skip`: parameters with rows of their own.
-    fn overrides_ui(
-        &mut self,
-        ui: &mut egui::Ui,
-        id: Id,
-        model: &SimModel,
-        params: &mut std::collections::BTreeMap<String, String>,
-        skip: &[&str],
-    ) {
-        let mut names: Vec<(String, String)> = Vec::new();
-        let mut add = |k: &str, v: &str| {
-            if !skip.iter().any(|s| s.eq_ignore_ascii_case(k)) && !names.iter().any(|(n, _)| n.eq_ignore_ascii_case(k))
-            {
-                names.push((k.to_string(), v.to_string()));
-            }
-        };
-        for (k, v) in &model.params {
-            add(k, v);
-        }
-        if let SimDevice::Primitive { model, .. } = &model.device
-            && let Some(card) = ModelCard::parse(model)
-        {
-            for (k, v) in &card.params {
-                if let Some(v) = v {
-                    add(k, v);
-                }
-            }
-        }
-        for k in params.keys() {
-            add(k, "");
-        }
-        if !names.is_empty() {
-            hint(ui, "Parameters (empty: the part's value)");
-            fields::grid(ui, ("sim_overrides", id), |ui| {
-                for (k, part_value) in &names {
-                    label(ui, k);
-                    let current = params.get(k).cloned().unwrap_or_default();
-                    if let Some(v) =
-                        self.fields.text_hint(ui, ("sim_override", id, k.as_str()), &current, 160.0, part_value)
-                    {
-                        if v.trim().is_empty() {
-                            params.remove(k);
-                        } else {
-                            params.insert(k.clone(), v.trim().to_string());
-                        }
-                    }
-                    ui.end_row();
-                }
-            });
-        }
-        // The button first (right to left), the field filling what's left.
-        let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
-        ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let key = self.new_param.trim().to_string();
-            let taken = names.iter().any(|(n, _)| n.eq_ignore_ascii_case(&key));
-            let ok = !key.is_empty() && !taken;
-            let add = ui.add_enabled(ok, egui::Button::new("Add")).clicked();
-            let r = ui.add(
-                egui::TextEdit::singleline(&mut self.new_param)
-                    .hint_text("Override another parameter")
-                    .desired_width(ui.available_width()),
-            );
-            if add || (ok && fields::entered(ui, &r)) {
-                params.insert(key, "0".into());
-                self.new_param.clear();
-            }
-        });
-    }
-
-    /// A source's waveform: its kind, the fields of that kind, AC magnitude and phase,
-    /// and a preview.
-    fn source_ui(&mut self, ui: &mut egui::Ui, id: Id, s: &mut Source, unit: &str) {
-        let kinds: Vec<(&str, String)> = Waveform::KINDS.iter().map(|k| (*k, k.to_string())).collect();
-        fields::grid(ui, ("sim_source", id), |ui| {
-            label(ui, "Waveform");
-            if let Some(k) = fields::combo(ui, ("sim_wave", id), &s.waveform.label(), &kinds) {
-                s.waveform = s.waveform.with_kind(k);
-            }
-            ui.end_row();
-            let mut num = |ui: &mut egui::Ui, name: &str, v: &mut f64, u: &str| {
-                label(ui, name);
-                if let Some(Some(n)) = self.si.field(ui, ("sim_wave_field", id, name), Some(*v), u, "") {
-                    *v = n;
-                }
-                ui.end_row();
-            };
-            match &mut s.waveform {
-                Waveform::Dc { value } => num(ui, "Value", value, unit),
-                Waveform::Sine { offset, amplitude, frequency, delay, damping, phase } => {
-                    num(ui, "Offset", offset, unit);
-                    num(ui, "Amplitude", amplitude, unit);
-                    num(ui, "Frequency", frequency, "Hz");
-                    num(ui, "Delay", delay, "s");
-                    num(ui, "Damping (1/s)", damping, "");
-                    num(ui, "Phase", phase, "°");
-                }
-                Waveform::Pulse { low, high, delay, rise, fall, width, period } => {
-                    num(ui, "Low", low, unit);
-                    num(ui, "High", high, unit);
-                    num(ui, "Delay", delay, "s");
-                    num(ui, "Rise time", rise, "s");
-                    num(ui, "Fall time", fall, "s");
-                    num(ui, "Width", width, "s");
-                    num(ui, "Period", period, "s");
-                }
-                Waveform::Exp { v1, v2, delay1, tau1, delay2, tau2 } => {
-                    num(ui, "Initial", v1, unit);
-                    num(ui, "Pulsed", v2, unit);
-                    num(ui, "Rise delay", delay1, "s");
-                    num(ui, "Rise τ", tau1, "s");
-                    num(ui, "Fall delay", delay2, "s");
-                    num(ui, "Fall τ", tau2, "s");
-                }
-                Waveform::Pwl { points, repeat } => {
-                    label(ui, "Points");
-                    let text = pwl_text(points);
-                    if let Some(t) = self.fields.text_hint(ui, ("sim_pwl", id), &text, 240.0, "0 0, 1m 5, 2m 5") {
-                        match parse_pwl(&t) {
-                            Some(p) => {
-                                *points = p;
-                                self.bad_pwl = false;
-                            }
-                            None => self.bad_pwl = true,
-                        }
-                    }
-                    ui.end_row();
-                    label(ui, "");
-                    ui.checkbox(repeat, "Repeat");
-                    ui.end_row();
-                }
-            }
-            label(ui, "AC magnitude");
-            if let Some(Some(v)) = self.si.field(ui, ("sim_ac", id), Some(s.ac), unit, "") {
-                s.ac = v;
-            }
-            ui.end_row();
-            if s.ac != 0.0 {
-                label(ui, "AC phase");
-                if let Some(Some(v)) = self.si.field(ui, ("sim_ac_phase", id), Some(s.ac_phase), "°", "") {
-                    s.ac_phase = v;
-                }
-                ui.end_row();
-            }
-        });
-        if let Waveform::Pwl { .. } = s.waveform {
-            if self.bad_pwl {
-                ui.label(RichText::new("Not applied: pairs of time and value, times increasing").color(theme::error()));
-            }
+/// Hints about one component's simulation settings and a preview of its waveform.
+pub fn details(ui: &mut egui::Ui, project: &Project, c: &Component) {
+    let Some(model) = project.library.parts.get(c.part).and_then(|p| p.sim.as_ref()) else {
+        hint(ui, "No model: edit the part to add one. Left out of simulations, with a warning.");
+        return;
+    };
+    if model.device == SimDevice::Ignore {
+        hint(ui, "Not simulated (the part's model says so).");
+    } else if let Some(unit) = source_unit(model) {
+        let source = c.sim.source.clone().unwrap_or_default();
+        if let Waveform::Pwl { .. } = source.waveform {
             hint(ui, "Time and value pairs, separated by commas: 0 0, 1m 5, 2m 5.");
         }
-        preview(ui, &s.waveform, unit);
-    }
-}
-
-/// PWL points as "t v, t v" with SI prefixes.
-fn pwl_text(points: &[(f64, f64)]) -> String {
-    points.iter().map(|(t, v)| format!("{} {}", si_short(*t), si_short(*v))).collect::<Vec<_>>().join(", ")
-}
-
-/// A number with an SI prefix and no unit or space ("1m", "2.5k", "0").
-fn si_short(v: f64) -> String {
-    si::format(v, "").replace(' ', "")
-}
-
-/// "0 0, 1m 5, 2m 5" → points; `None` if a pair doesn't parse or times go back.
-pub fn parse_pwl(text: &str) -> Option<Vec<(f64, f64)>> {
-    let mut out = Vec::new();
-    for pair in text.split([',', ';']).map(str::trim).filter(|p| !p.is_empty()) {
-        let mut it = pair.split_whitespace();
-        let (t, v) = (si::parse(it.next()?)?, si::parse(it.next()?)?);
-        if it.next().is_some() || out.last().is_some_and(|&(last, _)| t <= last) {
-            return None;
+        preview(ui, &source.waveform, unit);
+    } else if model.control() == Some(SimControl::Switch) {
+        if !model.can_toggle() {
+            hint(ui, "This model can't toggle during a run (a built-in switch: update the part from its library).");
+        } else if model.toggle_time(&c.sim).is_some() {
+            let note = switch_note(model, &c.sim);
+            hint(ui, &format!("In a transient: {note}. Other analyses use the initial state."));
         }
-        out.push((t, v));
     }
-    (!out.is_empty()).then_some(out)
 }
 
 /// A small plot of the waveform over its preview span.
@@ -736,19 +470,4 @@ fn preview(ui: &mut egui::Ui, w: &Waveform, unit: &str) {
         font,
         dim,
     );
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pwl_points_as_text() {
-        let p = parse_pwl("0 0, 1m 5; 2.5m 5").unwrap();
-        assert_eq!(p, vec![(0.0, 0.0), (1e-3, 5.0), (2.5e-3, 5.0)]);
-        assert_eq!(parse_pwl(&pwl_text(&p)), Some(p));
-        assert_eq!(parse_pwl("0 0, 0 1"), None, "times must increase");
-        assert_eq!(parse_pwl("0"), None);
-        assert_eq!(parse_pwl(""), None);
-    }
 }

@@ -86,6 +86,7 @@ a capacitor) offer the footprints that have the same name in all of them. With o
 objects such as wires selected too, what the parts share is under **Parts** and changes
 only the parts. Left out are positions (one position would stack the objects on top of
 each other), references and sheet names, which are unique.
+Simulation settings are shared by parts with the same kind of model.
 
 The symbol and footprint editors do the same for the selected elements: drawings and
 texts as above (plus a footprint drawing's layer and side), pins (type, length, Show pin

@@ -25,10 +25,10 @@ pub enum Section {
     Page,
     /// The project's title block, the same on all sheets.
     TitleBlock,
-}
-
-impl Section {
-    pub const ALL: [Section; 3] = [Section::Main, Section::Page, Section::TitleBlock];
+    /// The component's simulation settings.
+    Simulation,
+    /// Its overrides of the model's parameters.
+    SimParameters,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -44,6 +44,8 @@ pub enum Value {
     /// A length of its own, or the design rule's (`None`).
     Rule(Option<Coord>),
     Dir(EntryDir),
+    /// A number with an SI prefix; `None`: not set.
+    Si(Option<f64>),
 }
 
 /// How a row's value is edited.
@@ -53,6 +55,8 @@ pub enum Editor {
     Info,
     Text {
         multiline: bool,
+        /// Shown in the empty field.
+        hint: String,
     },
     Length {
         min: Coord,
@@ -83,6 +87,16 @@ pub enum Editor {
         min: Coord,
     },
     EntryDir,
+    /// A number with an SI prefix and this unit. `empty` is the hint of a value that need
+    /// not be set (empty: it must be).
+    Si {
+        unit: &'static str,
+        empty: &'static str,
+    },
+    /// A name to add, other than the ones taken.
+    Add {
+        taken: Vec<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,7 +128,12 @@ pub struct Row {
 impl Row {
     /// Whether this is the same property as `other`, of another object.
     fn same(&self, other: &Row) -> bool {
-        let text = |e: &Editor| if let Editor::Flag { text } = e { text.clone() } else { String::new() };
+        // What tells rows of one label apart: a check box's text, volts and amperes.
+        let text = |e: &Editor| match e {
+            Editor::Flag { text } => text.clone(),
+            Editor::Si { unit, .. } => unit.to_string(),
+            _ => String::new(),
+        };
         self.section == other.section
             && self.label == other.label
             && self.nth == other.nth
@@ -146,6 +165,15 @@ impl Row {
             // Quarter turns suit both.
             (Editor::Turns(a), Editor::Angle) => *a = DEGREES,
             (e @ Editor::Angle, Editor::Turns(_)) => *e = Editor::Turns(DEGREES),
+            (Editor::Text { hint: a, .. }, Editor::Text { hint: b, .. }) => {
+                if a != b {
+                    a.clear();
+                }
+            }
+            (Editor::Add { taken }, Editor::Add { taken: theirs }) => {
+                let more: Vec<String> = theirs.iter().filter(|t| !taken.contains(t)).cloned().collect();
+                taken.extend(more);
+            }
             (a, b) if std::mem::discriminant(a) == std::mem::discriminant(b) => {}
             _ => return false,
         }
@@ -170,6 +198,8 @@ pub struct Edits<'a> {
     index: HashMap<ObjectId, usize>,
     title_block: Option<TitleBlock>,
     commands: Vec<Command>,
+    /// Why the value can't be set.
+    error: Option<String>,
 }
 
 impl Edits<'_> {
@@ -217,6 +247,13 @@ impl Own {
     fn tip(&mut self, tip: &'static str) -> &mut Own {
         self.row.tip = Some(tip);
         self
+    }
+
+    /// What a text field shows while empty.
+    fn hint(&mut self, text: String) {
+        if let Editor::Text { hint, .. } = &mut self.row.editor {
+            *hint = text;
+        }
     }
 
     fn disabled(&mut self, why: Option<&'static str>) -> &mut Own {
@@ -322,8 +359,8 @@ pub fn form(doc: &DocCore, ids: &[ObjectId]) -> Vec<Row> {
 }
 
 /// Set the property `row` of all of `ids` to `value`: the commands to run as one step
-/// (none when nothing changes).
-pub fn set(doc: &DocCore, ids: &[ObjectId], row: &Row, value: &Value) -> Vec<Command> {
+/// (none when nothing changes), or why it can't be set.
+pub fn set(doc: &DocCore, ids: &[ObjectId], row: &Row, value: &Value) -> Result<Vec<Command>, String> {
     let ids = counted(doc.project(), ids);
     let scope = Scope::new(doc, &ids);
     let mut edits = Edits {
@@ -332,6 +369,7 @@ pub fn set(doc: &DocCore, ids: &[ObjectId], row: &Row, value: &Value) -> Vec<Com
         index: HashMap::new(),
         title_block: None,
         commands: Vec::new(),
+        error: None,
     };
     for &id in ids.iter().filter(|id| !row.of_parts || is_part(id)) {
         let own = scope.rows(id).into_iter().find(|o| o.row.same(row));
@@ -339,7 +377,10 @@ pub fn set(doc: &DocCore, ids: &[ObjectId], row: &Row, value: &Value) -> Vec<Com
             set(&mut edits, value);
         }
     }
-    edits.finish()
+    match edits.error.take() {
+        Some(e) => Err(e),
+        None => Ok(edits.finish()),
+    }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -356,6 +397,9 @@ macro_rules! on {
         }
     }};
 }
+
+// Below the macro it uses.
+pub mod sim;
 
 /// Collects the rows of one object.
 struct Rows<'a> {
@@ -433,7 +477,7 @@ impl Rows<'_> {
                 set(e, v.clone());
             }
         });
-        self.push(label, Editor::Text { multiline }, Value::Text(v.into()), Some(set))
+        self.push(label, Editor::Text { multiline, hint: String::new() }, Value::Text(v.into()), Some(set))
     }
 
     fn length(
@@ -705,6 +749,12 @@ impl Rows<'_> {
         self.angle(s.rotation, Editor::Turns(DEGREES), on!(Symbol s.id, |o, v| o.rotation = v));
         self.flag("Mirrored", s.mirror, on!(Symbol s.id, |o, v| o.mirror = v));
         self.text_visibility(s.id);
+        let p = self.scope.project;
+        if let Some(c) = p.schematic.components.get(s.component)
+            && let Some(part) = p.library.parts.get(c.part)
+        {
+            self.simulation(c, part);
+        }
     }
 
     fn footprint(&mut self, f: &FootprintInstance) {

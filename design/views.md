@@ -353,6 +353,9 @@ symbols once), so an edit is one undo step.
   would delete the footprint). Layers are matched by id.
 - A setter that is more than a field pushes a `Command` (`Edits::commands`: `FlipSide`,
   `SetComponent` for the reference) or uses `Edits::title_block`.
+- Simulation settings (`props::sim`) are shared by parts that have the same ones: volts
+  and amperes, or a switch's Open and COM to A, aren't the same. A setter refuses a value
+  (piecewise linear points) through `Edits::error`.
 - With parts and other objects selected, the parts' shared rows follow as
   `Row::of_parts` (the panel's Parts section), and `set` leaves the others alone.
 - Reference and value texts whose owner is selected too don't count (else a part and its
@@ -395,6 +398,10 @@ widths and heights, `Back` only for SMD, `Rotation`), footprint drawings and tex
 ## Later
 
 Things decided to do later. Remove an entry when it's done; add what a change defers.
+
+**Properties**
+- One list of properties for one and several library elements, as for the objects of a
+  project (`view::multi` and the forms in `library.rs` are two lists).
 
 **Schematic**
 - KiCad import gaps (counted in the import report today): schematic graphics, images,
