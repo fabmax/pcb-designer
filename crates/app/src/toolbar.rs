@@ -451,13 +451,6 @@ pub fn grid_menu(
     ui.checkbox(&mut background.show_grid, "Show grid");
 }
 
-/// A grid of `kind` rounded for the active unit (0.5 mm → 25 mil, not 19.69 mil), after
-/// the unit changed.
-pub fn round_grid(grid: &mut Coord, background: &mut Background, kind: GridKind) {
-    *grid = kind.nearest_preset(*grid, units::unit());
-    background.grid = Unit::Mm.value(*grid) as f32;
-}
-
 /// The pointer's position (`cursor` in mm; `None`: the pointer is elsewhere), or while
 /// dragging the dragged object's or handle's (`dragged`), and the grid at the bottom
 /// right of `canvas`, in the active unit. Not interactive.

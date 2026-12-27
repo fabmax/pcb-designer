@@ -208,6 +208,8 @@ pub struct GerberPane {
     /// The fine grid (Shift held).
     pub fine: model::Coord,
     pub snap: bool,
+    /// The grid settings it has in common with the project (see `grid_memory`).
+    pub grid_seen: Option<crate::grid_memory::GridSettings>,
     /// The snapping keys held, set every frame.
     pub keys: view::SnapKeys,
     /// The Measure tool is on (else Select: hover readouts only).
@@ -224,6 +226,7 @@ impl Default for GerberPane {
             grid: model::mm(0.5),
             fine: model::mm(0.1),
             snap: true,
+            grid_seen: None,
             keys: view::SnapKeys::default(),
             measuring: false,
             measure: Measure::default(),

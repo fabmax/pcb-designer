@@ -134,7 +134,8 @@ pub struct Workspace {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<crate::settings::WindowState>,
     /// The tools' remembered style choices, by tool family (`schematic`, `board`,
-    /// `library`, `array_pads`, `array_pins`; see `view::tool_memory`).
+    /// `library`, `array_pads`, `array_pins`; see `view::tool_memory`), and
+    /// the editors' grids (`board_grid`, …; see `grid_memory`).
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub tools: std::collections::BTreeMap<String, serde_json::Value>,
     /// The project's other windows (tabs moved out of the first): each with its own

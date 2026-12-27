@@ -90,7 +90,7 @@ this file is what one window shows and how.
   cursor (`position()` of `SchPlacer`, `PcbPlacer`, `Placer`; only on the canvas under
   the pointer). Decimals per unit: `Unit::cursor_decimals`. A unit change
   (`units::set_unit` only, from the status bar or settings) is caught after the frame,
-  which saves the settings and rounds every editor's grid (`WindowCtx::round_grids`).
+  which saves the settings and rounds every editor's grid (`grid_memory::stored`).
 - **GPU canvases** (`canvas.rs`): each `Canvas` has a unique id and its own `GpuScene` in
   `CanvasResources`; dropping it queues the id and the next `prepare` frees the scene.
   Gotcha: a new canvas only receives the scene's incremental uploads, so it must start
@@ -444,11 +444,19 @@ this file is what one window shows and how.
   after the last change and hands library editor changes to the other editors
   (`ItemTab::recall`). `set_tools` applies a project's (missing families: defaults);
   Settings → Tools' reset uses it too.
+- **Remembered grids** (`grid_memory`): size, fine grid, snapping and visibility, in the
+  same map under a key per kind of editor (`schematic_grid`, `board_grid`, `symbol_grid`,
+  `footprint_grid`, `gerber_grid`). `sync_grids` runs at the start and the end of every
+  frame of every window. Each editor notes what it last had in common with the project
+  (`grid_seen`): one that differs from its note was changed by the user and is stored, one
+  that doesn't takes the project's. A new editor, or a preview tab that changes its item,
+  has no note, so its initial grid never counts as a change. The unit the grid was chosen
+  in is saved with it; under another unit it's rounded when read, not in the file.
 - **Workspace** (`workspace.rs`, `PROJECT/.pcb-designer/workspace.json`; the folder has a
   `.gitignore` of `*`): what a project looks like in its window: the tab tree, panes'
   cameras and hidden layers (by name; a new view hides `view::HIDDEN_BY_DEFAULT`), item
   tabs, the Project panel's expanded nodes (absent: the defaults, applied once per
-  project), the panels, the window frame and the remembered tool settings (the library
+  project), the panels, the window frame and the remembered tool and grid settings (the library
   editors' too: libraries are shared, tool choices needn't be). Tabs refer to items by
   library file and id (`TabRef`, `LibRef`). The frame is read in `desktop::main` for the
   startup project (`workspace::window_of`); opening another project in a running window

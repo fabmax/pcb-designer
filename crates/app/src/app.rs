@@ -34,6 +34,7 @@ use crate::agent::{Agent, Job};
 use crate::canvas::{self, Canvas, CanvasResources};
 use crate::clipboard;
 use crate::dock::{Dock, DropZone, Group as DockGroup, Panel, Side, Unseen};
+use crate::grid_memory::{self, Family, GridEditor, GridSettings};
 use crate::icons::{self, Icon};
 use crate::item_tabs;
 use crate::keymap::{Action, Context, Keymap, Scope, Shortcut};
@@ -202,6 +203,8 @@ pub(crate) struct Pane {
     grip_snap: Option<view::measure::BoardSnap>,
     /// The list a long press opened of what lies under the pointer.
     pub pick: Option<PickMenu>,
+    /// The grid settings it has in common with the project (see `grid_memory`).
+    grid_seen: Option<GridSettings>,
     /// When and where (screen) the last press of a board tool was: a second one soon
     /// after at the same spot is a double click (see [`PcbPlacer::again`]).
     last_press: Option<(f64, egui::Pos2)>,
@@ -230,6 +233,7 @@ impl Pane {
             grips: Default::default(),
             grip_snap: None,
             pick: None,
+            grid_seen: None,
             last_press: None,
         }
     }
@@ -296,6 +300,7 @@ impl Panes {
                     pane.it.fine = other.it.fine;
                     pane.it.snap = other.it.snap;
                     pane.canvas.background.grid = other.canvas.background.grid;
+                    pane.canvas.background.show_grid = other.canvas.background.show_grid;
                 }
                 self.list.push(pane);
                 self.list.len() - 1
@@ -331,18 +336,6 @@ impl Panes {
 
     pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Pane> {
         self.list.iter_mut()
-    }
-
-    /// Grid settings changed in one schematic pane apply to all.
-    fn share_grid(&mut self, from: ViewId) {
-        let Some(p) = self.find(from) else { return };
-        let (grid, fine, snap, bg) = (p.it.grid, p.it.fine, p.it.snap, p.canvas.background.grid);
-        for q in self.list.iter_mut().filter(|q| q.view.kind() == from.kind()) {
-            q.it.grid = grid;
-            q.it.fine = fine;
-            q.it.snap = snap;
-            q.canvas.background.grid = bg;
-        }
     }
 
     /// Drop the panes of sheets that no longer exist.
@@ -716,7 +709,10 @@ struct ProjectState {
     session: session::Session,
     /// The tool settings changed (saved a second later).
     tools_changed: Option<Instant>,
-    /// The tools' remembered style choices by family (the project's, in its workspace).
+    /// Counts the changes of grid settings (the other windows follow them).
+    grid_changes: u64,
+    /// The tools' remembered style choices and the editors' grids by family (the
+    /// project's, in its workspace).
     tools: std::collections::BTreeMap<String, serde_json::Value>,
     /// The report of the last KiCad project import, shown until dismissed.
     import_report: Option<ImportReport>,
@@ -1142,6 +1138,7 @@ impl ProjectState {
             outputs_scanned: None,
             outputs_outdated: false,
             tools_changed: None,
+            grid_changes: 0,
             tools: Default::default(),
             import_report,
             #[cfg(not(target_arch = "wasm32"))]
@@ -4876,6 +4873,42 @@ impl WindowCtx<'_> {
         self.proj.tools_changed = None;
     }
 
+    /// Remember the grid settings changed in an editor (saved with the tools'), and hand
+    /// them to the others of its kind.
+    fn sync_grids(&mut self) {
+        let win = &mut *self.win;
+        let mut editors: Vec<GridEditor> = Vec::new();
+        for p in &mut win.panes.list {
+            editors.push(GridEditor {
+                family: if p.view.kind() == ViewKind::Schematic { Family::Schematic } else { Family::Board },
+                size: &mut p.it.grid,
+                fine: &mut p.it.fine,
+                snap: &mut p.it.snap,
+                background: &mut p.canvas.background,
+                seen: &mut p.grid_seen,
+            });
+        }
+        let lib_tabs = win.lib_tabs.iter_mut().flat_map(|l| &mut l.tabs);
+        editors.extend(win.project_tabs.tabs.iter_mut().chain(lib_tabs).filter_map(ItemTab::grid_editor));
+        let g = &mut win.gerber;
+        editors.push(GridEditor {
+            family: Family::Gerber,
+            size: &mut g.grid,
+            fine: &mut g.fine,
+            snap: &mut g.snap,
+            background: &mut g.canvas.background,
+            seen: &mut g.grid_seen,
+        });
+        let done = grid_memory::sync(&mut editors, &mut self.proj.tools, units::unit());
+        if done.stored {
+            self.proj.tools_changed = Some(Instant::now());
+            self.proj.grid_changes += 1;
+        }
+        if done.adopted {
+            self.app.egui_ctx.request_repaint_of(self.win.id);
+        }
+    }
+
     /// Remember the tools' style choices (saved a second after the last change), and hand
     /// a library editor's changes to the other library editors.
     fn sync_tool_memory(&mut self) {
@@ -6366,29 +6399,6 @@ impl WindowCtx<'_> {
         })
     }
 
-    /// Every editor's grid rounded for the display unit, after it changed.
-    fn round_grids(&mut self) {
-        for p in &mut self.win.panes.list {
-            let kind = if p.view.kind() == ViewKind::Schematic { GridKind::Schematic } else { GridKind::Board };
-            toolbar::round_grid(&mut p.it.grid, &mut p.canvas.background, kind);
-            p.it.fine = kind.nearest_preset(p.it.fine, units::unit());
-        }
-        for l in self.all_libs_mut() {
-            for t in &mut l.ui.tabs {
-                let kind = match t.open {
-                    Open::Item(Item::Symbol(_)) => GridKind::Schematic,
-                    Open::Item(Item::Footprint(_)) => GridKind::Board,
-                    Open::Part(_) => continue,
-                };
-                toolbar::round_grid(&mut t.it.grid, &mut t.canvas.background, kind);
-                t.it.fine = kind.nearest_preset(t.it.fine, units::unit());
-            }
-        }
-        let g = &mut self.win.gerber;
-        toolbar::round_grid(&mut g.grid, &mut g.canvas.background, GridKind::Board);
-        g.fine = GridKind::Board.nearest_preset(g.fine, units::unit());
-    }
-
     /// The project's folder name, or its name while unsaved.
     fn project_name(&self) -> String {
         match &self.doc().path {
@@ -7075,7 +7085,6 @@ impl<'a> TreeBehavior<'a> {
         let entries = views.view(doc, view).layer_menu();
         let scene = &mut views.view_mut(doc, view).scene;
         let grid_kind = if kind == ViewKind::Schematic { GridKind::Schematic } else { GridKind::Board };
-        let (grid, fine, snap) = (pane.it.grid, pane.it.fine, pane.it.snap);
         let fit = toolbar::view_buttons(
             ui,
             rect,
@@ -7098,9 +7107,6 @@ impl<'a> TreeBehavior<'a> {
         .filter(|_| pane.canvas.cursor_world.is_some());
         let dragged = pane.grips.position().or_else(|| pane.it.drag_position()).or(placing);
         toolbar::canvas_readout(ui, rect, pane.canvas.cursor_world, dragged, pane.it.step(), pane.it.snaps());
-        if (pane.it.grid, pane.it.fine, pane.it.snap) != (grid, fine, snap) {
-            self.panes.share_grid(view);
-        }
         if response.hovered() {
             *self.hovered = Some(view);
         }
@@ -8529,7 +8535,7 @@ impl WindowCtx<'_> {
         self.proj.selected.as_ref().map(|s| s.seq).hash(&mut h);
         let sim = &self.proj.session.sim.session;
         (sim.running().map(|r| r.0), sim.progress().map(f64::to_bits)).hash(&mut h);
-        (self.proj.outputs_outdated, self.app.kicad_libs.generation()).hash(&mut h);
+        (self.proj.grid_changes, self.proj.outputs_outdated, self.app.kicad_libs.generation()).hash(&mut h);
         #[cfg(not(target_arch = "wasm32"))]
         self.proj.chat.revision.hash(&mut h);
         (self.app.style_epoch, self.app.settings_epoch, units::unit()).hash(&mut h);
@@ -8604,6 +8610,7 @@ impl WindowCtx<'_> {
         self.follow_style(&ctx);
         // The views draw by the settings as they are (also views made since they changed).
         self.win.views.restyle(&self.proj.session.project.doc, &theme::styles());
+        self.sync_grids();
         self.sync_tool_memory();
         self.sync_libraries();
         self.file_dialog_answer();
@@ -8785,9 +8792,10 @@ impl WindowCtx<'_> {
         // The status bar and the settings change the display unit.
         if units::unit() != self.app.settings.unit {
             self.app.settings.unit = units::unit();
-            self.round_grids();
             self.save_settings();
         }
+        // The grid menus, and the grids rounded for another unit.
+        self.sync_grids();
         if let Some(kind) = self.app.script.as_mut().and_then(Script::take_switch) {
             let view = if kind == ViewKind::Board { ViewId::Board } else { ViewId::root(self.doc().project()) };
             self.show_view(view);

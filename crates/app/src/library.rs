@@ -19,6 +19,7 @@ use view::{Interaction, KeyAction, LibraryDoc};
 use crate::array_form::ArrayForm;
 use crate::canvas::{self, Canvas};
 use crate::fields::{self, Fields, grid, hint, label};
+use crate::grid_memory::{Family, GridEditor, GridSettings};
 use crate::icons::Icon;
 use crate::keymap::{Action, Keymap};
 use crate::part_form::PartForm;
@@ -171,6 +172,8 @@ pub struct ItemTab {
     array_pins: ArrayForm,
     /// A widget had the keyboard focus last frame (its Enter isn't the array's).
     array_focus: bool,
+    /// The grid settings it has in common with the project (see `grid_memory`).
+    grid_seen: Option<GridSettings>,
 }
 
 /// An item tab with its library, for editing.
@@ -333,6 +336,15 @@ impl<'a> LibraryEditor<'a> {
     }
 }
 
+/// The grid an item is edited on (`None`: a part).
+fn grid_family(open: Open) -> Option<Family> {
+    match open {
+        Open::Item(Item::Symbol(_)) => Some(Family::Symbol),
+        Open::Item(Item::Footprint(_)) => Some(Family::Footprint),
+        Open::Part(_) => None,
+    }
+}
+
 impl ItemTab {
     /// The status bar's hint for this tab of `lib`.
     pub fn status_hint(&self, lib: LibraryRef) -> Hint {
@@ -368,7 +380,20 @@ impl ItemTab {
             array_pads: ArrayForm::new(false),
             array_pins: ArrayForm::new(true),
             array_focus: false,
+            grid_seen: None,
         }
+    }
+
+    /// The tab's grid settings, to remember (`None`: a part, which has no canvas).
+    pub fn grid_editor(&mut self) -> Option<GridEditor<'_>> {
+        Some(GridEditor {
+            family: grid_family(self.open)?,
+            size: &mut self.it.grid,
+            fine: &mut self.it.fine,
+            snap: &mut self.it.snap,
+            background: &mut self.canvas.background,
+            seen: &mut self.grid_seen,
+        })
     }
 
     /// This tab's tool settings to remember, by family (see `view::tool_memory`).
@@ -462,14 +487,9 @@ impl ItemEditor<'_> {
         self.tab.placer.set_tool(Tool::Select, None);
         self.tab.view.set_preview(&[]);
         self.tab.revision = self.lib.doc.revision;
-        if let Some(item) = item {
-            let (g, fine) = match item {
-                Item::Symbol(_) => (1.27, 0.635),
-                Item::Footprint(_) => (0.25, 0.05),
-            };
-            self.tab.it.grid = mm(g);
-            self.tab.it.fine = mm(fine);
-            self.tab.canvas.background.grid = g as f32;
+        if item.is_some() {
+            // Takes the grid of its kind of editor (a preview tab may have shown the other).
+            self.tab.grid_seen = None;
             self.tab.canvas.request_fit();
         }
     }

@@ -106,7 +106,8 @@ any tool but Select, it shows, brighter, where that lands instead, as snapped: a
 part's origin, the corner or edge handle of a drawing, or the point the tool's next click
 takes (a part being placed, a wire's or track's next point, a via). The grid menu (the grid
 button at the bottom left) sets the grid size, the fine grid, snapping and whether the
-grid is drawn. See [Snapping](editing.md#snapping) for the keys.
+grid is drawn. They are remembered with the project, separately for schematics, the board,
+symbols, footprints and the Gerber viewer. See [Snapping](editing.md#snapping) for the keys.
 
 ## Example projects
 
@@ -178,7 +179,7 @@ once; each page has a **Reset to defaults**.
   **Colours of** picks the theme whose colours you edit.
 - **Keymap:** click `+` next to an action and press the new shortcut, × removes one.
 - **Tools:** the drawing tools' style choices (corner styles, widths, sizes, layers, array
-  layouts) are remembered with each project; rotation, the next name and the routing layer
+  layouts) and the grid settings are remembered with each project; rotation, the next name and the routing layer
   are not. Reset forgets the open project's.
 - **Agents:** the agents of the [Chat panel](chat.md#agents) and their commands; start or
   stop the MCP server, its port and token, starting it on launch, and the commands and
@@ -209,7 +210,7 @@ each sheet, the board and each library tab, hidden layers, the routing layer and
 nodes of the Project panel are expanded, the panels (which are open, their sizes and
 places), the window's size and position (used when a window starts with the project) and
 the tool settings (track width, routing mode, text size, the library editors' and array
-layouts…). A new project, or one that has none of these yet, starts with the defaults (a
+layouts…) and grid settings. A new project, or one that has none of these yet, starts with the defaults (a
 new window sits just off the window it was opened from). It's kept
 in the project folder in `.pcb-designer/`, which ignores itself for git.
 

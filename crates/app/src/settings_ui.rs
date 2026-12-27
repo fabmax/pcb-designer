@@ -881,8 +881,8 @@ fn path_row(
 }
 
 fn tools(ui: &mut Ui, rows: &mut Rows, remembered: &[String], changes: &mut Changes) {
-    let help = "Corner styles, widths, sizes, layers and other choices in Tool settings are remembered \
-                with each project; rotation, the next name and the routing layer are not.";
+    let help = "Corner styles, widths, sizes, layers and other choices in Tool settings, and the editors' \
+                grid settings, are remembered with each project; rotation, the next name and the routing layer are not.";
     rows.row(ui, "Remembered tool settings", Some(help), |ui| {
         let families: Vec<&str> = remembered.iter().map(|k| k.as_str()).collect();
         let text = if families.is_empty() { "Nothing remembered yet".into() } else { families.join(", ") };

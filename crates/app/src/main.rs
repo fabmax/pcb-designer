@@ -83,6 +83,7 @@ mod files_panel;
 mod frame_stats;
 #[cfg(not(target_arch = "wasm32"))]
 mod git_ui;
+mod grid_memory;
 mod icons;
 mod ids;
 mod item_tabs;

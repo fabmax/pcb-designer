@@ -162,7 +162,7 @@ router behind the Route tool are in [connectivity.md](connectivity.md).
 - **Snapping keys** (`SnapKeys`, set by the app every frame from the modifiers via
   `canvas::snap_keys`, on `Interaction::keys`, `PcbPlacer::keys`, `GerberPane::keys`):
   Shift the fine grid (`Interaction::fine`, per editor in the grid menu, shared by the
-  sheets like the grid; not saved, like the grid), Alt the grid only (no object
+  sheets and remembered like the grid: `design/app.md`, "Remembered grids"), Alt the grid only (no object
   snapping; the grid even with snapping off), Ctrl nowhere (wins). `Interaction::snap` /
   `step` / `snaps` apply them, so every grid point (tools, drags, carried pastes,
   handles) follows; object snapping checks `SnapKeys::objects` (sch connection snap,
