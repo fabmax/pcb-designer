@@ -215,13 +215,11 @@ this file is what one window shows and how.
   writes them into their entry (by `seq`). The header (`agent_switch.rs`) has the
   Access switch (`Cmd::ToggleAgent`; a red dot and its tooltip say why a start failed)
   and the URL. While the server runs the bar button has a green dot (`Badge::Live`).
-- **Properties** (`properties.rs`; several objects: `view::multi`, see
-  [views.md](views.md)): a symbol and a footprint both have the component's Footprint
-  variant combo (`variant_combo`); on the board it leaves out "no footprint" variants,
-  which would delete the footprint. Text fields keep their typed text in buffers keyed
-  by (object, field); the object must be selected (others' buffers are dropped each
-  frame), and fields being edited are tracked explicitly (focus can move to a field
-  drawn earlier in the frame before the edited one sees it go). The library panel
+- **Properties** (`properties.rs`) draws the rows of `view::props` (see
+  [views.md](views.md)): `editor` has a widget per `Editor`, all of which can show
+  "mixed". Below them comes what one object only shows (`details`: simulation, pins,
+  "Reset to library position"). Text fields (`fields::committed`) are keyed by the
+  selection, so an edit never lands on another one. The library panel
   (`library::shared_row`, `Fields::length_mixed` / `number_mixed` so drags group) adds
   the pads' mask and paste rows (`opening_rows`); "mixed" values show through
   `units::drag_mixed`, combos with `None`, indeterminate checkboxes.

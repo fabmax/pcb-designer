@@ -730,7 +730,7 @@ pub fn halign_row(ui: &mut egui::Ui, align: &mut HAlign) {
 }
 
 /// The shortest dash and gap of a dashed line.
-pub const MIN_DASH: Coord = 10_000;
+pub use view::props::MIN_DASH;
 
 /// A line's style rows in a [`grid`]: Style (Solid or Dashed) and, when dashed, the
 /// Dash and Gap lengths in the display unit, each edited by `length` (the panel's own
@@ -810,18 +810,24 @@ pub fn angle(
     (r, out)
 }
 
-/// Quarter-turn picker. Returns the new angle if changed.
-pub fn rotation_combo(ui: &mut egui::Ui, salt: &str, current: Angle, names: [&str; 4]) -> Option<Angle> {
-    let deg = current.degrees();
-    let name = |d: f64| match current.quarter_turns() {
-        Some(q) if (d - deg).abs() < 1e-9 => names[q as usize].to_string(),
-        _ => format!("{d:.1}°"),
+/// Quarter-turn picker (`current` `None`: "mixed"). Returns the new angle if changed.
+pub fn rotation_combo(
+    ui: &mut egui::Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+    current: impl Into<Option<Angle>>,
+    names: [&str; 4],
+) -> Option<Angle> {
+    let current = current.into();
+    let name = match current {
+        None => "mixed".to_string(),
+        Some(a) => a.quarter_turns().map_or_else(|| format!("{:.1}°", a.degrees()), |q| names[q as usize].to_string()),
     };
     let mut out = None;
-    combo_box(ui, salt).selected_text(name(deg)).show_ui(ui, |ui| {
+    combo_box(ui, salt).selected_text(name).show_ui(ui, |ui| {
         for (q, n) in names.iter().enumerate() {
             let d = q as f64 * 90.0;
-            if ui.selectable_label((d - deg).abs() < 1e-9, *n).clicked() && (d - deg).abs() > 1e-9 {
+            let on = current.is_some_and(|a| (d - a.degrees()).abs() < 1e-9);
+            if ui.selectable_label(on, *n).clicked() && !on {
                 out = Some(Angle::deg(d));
             }
         }

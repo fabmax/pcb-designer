@@ -345,14 +345,16 @@ pub fn settings(ui: &mut egui::Ui, sch: &mut SchPlacer, doc: &DocCore) {
     fields::draw_subject(ui, header, &format!("{} tool", tool.label()), help.as_deref());
 }
 
-/// Four buttons showing the bus entry directions. Returns a newly picked one.
-pub fn entry_dir_picker(ui: &mut egui::Ui, current: EntryDir) -> Option<EntryDir> {
+/// Four buttons showing the bus entry directions (`current` `None`: several entries
+/// differ). Returns a newly picked one.
+pub fn entry_dir_picker(ui: &mut egui::Ui, current: impl Into<Option<EntryDir>>) -> Option<EntryDir> {
+    let current = current.into();
     let mut picked = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         for dir in EntryDir::ALL {
             let (rect, r) = ui.allocate_exact_size(egui::vec2(26.0, 22.0), egui::Sense::click());
-            let selected = dir == current;
+            let selected = current == Some(dir);
             let v = ui.style().interact_selectable(&r, selected);
             ui.painter().rect_filled(rect, 4.0, v.weak_bg_fill);
             // The diagonal, from the bus end (dot) towards the wire end; y up like the canvas.

@@ -79,15 +79,13 @@ labels and junctions. The selected nets are highlighted on the board, pads inclu
 Clearing the selection on either side clears it on both.
 
 With several objects selected, Properties shows **Shared properties**: the ones all of
-them have, such as the width and layer of tracks, Locked of tracks, vias and parts, the
-size of texts, the rotation of parts, or the width, layer, Filled and line style of
-drawings (Filled when all of them can be filled, the dash lengths when all are dashed). A change sets it on all of them (one undo step);
-*mixed* means their values differ. Several parts also share their value, footprint and Do
-not populate: box some resistors and give them all another footprint. Different parts (a
-resistor and a capacitor) offer the footprints that have the same name in all of them.
-With other objects such as wires selected too, these rows are under **Parts** and change
-only the parts. Positions aren't among them: one position would stack
-the objects on top of each other.
+them have. Box some resistors and give them all another value or footprint, hide their
+value texts, or change the width and layer of several tracks. A change sets it on all of
+them (one undo step); *mixed* means their values differ. Different parts (a resistor and
+a capacitor) offer the footprints that have the same name in all of them. With other
+objects such as wires selected too, what the parts share is under **Parts** and changes
+only the parts. Left out are positions (one position would stack the objects on top of
+each other), references and sheet names, which are unique.
 
 The symbol and footprint editors do the same for the selected elements: drawings and
 texts as above (plus a footprint drawing's layer and side), pins (type, length, Show pin

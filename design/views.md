@@ -332,28 +332,42 @@ router behind the Route tool are in [connectivity.md](connectivity.md).
     to the edit before shortcuts, consuming plain keys and ⌘Z/Y/C/X/V (no undo inside an
     edit).
 
-## Properties of several objects
+## Properties of the selection
 
-`view::multi`; the panel is the app's `properties.rs`. `shared` lists the `Prop`s every
-selected object has (a getter per `(Prop, Object)`), with the value when all agree;
-`set_all` sets one on all of them as a single `Update`. Positions are deliberately not a
-`Prop`. Reference and value texts whose owner is selected too are skipped (else a part
-and its text would share nothing). Via sizes keep a 0.05 mm ring per via; rotation is
-disabled when a selected footprint is locked. What parts have from their component (value,
-footprint variant, do not populate) is no `Prop`, as it isn't on the selected object:
-`parts` / `set_parts` collect the components of the selected symbols and footprints.
-Variants are matched by name, so different parts can share them; with a footprint selected
-"no footprint" variants are left out (they would delete it). Their rows are in "Shared
-properties" when only parts are selected, else in a "Parts" section. Drawings (`shape_get` / `shape_set`):
-`Width` (shared with tracks; the rules' minimum only with a track), `Layer` (any but the
-outline; outline drawings have none), `Filled` (rect, circle, polygon), `Dashed`
-(unfilled ones), `DashLength` / `GapLength` (dashed ones). The summary names kinds with
-`kind_name`. Library elements use the same `Prop` / `Value` (`shared_elems`, `set_elems`
-on an item's `Content`): pins (`PinType`, `PinLength`, `ShowPinName`, `ShowPadName`),
-pads (`PadShape` / `PadType` as kinds without parameters: a new rounded rectangle gets
-ratio 0.25, a new hole the single pad form's drill; `CornerRatio`, sizes and drills as
-separate widths and heights, `Back` only for SMD, `Rotation`), footprint drawings and
-texts (`FootprintLayer`, `Back`); the schematic and board panel ignores library values.
+`view::props`; the panel (the app's `properties.rs`) only draws it. Each kind of object
+lists its properties once, in `Rows`: label, value, `Editor` (how it's edited) and a
+setter. `form` gives the rows of one object, or those all selected objects have: `Row`s
+are the same property when section, label and check box text match, and `Row::merge`
+compares the values (`None`: mixed) and keeps the choices all of them have. `set` finds
+the row in each object again and collects one `Update` (a component of two selected
+symbols once), so an edit is one undo step.
+
+- **A new property is shared by default.** One that makes no sense for several objects
+  calls `.single()`: positions (they would stack the objects), references and sheet names
+  (unique), read-only rows. The test `every_property_is_shared_and_set_on_all` lists these
+  exceptions and sets everything else on two objects of each kind; a new kind of object
+  goes into its `everything()`.
+- What a symbol or footprint has from its component (value, footprint variant, do not
+  populate) are rows like the others. Footprint variants are matched by name, so
+  different parts share them; on the board "no footprint" variants are left out (they
+  would delete the footprint). Layers are matched by id.
+- A setter that is more than a field pushes a `Command` (`Edits::commands`: `FlipSide`,
+  `SetComponent` for the reference) or uses `Edits::title_block`.
+- With parts and other objects selected, the parts' shared rows follow as
+  `Row::of_parts` (the panel's Parts section), and `set` leaves the others alone.
+- Reference and value texts whose owner is selected too don't count (else a part and its
+  text would share nothing). Limits that depend on the object are kept by its setter (a
+  via's 0.05 mm ring), the shared minimum is the largest.
+- The panel keeps the rows until the selection or the document changes (10k footprints
+  take 15 ms), and a huge selection's while it's dragged.
+
+Library elements still have a list of their own for several (`view::multi`: `Prop`,
+`shared_elems`, `set_elems` on an item's `Content`), beside the single element's form in
+`library.rs`: pins (`PinType`, `PinLength`, `ShowPinName`, `ShowPadName`), pads
+(`PadShape` / `PadType` as kinds without parameters: a new rounded rectangle gets ratio
+0.25, a new hole the single pad form's drill; `CornerRatio`, sizes and drills as separate
+widths and heights, `Back` only for SMD, `Rotation`), footprint drawings and texts
+(`FootprintLayer`, `Back`).
 
 ## Other
 

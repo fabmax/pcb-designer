@@ -22,6 +22,7 @@ mod part_tools;
 mod pcb_tools;
 mod print;
 mod probe;
+mod props;
 mod saved_files;
 mod sch_tools;
 mod sheets;

@@ -1576,8 +1576,6 @@ fn shared_row(
                 (Value::PadType(PadType::NonPlatedHole), "Hole (non-plated)"),
             ]),
         ),
-        // Board layers: not in a symbol or footprint.
-        Value::Layer(_) => None,
     }
 }
 

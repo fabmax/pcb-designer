@@ -38,6 +38,7 @@ pub mod pcb_tools;
 pub mod print;
 pub mod probe;
 pub mod project_libs;
+pub mod props;
 pub mod sch_tools;
 pub mod sim_overlay;
 pub mod straighten_tool;
