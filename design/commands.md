@@ -45,10 +45,10 @@
   geometry *before* the move, then applied after it. `rubber_band` (wires, buses
   separately): unmoved wires at moving points follow (orthogonal ones shift sideways,
   far end stretched or doglegged); an end of a moved wire on something staying put (pin,
-  label, junction, entry, sheet pin, branch, a collinear or diagonal neighbour, a wire's
+  label, power flag, junction, entry, sheet pin, branch, a collinear or diagonal neighbour, a wire's
   inside) is *held*: an orthogonal wire keeps its direction and a dogleg joins it back,
   others stretch; a single perpendicular neighbour follows instead. Unmoved wire ends,
-  labels and junctions on a moved wire's inside slide across with it; stationary pins,
+  labels, power flags and junctions on a moved wire's inside slide across with it; stationary pins,
   sheet pins and entries' wire ends there get a new wire to it (`Plan::stubs`; wires
   only, buses leave their entries). Merging what the
   move left collinear is `segment_tidy`'s (below). `track_band`: track ends inside moved pad/via copper
@@ -62,8 +62,8 @@
 - **Segment tidy** (`segment_tidy`, run by `Editor::execute_grouped` after every
   command; wires and buses per sheet, tracks per copper layer): around the points the
   command changed, overlapping collinear segments become one, a segment is split where
-  another's end or a junction (wires also: a pin, sheet pin or entry's wire end, from
-  `Kind::pins_in`; buses aren't cut at their entries; tracks: a via) lies inside it, and collinear segments
+  another's end or a junction (wires also: a power port or flag, and a pin, sheet pin or entry's wire end, from
+  `Kind::pins_in`; other labels have no dot and don't cut; buses aren't cut at their entries; tracks: a via) lies inside it, and collinear segments
   meeting with nothing else attached are joined (wires: `attach_counts`; tracks: no pad
   or via copper covering the point; no tee). So a T always ends wires, and four ends
   meeting stay four (joined they'd only cross, unconnected). Tracks: only straight ones,
@@ -81,7 +81,8 @@
   full scan per command made the 10k stress sheet 8× slower to build and drags 3× slower.
   A changed symbol's pins come from its before and after objects; a deleted one's
   component is gone from the project, so `points_of` finds it among the removed
-  objects. Wires saved before pins cut them stay whole until an edit nearby.
+  objects. Wires saved before pins, ports and flags cut them stay whole until an edit
+  nearby, so readers of a project (the KiCad export) can't count on the cuts.
 - `MoveToSheet {ids, sheet}` keeps ids (so components keep refdes, footprints, routing).
   A symbol takes its fields and the no-connects on its pins (`query::pin_positions`);
   unlisted wires stay. A sheet re-parents with its subtree, refused below itself,

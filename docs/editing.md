@@ -46,11 +46,12 @@ Routing has more to it (design rules, vias, push and shove): see
 
 Schematic wires and buses, and tracks on the board, tidy themselves after every edit:
 
-- A wire ending on another wire's middle, or a junction or pin on a wire, splits that
-  wire there, so each piece ends where something connects. On the board, a track ending
+- A wire ending on another wire's middle, or a junction, pin, power port or power
+  flag on a wire, splits that wire there, so each piece ends where something connects.
+  Net labels leave the wire whole. On the board, a track ending
   on another track's centre line (on the same layer), or a via on it, splits that track.
 - Wires in a straight line that meet end to end, with nothing else at the joint (no other
-  wire, pin, label or junction), become one wire. Tracks do too when they have the same
+  wire, pin, label, power flag or junction), become one wire. Tracks do too when they have the same
   width and lock and no pad or via is at the joint; arcs stay as they are.
 - A wire drawn on top of another one merges with it into a single wire, and so does a
   track of the same width on top of another; a wider or narrower one stays.

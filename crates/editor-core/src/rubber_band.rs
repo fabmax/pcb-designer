@@ -5,7 +5,7 @@
 //! its whole move from the start at every step, so pointing over other wires on the way
 //! never attaches them.
 //!
-//! Points that move with the selection (pins of moved symbols, moved labels, junctions,
+//! Points that move with the selection (pins of moved symbols, moved labels, power flags, junctions,
 //! entries, sheet pins, and points where two moved wires meet) drag the unmoved wires
 //! ending there along ([`follow`]):
 //! * Horizontal and vertical wires keep their direction when the move is a translation:
@@ -20,19 +20,19 @@
 //! An end of a moved wire never comes loose from what stays put:
 //! * If a single unmoved wire continues from it (perpendicular to a horizontal or
 //!   vertical moved wire, or any for a diagonal one), that wire follows as above.
-//! * If something stationary is there (a pin, label, junction, entry, sheet pin, a
+//! * If something stationary is there (a pin, label, power flag, junction, entry, sheet pin, a
 //!   branch, a collinear or diagonal neighbour, or the inside of another wire), the end
 //!   is *held*: a horizontal or vertical wire keeps its direction and a dogleg joins it
 //!   back to the point; other wires (and rotations) stretch to the point.
 //!
-//! Unmoved wire ends, labels and junctions on the inside of a moved wire (T connections)
+//! Unmoved wire ends, labels, power flags and junctions on the inside of a moved wire (T connections)
 //! slide along with it; a new wire joins stationary pins, entries' wire ends and sheet
 //! pins there to the moved wire. Wires that become zero-length are deleted; joining collinear
 //! wires afterwards is `segment_tidy`'s, which runs after every command.
 //!
 //! Bus wires follow the same rules, separately: they attach to bus wires, bus entries'
 //! bus ends, labels and junctions; wires attach to pins, wires, entries' wire ends,
-//! labels, junctions and sheet pins.
+//! labels, power flags, junctions and sheet pins.
 
 use std::collections::{HashMap, HashSet};
 
@@ -99,7 +99,7 @@ impl Kind {
     }
 
     /// How many other things (not segments of this kind) attach at each of the `wanted`
-    /// points: labels and junctions, plus [`pins_in`](Self::pins_in).
+    /// points: labels, junctions and (wires) power flags, plus [`pins_in`](Self::pins_in).
     pub fn attach_counts(self, p: &Project, wanted: &HashSet<(Id, Point)>) -> HashMap<(Id, Point), u32> {
         let mut out: HashMap<(Id, Point), u32> = HashMap::new();
         if wanted.is_empty() {
@@ -116,6 +116,9 @@ impl Kind {
         let s = &p.schematic;
         s.labels.iter().for_each(|l| add(l.sheet, l.pos));
         s.junctions.iter().for_each(|j| add(j.sheet, j.pos));
+        if self == Kind::Wire {
+            s.power_flags.iter().for_each(|f| add(f.sheet, f.pos));
+        }
         for (_, sheet, pt) in self.pins_in(p, &sheets, region) {
             add(sheet, pt);
         }
@@ -202,7 +205,7 @@ pub(crate) struct Plan {
     joins: Vec<(Id, Point)>,
     /// Ends of unmoved segments on the inside of a moved one: (segment, end, new end).
     tees: Vec<(Id, Point, Point)>,
-    /// Labels and junctions on the inside of a moved segment: (object, old, new).
+    /// Labels, power flags and junctions on the inside of a moved segment: (object, old, new).
     riders: Vec<(ObjectId, Point, Point)>,
     /// Stationary pins, sheet pins and entries on the inside of a moved segment: a new
     /// segment joins them to where it went: (sheet, old, new).
@@ -214,7 +217,7 @@ pub(crate) struct Plan {
 enum On {
     /// An unmoved segment's end (index): it slides along.
     End(usize),
-    /// A label or junction: it rides along.
+    /// A label, power flag or junction: it rides along.
     Rider(ObjectId),
     /// A pin, sheet pin or entry that stays: a stub joins it.
     Pin,
@@ -309,7 +312,7 @@ pub(crate) fn plan(p: &Project, kind: Kind, ids: &[ObjectId], t: &Transform) -> 
         }
     }
 
-    // Tees and riders: unmoved ends, labels and junctions on the inside of moved segments.
+    // Tees and riders: unmoved ends, labels, power flags and junctions on the inside of moved segments.
     // Indexed by row and column for horizontal and vertical segments.
     let mut by_row: HashMap<(Id, Coord), Vec<Rider>> = HashMap::new();
     let mut by_col: HashMap<(Id, Coord), Vec<Rider>> = HashMap::new();
@@ -324,6 +327,11 @@ pub(crate) fn plan(p: &Project, kind: Kind, ids: &[ObjectId], t: &Transform) -> 
     }
     for j in sch.junctions.iter().filter(|j| !selected.contains(&ObjectId::Junction(j.id))) {
         all.push((j.sheet, On::Rider(ObjectId::Junction(j.id)), j.pos));
+    }
+    if kind == Kind::Wire {
+        for f in sch.power_flags.iter().filter(|f| !selected.contains(&ObjectId::PowerFlag(f.id))) {
+            all.push((f.sheet, On::Rider(ObjectId::PowerFlag(f.id)), f.pos));
+        }
     }
     let moved_segs = segs.iter().filter(|w| moved.contains(&w.id));
     let sheets: HashSet<Id> = moved_segs.clone().map(|w| w.sheet).collect();
@@ -389,6 +397,7 @@ fn connection_points(p: &Project, ids: &[ObjectId], kind: Kind) -> Vec<(Id, Poin
                 }
             }
             (Kind::Wire, ObjectId::BusEntry(i)) => out.extend(s.bus_entries.get(i).map(|e| (e.sheet, e.wire_end()))),
+            (Kind::Wire, ObjectId::PowerFlag(i)) => out.extend(s.power_flags.get(i).map(|f| (f.sheet, f.pos))),
             (Kind::Bus, ObjectId::BusEntry(i)) => out.extend(s.bus_entries.get(i).map(|e| (e.sheet, e.pos))),
             (_, ObjectId::Label(i)) => out.extend(s.labels.get(i).map(|l| (l.sheet, l.pos))),
             (_, ObjectId::Junction(i)) => out.extend(s.junctions.get(i).map(|j| (j.sheet, j.pos))),
@@ -447,6 +456,7 @@ pub(crate) fn apply(tx: &mut Transaction, plan: Plan, t: &Transform) -> Result<(
             match o {
                 Object::Label(l) if l.pos == q => l.pos = to,
                 Object::Junction(j) if j.pos == q => j.pos = to,
+                Object::PowerFlag(f) if f.pos == q => f.pos = to,
                 _ => {}
             }
             Ok(())

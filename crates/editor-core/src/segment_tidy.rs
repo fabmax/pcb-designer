@@ -4,11 +4,12 @@
 //! 1. Segments lying on top of each other on the same line become one, covering both
 //!    (overlapping segments always connect, so they're always of one net).
 //! 2. A segment is split where another segment's end, a junction, a via, or (wires) a
-//!    pin, sheet pin or bus entry's wire end lies on its inside (a T connection), so each piece ends where
-//!    something connects.
+//!    pin, sheet pin, bus entry's wire end, power port or power flag lies on its inside (a
+//!    T connection), so each piece ends where something connects. Other labels name the
+//!    wire they lie on without cutting it.
 //! 3. Collinear segments meeting end to end with nothing else at the shared point become
-//!    one: no other segment and no T onto it; for wires no pin, label, junction, entry or
-//!    sheet pin; for tracks no via or pad covering it.
+//!    one: no other segment and no T onto it; for wires no pin, label, power flag,
+//!    junction, entry or sheet pin; for tracks no via or pad covering it.
 //!
 //! Tracks take part on their layer, and only straight ones: arcs are never split or
 //! joined (their ends still count as connections). Tracks become one only with the same
@@ -144,6 +145,7 @@ impl Family {
                 let t = i.transform();
                 sym.map_or(Vec::new(), |sym| sym.pins.iter().map(|pin| (i.sheet, t.point(pin.pos))).collect())
             }
+            (Family::Wire, Object::PowerFlag(f)) => vec![(f.sheet, f.pos)],
             (Family::Wire, Object::Sheet(sh)) => sh.parent.map_or(Vec::new(), |parent| {
                 sh.layout(&p.schematic.hier_ports(sh.id)).1.into_iter().map(|pin| (parent, pin.pos)).collect()
             }),
@@ -373,6 +375,10 @@ fn tidy_family(tx: &mut Transaction, family: Family, keep: &HashSet<Id>) -> Resu
             if family == Family::Wire {
                 let pins = Kind::Wire.pins_in(p, &spaces, region);
                 nodes.extend(pins.into_iter().map(|(_, sheet, q)| (sheet, q)));
+                let s = &p.schematic;
+                let ports = s.labels.iter().filter(|l| l.kind == LabelKind::Power).map(|l| (l.sheet, l.pos));
+                let flags = s.power_flags.iter().map(|f| (f.sheet, f.pos));
+                nodes.extend(ports.chain(flags).filter(|(sheet, q)| spaces.contains(sheet) && region.contains(*q)));
             }
         }
         Family::Track => {

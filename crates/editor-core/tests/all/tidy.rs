@@ -117,6 +117,63 @@ fn pins_split_the_wires_they_lie_on() {
 }
 
 #[test]
+fn power_ports_and_flags_split_the_wires_they_lie_on() {
+    let (lo, at, hi) = (p(0.0, 0.0), p(10.16, 0.0), p(20.32, 0.0));
+    let port = Command::AddLabel {
+        sheet: None,
+        pos: at,
+        name: "GND".into(),
+        kind: LabelKind::Power,
+        shape: LabelShape::Passive,
+        style: None,
+        rotation: Angle::ZERO,
+    };
+    let flag = Command::AddPowerFlag { sheet: None, pos: at, rotation: Angle::ZERO };
+    for add in [port, flag] {
+        let mut ed = Editor::new(Project::new("t"));
+        wire(&mut ed, &[lo, hi]);
+        // Put on the wire it cuts it; undone or deleted, the wire is whole again.
+        ed.execute(add.clone()).unwrap();
+        assert_eq!(wires(&ed), [(lo, at), (at, hi)]);
+        ed.undo();
+        assert_eq!(wires(&ed), [(lo, hi)]);
+        let c = ed.execute(add.clone()).unwrap();
+        let id = c.ids().find(|id| matches!(id, ObjectId::Label(_) | ObjectId::PowerFlag(_))).unwrap();
+        // Moved away, the wires stay on it, as on a pin.
+        let up = p(0.0, 5.08);
+        ed.execute(Command::Move { ids: vec![id], delta: up, keep_connected: true }).unwrap();
+        assert!(wires(&ed).iter().filter(|w| w.0 == at + up || w.1 == at + up).count() == 2, "{:?}", wires(&ed));
+        ed.undo();
+        ed.execute(Command::Delete { ids: vec![id] }).unwrap();
+        assert_eq!(wires(&ed), [(lo, hi)]);
+        // A wire drawn across it is cut too.
+        let mut ed = Editor::new(Project::new("t"));
+        ed.execute(add).unwrap();
+        wire(&mut ed, &[lo, hi]);
+        assert_eq!(wires(&ed), [(lo, at), (at, hi)]);
+    }
+    // A net label only names the wire.
+    let mut ed = Editor::new(Project::new("t"));
+    wire(&mut ed, &[lo, hi]);
+    label(&mut ed, at);
+    assert_eq!(wires(&ed), [(lo, hi)]);
+}
+
+#[test]
+fn a_moved_wire_takes_a_flag_on_it_along() {
+    // Saved before flags cut wires: the flag is on the wire's inside.
+    let mut project = Project::new("t");
+    let sheet = project.schematic.sheets.iter().next().unwrap().id;
+    let (w, f) = (Id::new(), Id::new());
+    project.schematic.wires.insert(Wire { id: w, sheet, a: p(0.0, 0.0), b: p(20.0, 0.0) });
+    project.schematic.power_flags.insert(PowerFlag { id: f, sheet, pos: p(10.0, 0.0), rotation: Angle::ZERO });
+    let mut ed = Editor::new(project);
+    let ids = vec![ObjectId::Wire(w)];
+    ed.execute(Command::Move { ids, delta: p(0.0, 5.0), keep_connected: true }).unwrap();
+    assert_eq!(ed.project().schematic.power_flags.get(f).unwrap().pos, p(10.0, 5.0));
+}
+
+#[test]
 fn collinear_pieces_join() {
     let mut ed = Editor::new(Project::new("t"));
     // One polyline with a point in the middle of a straight run.
