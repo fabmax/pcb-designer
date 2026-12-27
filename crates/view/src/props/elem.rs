@@ -119,7 +119,7 @@ impl Rows<'_> {
                     Elem::Pin(id) => self.pin(owner, s.pins.get(id)?),
                     Elem::Graphic(id) => {
                         let edit = on_elem!(LibSymbol owner, graphics id, |g, f: &dyn Fn(&mut Shape)| f(&mut g.shape));
-                        self.drawing(&s.graphics.get(id)?.shape, edit);
+                        self.shape(&s.graphics.get(id)?.shape, edit);
                     }
                     Elem::Text(id) => {
                         let edit = on_elem!(LibSymbol owner, texts id, |t, f: &dyn Fn(&mut Text)| f(&mut t.text));
@@ -138,7 +138,7 @@ impl Rows<'_> {
                         self.flag("Back side", g.back, on_elem!(LibFootprint owner, graphics id, |g, v| g.back = v));
                         let edit =
                             on_elem!(LibFootprint owner, graphics id, |g, f: &dyn Fn(&mut Shape)| f(&mut g.shape));
-                        self.drawing(&g.shape, edit);
+                        self.shape(&g.shape, edit);
                     }
                     Elem::Text(id) => {
                         let t = f.texts.get(id)?;
@@ -248,50 +248,6 @@ impl Rows<'_> {
         self.choice("Layer", key_of(&LAYERS, &layer), options(&LAYERS), set);
     }
 
-    /// A shape with its geometry, which is only its own.
-    fn drawing(&mut self, shape: &Shape, edit: impl Fn(&mut Edits, &dyn Fn(&mut Shape)) + Clone + 'static) {
-        match shape {
-            Shape::Line { a, b, .. } | Shape::Rect { a, b, .. } => {
-                let set = edit.clone();
-                self.point("Start", *a, move |e, v| {
-                    set(e, &|s| {
-                        if let Shape::Line { a, .. } | Shape::Rect { a, .. } = s {
-                            *a = v;
-                        }
-                    })
-                });
-                let set = edit.clone();
-                self.point("End", *b, move |e, v| {
-                    set(e, &|s| {
-                        if let Shape::Line { b, .. } | Shape::Rect { b, .. } = s {
-                            *b = v;
-                        }
-                    })
-                });
-            }
-            Shape::Circle { center, radius, .. } | Shape::Arc { center, radius, .. } => {
-                let set = edit.clone();
-                self.point("Center", *center, move |e, v| {
-                    set(e, &|s| {
-                        if let Shape::Circle { center, .. } | Shape::Arc { center, .. } = s {
-                            *center = v;
-                        }
-                    })
-                });
-                let set = edit.clone();
-                self.length("Radius", *radius, 0, move |e, v| {
-                    set(e, &|s| {
-                        if let Shape::Circle { radius, .. } | Shape::Arc { radius, .. } = s {
-                            *radius = v;
-                        }
-                    })
-                });
-            }
-            Shape::Polygon { points, .. } => self.info("Points", Value::Text(points.len().to_string())),
-        }
-        self.shape(shape, edit);
-    }
-
     fn lib_text(&mut self, t: &Text, edit: impl Fn(&mut Edits, &dyn Fn(&mut Text)) + Clone + 'static) {
         let set = edit.clone();
         self.text("Text", &t.text, move |e, v| set(e, &|t| t.text = v.clone()));
@@ -306,9 +262,4 @@ impl Rows<'_> {
         let aligns = [(HAlign::Left, "Left"), (HAlign::Center, "Center"), (HAlign::Right, "Right")];
         self.choice("Alignment", key_of(&aligns, &t.halign), options(&aligns), move |e, v| edit(e, &|t| t.halign = v));
     }
-}
-
-fn resize(size: &mut Size, (w, h): (Option<Coord>, Option<Coord>)) {
-    size.w = w.unwrap_or(size.w);
-    size.h = h.unwrap_or(size.h);
 }

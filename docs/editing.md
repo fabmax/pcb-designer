@@ -227,6 +227,13 @@ corners on the canvas:
 - A circle has a radius handle; an arc has its two ends (they slide round the circle) and
   a midpoint that changes the radius keeping the ends in place.
 
+For exact numbers, type them into Properties: a rectangle (the board outline too) has a
+**Size** (width and height between the middles of its lines; the lower left corner stays),
+circles and arcs a **Radius**, and arcs a **Start angle** (counterclockwise from the right)
+and an **Arc angle** (how far they go round). These can be set on several drawings at once.
+Lines and rectangles also show their **Start** and **End**, circles and arcs their
+**Center**.
+
 ## Measuring
 
 The layout editors (PCB, the part editor's footprint, the Gerber tab) have a Measure tool

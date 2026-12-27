@@ -61,6 +61,10 @@ fn footprints(doc: &Document, refs: &[&str]) -> Vec<ObjectId> {
         .collect()
 }
 
+fn arc(center: Point, start: f64, sweep: f64) -> Shape {
+    Shape::Arc { center, radius: mm(2.0), start: Angle::deg(start), sweep, width: mm(0.2), dash: None }
+}
+
 /// A project with two of every kind of object that can be selected, four copper layers.
 fn everything() -> (Document, Vec<[ObjectId; 2]>) {
     let mut doc = amp();
@@ -105,6 +109,7 @@ fn everything() -> (Document, Vec<[ObjectId; 2]>) {
             Object::BoardText(BoardText { id: new(), layer: LayerId::TOP_SILK, text: Text::new("a", p, mm(2.0)) }),
             Object::SchGraphic(SchGraphic { id: new(), sheet, shape: rect.clone() }),
             Object::BoardGraphic(BoardGraphic { id: new(), layer: LayerId::TOP_SILK, shape: dashed }),
+            Object::BoardGraphic(BoardGraphic { id: new(), layer: LayerId::TOP_SILK, shape: arc(p, 30.0, 90.0) }),
             Object::SchImage(SchImage { id: new(), sheet, image: picture, at: placement }),
             Object::BoardImage(BoardImage { id: new(), layer: LayerId::TOP_SILK, image: picture, at: placement }),
             Object::Keepout(Keepout::new(
@@ -375,6 +380,68 @@ fn drawings_share_fill_and_line_style() {
     let with_line = [two[0], ObjectId::BoardGraphic(c)];
     assert!(find(&mut doc, &with_line, "Filled").is_none());
     assert_eq!(value(&mut doc, &with_line, "Width"), None);
+}
+
+/// A board with these drawings, the first on the outline layer.
+fn drawings(shapes: Vec<Shape>) -> (Document, Vec<ObjectId>) {
+    let mut doc = Document::new(Project::new("T"));
+    let old = doc.project().board.graphics.ids().map(ObjectId::BoardGraphic).collect::<Vec<_>>();
+    doc.execute(Command::Delete { ids: old }).unwrap();
+    let mut layer = LayerId::OUTLINE;
+    let objects: Vec<Object> = shapes
+        .into_iter()
+        .map(|shape| {
+            let layer = std::mem::replace(&mut layer, LayerId::TOP_SILK);
+            Object::BoardGraphic(BoardGraphic { id: Id::new(), layer, shape })
+        })
+        .collect();
+    let ids = objects.iter().map(Object::id).collect();
+    doc.execute(Command::Insert { objects }).unwrap();
+    (doc, ids)
+}
+
+fn shape(doc: &Document, id: ObjectId) -> Shape {
+    let Some(Object::BoardGraphic(g)) = doc.project().get(id) else { panic!() };
+    g.shape
+}
+
+#[test]
+fn rectangles_have_a_size() {
+    // The second one drawn from its upper right corner.
+    let outline = Shape::rect(Point::mm(10.0, 20.0), Point::mm(60.3, 50.7), mm(0.1));
+    let silk = Shape::rect(Point::mm(5.0, 4.0), Point::mm(1.0, 1.0), mm(0.1));
+    let (mut doc, ids) = drawings(vec![outline, silk]);
+    let size = |w: Option<f64>, h: Option<f64>| Value::Size { w: w.map(mm), h: h.map(mm) };
+    assert_eq!(value(&mut doc, &ids[..1], "Size"), Some(size(Some(50.3), Some(30.7))));
+    change(&mut doc, &ids[..1], "Size", size(Some(50.0), None));
+    change(&mut doc, &ids, "Size", size(None, Some(30.0)));
+    // The lower left corners stay.
+    assert_eq!(shape(&doc, ids[0]), Shape::rect(Point::mm(10.0, 20.0), Point::mm(60.0, 50.0), mm(0.1)));
+    assert_eq!(shape(&doc, ids[1]), Shape::rect(Point::mm(5.0, 31.0), Point::mm(1.0, 1.0), mm(0.1)));
+    // Never flat.
+    change(&mut doc, &ids, "Size", size(Some(0.0), None));
+    assert_eq!(value(&mut doc, &ids, "Size"), Some(size(Some(0.01), Some(30.0))));
+}
+
+#[test]
+fn arcs_have_a_radius_and_angles() {
+    // The same arc drawn both ways round.
+    let p = Point::mm(5.0, 5.0);
+    let (mut doc, ids) = drawings(vec![arc(p, 30.0, 90.0), arc(p, 120.0, -90.0)]);
+    assert_eq!(value(&mut doc, &ids, "Start angle"), Some(Value::Angle(Angle::deg(30.0))));
+    assert_eq!(value(&mut doc, &ids, "Arc angle"), Some(Value::Number(90.0)));
+    change(&mut doc, &ids, "Arc angle", Value::Number(180.0));
+    change(&mut doc, &ids, "Radius", Value::Length(mm(3.0)));
+    for &id in &ids {
+        let Shape::Arc { center, radius, start, sweep, .. } = shape(&doc, id) else { panic!() };
+        assert_eq!((center, radius, start.degrees(), sweep), (p, mm(3.0), 30.0, 180.0));
+    }
+    doc.undo();
+    doc.undo();
+    change(&mut doc, &ids, "Start angle", Value::Angle(Angle::deg(45.0)));
+    assert_eq!(value(&mut doc, &ids, "Arc angle"), Some(Value::Number(90.0)), "its length stays");
+    change(&mut doc, &ids, "Arc angle", Value::Number(0.0));
+    assert_eq!(value(&mut doc, &ids, "Arc angle"), Some(Value::Number(0.5)), "never nothing");
 }
 
 #[test]

@@ -439,6 +439,10 @@ struct Rows<'a> {
 const LOCKED_TIP: &str = "The router never pushes it aside";
 const DNP_TIP: &str = "On the board (pads, copper) but not assembled: left out of the BOM and the position file";
 const MIN_TEXT: Coord = 100_000;
+/// Smallest rectangle side and radius of a drawing.
+const MIN_DRAWING: Coord = 10_000;
+/// Shortest arc, in degrees.
+const MIN_SWEEP: f64 = 0.5;
 /// Shortest dash and gap.
 pub const MIN_DASH: Coord = 10_000;
 /// Least copper around a via's hole.
@@ -917,8 +921,9 @@ impl Rows<'_> {
         self.info("Position", Value::Point(l.pos));
     }
 
-    /// A drawing's line and fill; `edit` runs a change on the object's shape.
+    /// A drawing: its geometry, line and fill; `edit` runs a change on the object's shape.
     fn shape(&mut self, shape: &Shape, edit: impl Fn(&mut Edits, &dyn Fn(&mut Shape)) + Clone + 'static) {
+        self.geometry(shape, edit.clone());
         let set = edit.clone();
         self.length("Width", shape.stroke_width(), 0, move |e, v| {
             set(e, &|s| match s {
@@ -928,7 +933,8 @@ impl Rows<'_> {
                 | Shape::Rect { width, .. }
                 | Shape::Polygon { width, .. } => *width = v,
             })
-        });
+        })
+        .tip("Of the line");
         if let Shape::Circle { fill, .. } | Shape::Rect { fill, .. } | Shape::Polygon { fill, .. } = shape {
             let set = edit.clone();
             self.flag("Filled", *fill, move |e, v| {
@@ -982,6 +988,86 @@ impl Rows<'_> {
                     })
                 });
             }
+        }
+    }
+
+    /// Where a drawing is (only its own) and how large.
+    fn geometry(&mut self, shape: &Shape, edit: impl Fn(&mut Edits, &dyn Fn(&mut Shape)) + Clone + 'static) {
+        if let Shape::Line { a, b, .. } | Shape::Rect { a, b, .. } = shape {
+            let set = edit.clone();
+            self.point("Start", *a, move |e, v| {
+                set(e, &|s| {
+                    if let Shape::Line { a, .. } | Shape::Rect { a, .. } = s {
+                        *a = v;
+                    }
+                })
+            });
+            let set = edit.clone();
+            self.point("End", *b, move |e, v| {
+                set(e, &|s| {
+                    if let Shape::Line { b, .. } | Shape::Rect { b, .. } = s {
+                        *b = v;
+                    }
+                })
+            });
+        }
+        if let Shape::Circle { center, radius, .. } | Shape::Arc { center, radius, .. } = shape {
+            let set = edit.clone();
+            self.point("Center", *center, move |e, v| {
+                set(e, &|s| {
+                    if let Shape::Circle { center, .. } | Shape::Arc { center, .. } = s {
+                        *center = v;
+                    }
+                })
+            });
+            let set = edit.clone();
+            self.length("Radius", *radius, MIN_DRAWING, move |e, v| {
+                set(e, &|s| {
+                    if let Shape::Circle { radius, .. } | Shape::Arc { radius, .. } = s {
+                        *radius = v;
+                    }
+                })
+            });
+        }
+        match shape {
+            Shape::Rect { a, b, .. } => {
+                let r = Rect::from_points(*a, *b);
+                self.size("Size", Size::new(r.width(), r.height()), MIN_DRAWING, move |e, (w, h)| {
+                    edit(e, &|s| {
+                        if let Shape::Rect { a, b, .. } = s {
+                            stretch(&mut a.x, &mut b.x, w);
+                            stretch(&mut a.y, &mut b.y, h);
+                        }
+                    })
+                })
+                .tip("Width and height, measured between the middles of the lines. The lower left corner stays");
+            }
+            Shape::Arc { start, sweep, .. } => {
+                // Drawn either way round, the angles read counterclockwise.
+                let (start, sweep) = counterclockwise(*start, *sweep);
+                let set = edit.clone();
+                self.angle(start, Editor::Angle, move |e, v| {
+                    set(e, &|s| {
+                        if let Shape::Arc { start, sweep, .. } = s {
+                            (*start, *sweep) = (v, sweep.abs());
+                        }
+                    })
+                })
+                .tip("Where the arc starts, counterclockwise from the right. Its length stays")
+                .row
+                .label = "Start angle".into();
+                let degrees = Editor::Number { max: 360.0, decimals: 3, speed: 1.0, suffix: "°" };
+                self.number("Arc angle", sweep, degrees, move |e, v| {
+                    edit(e, &|s| {
+                        if let Shape::Arc { start, sweep, .. } = s {
+                            (*start, *sweep) = (counterclockwise(*start, *sweep).0, v.clamp(MIN_SWEEP, 360.0));
+                        }
+                    })
+                })
+                .tip("How far it goes round, counterclockwise from the start angle");
+            }
+            Shape::Polygon { points, .. } => self.info("Points", Value::Text(points.len().to_string())),
+            Shape::Line { .. } | Shape::Circle { .. } => {}
         }
     }
 
@@ -1166,4 +1252,20 @@ impl Rows<'_> {
 fn shown_text(text: &Text, c: Option<&Component>) -> String {
     let (refdes, value) = c.map_or(("?", ""), |c| (&c.refdes, &c.value));
     fill_fields(&text.text, refdes, value)
+}
+
+fn resize(size: &mut Size, (w, h): (Option<Coord>, Option<Coord>)) {
+    size.w = w.unwrap_or(size.w);
+    size.h = h.unwrap_or(size.h);
+}
+
+/// Move the larger of a rectangle's coordinates `a` and `b` to make it `len` long.
+fn stretch(a: &mut Coord, b: &mut Coord, len: Option<Coord>) {
+    let Some(len) = len else { return };
+    if *a > *b { *a = *b + len } else { *b = *a + len }
+}
+
+/// The same arc going counterclockwise.
+fn counterclockwise(start: Angle, sweep: f64) -> (Angle, f64) {
+    (if sweep < 0.0 { Angle::deg(start.degrees() + sweep) } else { start }, sweep.abs())
 }

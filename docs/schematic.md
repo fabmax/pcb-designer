@@ -41,7 +41,8 @@ In the Properties panel, set the width, whether rectangles, circles and polygons
 of each **Dash** and the **Gap** between dashes in the current unit (mm, mil or in). A
 dash's length includes its round ends; round a closed shape the gaps stretch a little so
 that the pattern meets itself evenly. Filled shapes are solid. A selected drawing shows
-the same settings in Properties, and its corners can be dragged.
+the same settings in Properties, with its size, radius or angles, and its corners can be
+dragged ([Editing outlines](editing.md#editing-outlines)).
 
 ### Images
 

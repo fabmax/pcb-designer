@@ -49,8 +49,9 @@ ones on the other side. Points snap to pad and via centres, track ends and the c
 other drawings, else to the grid ([Snapping](editing.md#snapping)). Rectangles, circles and polygons can be **Filled**;
 outlines are **Solid** or **Dashed**, with the **Dash** and **Gap** lengths in the
 current unit (a dash's length includes its round ends, and the Gerber files have exactly
-these dashes). Layer, fill and style can be changed afterwards in Properties, as can a
-text's layer. Drawings and texts on copper have no net and connect nothing: zone fills,
+these dashes). Layer, fill, style and size can be changed afterwards in Properties, as can
+a text's layer. To give the board an exact size, select its outline and type the **Size**
+there ([Editing outlines](editing.md#editing-outlines)). Drawings and texts on copper have no net and connect nothing: zone fills,
 tracks and the router keep the clearance from them as from copper of another net, and DRC
 checks it (a text by its box).
 

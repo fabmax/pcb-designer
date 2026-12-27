@@ -357,6 +357,10 @@ symbols once), so an edit is one undo step.
   would delete the footprint). Layers are matched by id.
 - A setter that is more than a field pushes a `Command` (`Edits::commands`: `FlipSide`,
   `SetComponent` for the reference) or uses `Edits::title_block`.
+- Drawings have the same rows everywhere (`Rows::shape`, with `geometry`): schematic,
+  board (the outline too), symbols and footprints. A rectangle's Size moves its upper and
+  right edges, whichever way it was drawn. An arc's angles read counterclockwise; one drawn
+  the other way round is turned (same arc) when an angle is set.
 - Simulation settings (`props::sim`) are shared by parts that have the same ones: volts
   and amperes, or a switch's Open and COM to A, aren't the same. A setter refuses a value
   (piecewise linear points) through `Edits::error`.
