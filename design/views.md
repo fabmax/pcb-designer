@@ -364,13 +364,17 @@ symbols once), so an edit is one undo step.
 - The panel keeps the rows until the selection or the document changes (10k footprints
   take 15 ms), and a huge selection's while it's dragged.
 
-Library elements still have a list of their own for several (`view::multi`: `Prop`,
-`shared_elems`, `set_elems` on an item's `Content`), beside the single element's form in
-`library.rs`: pins (`PinType`, `PinLength`, `ShowPinName`, `ShowPadName`), pads
-(`PadShape` / `PadType` as kinds without parameters: a new rounded rectangle gets ratio
-0.25, a new hole the single pad form's drill; `CornerRatio`, sizes and drills as separate
-widths and heights, `Back` only for SMD, `Rotation`), footprint drawings and texts
-(`FootprintLayer`, `Back`).
+- **Library elements** (`props::elem`: `form` and `set` with the `Item` and its `Elem`s)
+  are rows of the same kind; the setters change the symbol or footprint in the library's
+  document. Only names, positions and a drawing's points are single. `elem_props.rs` has the
+  same test for them (`library()` holds two of each kind of element).
+  - Width and height are one row (`Value::Size`), mixed and set each by itself.
+  - Pad shapes and types are choices without their parameters: a new rounded rectangle gets
+    ratio 0.25 (one that is rounded already keeps its own), a new hole a drill that leaves a
+    ring (`pad_kinds`). The mask and paste margins (`Editor::Rule`) are there while the
+    opening is on; `Back side` and paste only for SMD.
+  - The tool settings and array forms (`library.rs`) have rows of their own, with the names
+    from the tables here (`PIN_KINDS`, `LAYERS`, `PAD_SHAPES`).
 
 ## Other
 
@@ -398,10 +402,6 @@ widths and heights, `Back` only for SMD, `Rotation`), footprint drawings and tex
 ## Later
 
 Things decided to do later. Remove an entry when it's done; add what a change defers.
-
-**Properties**
-- One list of properties for one and several library elements, as for the objects of a
-  project (`view::multi` and the forms in `library.rs` are two lists).
 
 **Schematic**
 - KiCad import gaps (counted in the import report today): schematic graphics, images,

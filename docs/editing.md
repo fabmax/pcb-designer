@@ -88,10 +88,9 @@ only the parts. Left out are positions (one position would stack the objects on 
 each other), references and sheet names, which are unique.
 Simulation settings are shared by parts with the same kind of model.
 
-The symbol and footprint editors do the same for the selected elements: drawings and
-texts as above (plus a footprint drawing's layer and side), pins (type, length, Show pin
-name, Show pad name) and pads (everything but name and position: shape, size, type, drill,
-side, rotation, solder mask and paste).
+The symbol and footprint editors do the same for the selected pins, pads, drawings and
+texts: everything but names, positions and a drawing's points is shared. The width and
+height of pads are set one by one, so pads of different lengths can get the same width.
 
 Zones, keepouts and filled board drawings are areas: drag one by its outline to move it.
 Inside an area a click selects it, but a drag draws a selection box, so you can box

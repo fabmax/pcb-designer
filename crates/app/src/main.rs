@@ -110,6 +110,7 @@ mod plot_ui;
 mod pointer_filter;
 mod preview;
 mod project_panel;
+mod prop_rows;
 mod properties;
 mod recovery;
 mod sch_ui;

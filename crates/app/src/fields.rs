@@ -30,6 +30,16 @@ impl Fields {
         *self.group.get_or_insert_with(new_group)
     }
 
+    /// Whether a value is being dragged or typed.
+    pub fn is_grouped(&self) -> bool {
+        self.group.is_some()
+    }
+
+    /// Edits through the widget `r` are one group until it's let go.
+    pub fn track(&mut self, r: &egui::Response) {
+        self.active |= r.dragged() || r.has_focus();
+    }
+
     /// Text field committed on Enter / focus loss. Returns the new text if it changed.
     pub fn text(
         &mut self,
@@ -135,7 +145,7 @@ impl Fields {
         let limit = mm(1e6);
         let min = if min > -1e6 { mm(min) } else { -limit };
         let (r, v) = crate::units::drag(ui, value, min, limit);
-        self.active |= r.dragged() || r.has_focus();
+        self.track(&r);
         v
     }
 
@@ -153,7 +163,7 @@ impl Fields {
     ) -> Option<f64> {
         let mut v = value;
         let r = fill(ui, egui::DragValue::new(&mut v).speed(speed).range(range).max_decimals(3));
-        self.active |= r.dragged() || r.has_focus();
+        self.track(&r);
         r.changed().then_some(v)
     }
 
@@ -161,30 +171,8 @@ impl Fields {
     /// differ; an edit starts from `first`).
     pub fn length_mixed(&mut self, ui: &mut egui::Ui, value: Option<Coord>, first: Coord, min: Coord) -> Option<Coord> {
         let (r, v) = crate::units::drag_mixed(ui, value, first, min, mm(1e6));
-        self.active |= r.dragged() || r.has_focus();
+        self.track(&r);
         v
-    }
-
-    /// [`number`](Self::number) of several objects: "mixed" when `value` is `None`.
-    pub fn number_mixed(
-        &mut self,
-        ui: &mut egui::Ui,
-        value: Option<f64>,
-        first: f64,
-        range: std::ops::RangeInclusive<f64>,
-        speed: f64,
-    ) -> Option<f64> {
-        let Some(value) = value else {
-            let mut v = first;
-            let drag = egui::DragValue::new(&mut v)
-                .speed(speed)
-                .range(range)
-                .custom_formatter(move |v, _| if v == first { "mixed".into() } else { trim_number(v) });
-            let r = fill(ui, drag);
-            self.active |= r.dragged() || r.has_focus();
-            return (r.changed() && v != first).then_some(v);
-        };
-        self.number(ui, value, range, speed)
     }
 
     /// An [`angle`](self::angle) field; dragging it is one undo group.
@@ -195,7 +183,7 @@ impl Fields {
         current: Option<Angle>,
     ) -> Option<Angle> {
         let (r, a) = angle(ui, salt, current);
-        self.active |= r.dragged() || r.has_focus();
+        self.track(&r);
         a
     }
 
@@ -425,17 +413,17 @@ pub fn sized<R>(ui: &mut egui::Ui, width: f32, add: impl FnOnce(&mut egui::Ui) -
 
 /// A label in a [`grid`]'s first column: dim, as wide as the panel's label column,
 /// wrapped when longer.
-pub fn label(ui: &mut egui::Ui, text: &str) {
-    label_at(ui, text, false);
+pub fn label(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    label_at(ui, text, false)
 }
 
 /// A [`label`] at the top of its row (beside a multi-line field), aligned with the
 /// field's first line.
-pub fn label_top(ui: &mut egui::Ui, text: &str) {
-    label_at(ui, text, true);
+pub fn label_top(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    label_at(ui, text, true)
 }
 
-fn label_at(ui: &mut egui::Ui, text: &str, top: bool) {
+fn label_at(ui: &mut egui::Ui, text: &str, top: bool) -> egui::Response {
     let color = theme::text_dim();
     let font = egui::TextStyle::Body.resolve(ui.style());
     let natural = ui.painter().layout_no_wrap(text.to_string(), font.clone(), color).size().x;
@@ -450,7 +438,7 @@ fn label_at(ui: &mut egui::Ui, text: &str, top: bool) {
     let line = ui.spacing().interact_size.y;
     let h = galley.size().y.max(line);
     let size = egui::vec2(width, h);
-    let (rect, _) = if top {
+    let (rect, response) = if top {
         ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Min), |ui| {
             ui.allocate_exact_size(size, egui::Sense::hover())
         })
@@ -465,6 +453,7 @@ fn label_at(ui: &mut egui::Ui, text: &str, top: bool) {
         rect.center().y - galley.size().y / 2.0
     };
     ui.painter().galley(egui::pos2(rect.left(), y), galley, color);
+    response
 }
 
 /// A collapsible section (long lists), closed at first: its header looks like a
@@ -964,29 +953,6 @@ pub fn combo<T: PartialEq + Clone>(
     combo_box(ui, salt).selected_text(text).show_ui(ui, |ui| {
         for (v, n) in options {
             if ui.selectable_label(v == current, n).clicked() && v != current {
-                out = Some(v.clone());
-            }
-        }
-    });
-    out
-}
-
-/// [`combo`] of several objects: "mixed" when `current` is `None` (their values differ).
-pub fn combo_mixed<T: PartialEq + Clone>(
-    ui: &mut egui::Ui,
-    salt: impl std::hash::Hash + std::fmt::Debug,
-    current: Option<&T>,
-    options: &[(T, String)],
-) -> Option<T> {
-    let text = match current {
-        None => "mixed".to_string(),
-        Some(c) => options.iter().find(|(v, _)| v == c).map_or("—".to_string(), |(_, n)| n.clone()),
-    };
-    let mut out = None;
-    combo_box(ui, salt).selected_text(text).show_ui(ui, |ui| {
-        for (v, n) in options {
-            let on = current == Some(v);
-            if ui.selectable_label(on, n).clicked() && !on {
                 out = Some(v.clone());
             }
         }

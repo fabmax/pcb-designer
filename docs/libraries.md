@@ -211,9 +211,9 @@ pin of its name; a pad stays unconnected when no pin or several pins (A on each 
 74HC00) have its name, and the form lists those pads.
 
 The footprint editor shows each pad's solder mask opening and paste on the Solder mask and
-Paste layers. A pad's Properties have Solder mask and Solder paste rows: the checkbox turns
-the opening off, and the margin overrides the board's rule for this pad (it shows the rule
-until you type, ↺ goes back to it). In the Project Library the project's rules apply,
-elsewhere the defaults; board rules apply when the part is placed.
+Paste layers. In a pad's Properties, the **Solder mask** and **Solder paste** checkboxes turn
+the openings off, and **Mask margin** and **Paste margin** override the board's rule for
+this pad (they show the rule until you type; **Rule** goes back to it). In the Project
+Library the project's rules apply, elsewhere the defaults; board rules apply when the part is placed.
 
 Agents can make parts too, e.g. from a datasheet: see [Agents](agents.md#library-tools).

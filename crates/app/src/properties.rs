@@ -3,39 +3,22 @@
 //! Every edit is an editor command. Continuous edits (dragging a value) are grouped into
 //! one undo step; text fields are committed on Enter or when they lose focus.
 
-use std::sync::Arc;
-
 use editor_core::Command;
 use editor_core::copper::{CopperItem, Flag};
 use editor_core::query::pin_pad_names;
 use egui::RichText;
 use model::*;
 use view::DocCore;
-use view::interaction::new_group;
 use view::props::{Editor, Row, Section, Value};
 
+use crate::fields::Fields;
+use crate::prop_rows::{Form, is_drag};
 use crate::theme;
-use crate::units;
 
 #[derive(Default)]
 pub struct Properties {
-    group: Option<u64>,
-    /// A grouped widget is being dragged or edited this frame.
-    active: bool,
-    si: crate::fields::SiFields,
-    /// The name typed for [`Editor::Add`].
-    new_name: String,
-    form: Option<Form>,
-    /// The last value that couldn't be set: of which objects and row, and why.
-    refused: Option<(Vec<ObjectId>, Row, String)>,
-}
-
-/// The rows last shown, and what they were made from.
-struct Form {
-    /// The document's instance, log end and copper generation.
-    state: (u64, u64, u64),
-    ids: Vec<ObjectId>,
-    rows: Arc<[Row]>,
+    fields: Fields,
+    form: Form,
 }
 
 struct Ctx<'a> {
@@ -45,7 +28,7 @@ struct Ctx<'a> {
 
 impl Properties {
     pub fn ui(&mut self, ui: &mut egui::Ui, doc: &mut DocCore, selection: &[ObjectId], message: &mut Option<String>) {
-        self.active = false;
+        self.fields.begin_frame();
         let mut cx = Ctx { doc, message };
         match selection {
             [] => {
@@ -56,22 +39,9 @@ impl Properties {
             }
             ids => self.selected(ui, &mut cx, ids),
         }
-        if !self.active && self.group.take().is_some() {
+        if self.fields.end_frame() {
             cx.doc.close_group();
         }
-    }
-
-    /// The rows of the selection, made again only when it or the document changed.
-    /// `dragging` on the canvas, a huge selection keeps its rows (comparing 10k footprints
-    /// takes a frame): what several objects share has no positions in it.
-    fn rows(&mut self, doc: &DocCore, ids: &[ObjectId], dragging: bool) -> Arc<[Row]> {
-        let keep = dragging && ids.len() > 1000;
-        let state = (doc.instance(), doc.log_end(), doc.copper_gen());
-        match &self.form {
-            Some(f) if (f.state == state || keep) && f.ids == ids => {}
-            _ => self.form = Some(Form { state, ids: ids.to_vec(), rows: view::props::form(doc, ids).into() }),
-        }
-        self.form.as_ref().expect("made above").rows.clone()
     }
 
     /// What is selected, its properties ([`view::props`]) and what can only be looked at.
@@ -82,8 +52,11 @@ impl Properties {
             None => multiple(ui, ids),
         }
         // Not while dragging a value of ours: it has to show.
-        let dragging = self.group.is_none() && ui.input(|i| i.pointer.any_down());
-        let rows = self.rows(cx.doc, ids, dragging);
+        let dragging = !self.fields.is_grouped() && ui.input(|i| i.pointer.any_down());
+        // A huge selection keeps its rows then (comparing 10k footprints takes a frame):
+        // what several objects share has no positions in it.
+        let keep = dragging && ids.len() > 1000;
+        let rows = self.form.rows(cx.doc, ids, keep, || view::props::form(cx.doc, ids));
         let of = |section, of_parts| rows.iter().filter(move |r: &&Row| r.section == section && r.of_parts == of_parts);
         let mut change = None;
         // An object with nothing to edit may still have a net.
@@ -93,7 +66,7 @@ impl Properties {
                 crate::fields::section(ui, "Shared properties", Some(info));
             }
             grid(ui, |ui| {
-                self.draw(ui, ids, of(Section::Main, false), &mut change);
+                self.form.draw(ui, &mut self.fields, of(Section::Main, false), &mut change);
                 if let Some(o) = &single {
                     nets(ui, cx.doc, o);
                 }
@@ -107,40 +80,22 @@ impl Properties {
                 Section::Page => crate::fields::section(ui, "Page", None),
                 _ => crate::fields::section_note(ui, "Title block", "all sheets"),
             }
-            grid(ui, |ui| self.draw(ui, ids, of(section, false), &mut change));
+            grid(ui, |ui| self.form.draw(ui, &mut self.fields, of(section, false), &mut change));
         }
         if of(Section::Main, true).next().is_some() {
             let info = "What the selected parts share. A change sets it on all of them, not on the other objects.";
             crate::fields::section(ui, "Parts", Some(info));
-            grid(ui, |ui| self.draw(ui, ids, of(Section::Main, true), &mut change));
+            grid(ui, |ui| self.form.draw(ui, &mut self.fields, of(Section::Main, true), &mut change));
         }
-        self.simulation(ui, cx, ids, &rows, single.as_ref(), &mut change);
+        self.simulation(ui, cx, &rows, single.as_ref(), &mut change);
         if let Some((row, value)) = change {
             match view::props::set(cx.doc, ids, &row, &value) {
-                Ok(commands) => {
-                    self.refused = None;
-                    self.run(cx, commands, is_drag(&value));
-                }
-                Err(why) => self.refused = Some((ids.to_vec(), row, why)),
+                Ok(commands) => self.run(cx, commands, is_drag(&value)),
+                Err(why) => self.form.refuse(row, why),
             }
         }
         if let Some(o) = single {
             self.details(ui, cx, o);
-        }
-    }
-
-    /// Draw `rows` into a grid; an edit goes to `change`.
-    fn draw<'a>(
-        &mut self,
-        ui: &mut egui::Ui,
-        ids: &[ObjectId],
-        rows: impl Iterator<Item = &'a Row>,
-        change: &mut Option<(Row, Value)>,
-    ) {
-        for row in rows {
-            if let Some(v) = self.row(ui, ids, row) {
-                *change = Some((row.clone(), v));
-            }
         }
     }
 
@@ -149,7 +104,6 @@ impl Properties {
         &mut self,
         ui: &mut egui::Ui,
         cx: &Ctx,
-        ids: &[ObjectId],
         rows: &[Row],
         single: Option<&Object>,
         change: &mut Option<(Row, Value)>,
@@ -170,17 +124,19 @@ impl Properties {
             }
         };
         crate::fields::collapsing_note(ui, "Simulation", &note, "sim_component", false, |ui| {
-            grid(ui, |ui| self.draw(ui, ids, of(Section::Simulation), change));
+            grid(ui, |ui| self.form.draw(ui, &mut self.fields, of(Section::Simulation), change));
             if let Some(c) = component {
                 crate::sim_form::details(ui, project, c);
             }
             let is_add = |r: &&Row| matches!(r.editor, Editor::Add { .. });
             if of(Section::SimParameters).any(|r| !is_add(&r)) {
                 crate::fields::hint(ui, "Parameters (empty: the part's value)");
-                grid(ui, |ui| self.draw(ui, ids, of(Section::SimParameters).filter(|r| !is_add(r)), change));
+                grid(ui, |ui| {
+                    self.form.draw(ui, &mut self.fields, of(Section::SimParameters).filter(|r| !is_add(r)), change)
+                });
             }
             for row in of(Section::SimParameters).filter(is_add) {
-                if let Some(v) = self.editor(ui, ids, row) {
+                if let Some(v) = self.form.editor(ui, &mut self.fields, row) {
                     *change = Some((row.clone(), v));
                 }
             }
@@ -192,7 +148,7 @@ impl Properties {
         let result = match commands.len() {
             0 => return,
             1 => {
-                let group = drag.then(|| *self.group.get_or_insert_with(new_group));
+                let group = drag.then(|| self.fields.group());
                 cx.doc.execute_grouped(commands.remove(0), group).map(drop)
             }
             _ => cx.doc.execute_commands(commands),
@@ -204,193 +160,6 @@ impl Properties {
 
     fn update(&mut self, cx: &mut Ctx, object: Object) {
         self.run(cx, vec![Command::Update { objects: vec![object] }], false);
-    }
-
-    /// Draw a property; returns its new value.
-    fn row(&mut self, ui: &mut egui::Ui, ids: &[ObjectId], row: &Row) -> Option<Value> {
-        // The top line of a multi-line field, else the middle.
-        if let Editor::Text { multiline: true, .. } = row.editor {
-            crate::fields::label_top(ui, &row.label);
-        } else {
-            label(ui, &row.label);
-        }
-        let value = match row.disabled {
-            None => self.editor(ui, ids, row),
-            Some(why) => {
-                let r = ui.add_enabled_ui(false, |ui| self.editor(ui, ids, row));
-                r.response.on_disabled_hover_text(why);
-                None
-            }
-        };
-        ui.end_row();
-        if let Some((_, _, why)) = self.refused.as_ref().filter(|(at, r, _)| at == ids && r.label == row.label) {
-            ui.label("");
-            ui.label(RichText::new(why).color(theme::error()));
-            ui.end_row();
-        }
-        value
-    }
-
-    fn editor(&mut self, ui: &mut egui::Ui, ids: &[ObjectId], row: &Row) -> Option<Value> {
-        let salt = (row.section as u8, &row.label);
-        match (&row.editor, &row.first) {
-            (Editor::Info, value) => {
-                let text = match value {
-                    Value::Text(t) => t.clone(),
-                    Value::Length(l) => units::fmt(*l),
-                    Value::Point(p) => units::fmt_point(*p),
-                    _ => String::new(),
-                };
-                ui.label(text);
-                None
-            }
-            (Editor::Text { multiline, hint }, _) => {
-                // Keyed by the selection: an edit never lands on another one.
-                let id = ui.make_persistent_id((ids, salt));
-                let (current, hint) = match &row.value {
-                    Some(Value::Text(t)) => (t.as_str(), hint.as_str()),
-                    _ => ("", "mixed"),
-                };
-                crate::fields::committed(ui, id, current, *multiline, |e| {
-                    let e = if *multiline { e.desired_rows(3) } else { e };
-                    e.desired_width(f32::INFINITY).hint_text(hint)
-                })
-                .1
-                .map(Value::Text)
-            }
-            (Editor::Length { min }, Value::Length(first)) => {
-                let value = if let Some(Value::Length(l)) = row.value { Some(l) } else { None };
-                self.length(ui, value, *first, *min).map(Value::Length)
-            }
-            (Editor::Rule { rule, min }, Value::Rule(first)) => {
-                let value = if let Some(Value::Rule(r)) = row.value { Some(r) } else { None };
-                ui.horizontal(|ui| {
-                    // Room for the "Rule" button or label after the field.
-                    let w = ui.available_width() - 52.0;
-                    let v = crate::fields::sized(ui, w, |ui| {
-                        self.length(ui, value.map(|v| v.unwrap_or(*rule)), first.unwrap_or(*rule), *min)
-                    });
-                    if value == Some(None) {
-                        ui.label(RichText::new("rule").color(theme::text_dim()));
-                    } else if ui.button("Rule").on_hover_text("Use the design rule").clicked() {
-                        return Some(Value::Rule(None));
-                    }
-                    v.map(|v| Value::Rule(Some(v)))
-                })
-                .inner
-            }
-            (Editor::Number { max, decimals, speed, suffix }, Value::Number(first)) => {
-                let mut v = if let Some(Value::Number(v)) = row.value { v } else { *first };
-                let start = v;
-                let mut drag = egui::DragValue::new(&mut v)
-                    .range(0.0..=*max)
-                    .speed(*speed)
-                    .max_decimals(*decimals)
-                    .suffix(*suffix);
-                if row.value.is_none() {
-                    drag = drag.custom_formatter(move |v, _| if v == start { "mixed".into() } else { v.to_string() });
-                }
-                let r = crate::fields::fill(ui, drag);
-                self.active |= r.dragged() || r.has_focus();
-                (r.changed() && v != start).then_some(Value::Number(v))
-            }
-            (Editor::Flag { text }, _) => {
-                let mut on = row.value == Some(Value::Flag(true));
-                let check = egui::Checkbox::new(&mut on, text.as_str()).indeterminate(row.value.is_none());
-                let r = ui.add(check);
-                let changed = r.changed();
-                if let Some(tip) = row.tip {
-                    r.on_hover_text(tip);
-                }
-                changed.then_some(Value::Flag(on))
-            }
-            (Editor::Angle, _) => {
-                let value = if let Some(Value::Angle(a)) = row.value { Some(a) } else { None };
-                let (r, a) = crate::fields::angle(ui, salt, value);
-                self.active |= r.dragged() || r.has_focus();
-                a.map(Value::Angle)
-            }
-            (Editor::Turns(names), _) => {
-                let value = if let Some(Value::Angle(a)) = row.value { Some(a) } else { None };
-                crate::fields::rotation_combo(ui, salt, value, *names).map(Value::Angle)
-            }
-            (Editor::Point, Value::Point(p)) => crate::fields::pair(ui, |ui, w| {
-                let mut axis = |v| crate::fields::sized(ui, w, |ui| self.length(ui, Some(v), v, -MAX_LENGTH));
-                let (x, y) = (axis(p.x), axis(p.y));
-                (x.is_some() || y.is_some()).then(|| Value::Point(Point::new(x.unwrap_or(p.x), y.unwrap_or(p.y))))
-            }),
-            (Editor::Choice { options, buttons }, _) => {
-                let current = if let Some(Value::Choice(key)) = &row.value { Some(key) } else { None };
-                if *buttons {
-                    let mut out = None;
-                    crate::fields::choices(ui, |ui| {
-                        for o in options {
-                            let on = current == Some(&o.key);
-                            if ui.selectable_label(on, &o.text).clicked() && !on {
-                                out = Some(Value::Choice(o.key.clone()));
-                            }
-                        }
-                    });
-                    return out;
-                }
-                let text = match current {
-                    None => "mixed",
-                    // One that can't be chosen shows by its key.
-                    Some(key) => options.iter().find(|o| o.key == *key).map_or(key.as_str(), |o| &o.text),
-                };
-                let mut out = None;
-                crate::fields::combo_box(ui, salt).selected_text(text).show_ui(ui, |ui| {
-                    for o in options {
-                        let on = current == Some(&o.key);
-                        if ui.selectable_label(on, &o.text).clicked() && !on {
-                            out = Some(Value::Choice(o.key.clone()));
-                        }
-                    }
-                });
-                out
-            }
-            (Editor::EntryDir, _) => {
-                let value = if let Some(Value::Dir(d)) = row.value { Some(d) } else { None };
-                crate::sch_ui::entry_dir_picker(ui, value).map(Value::Dir)
-            }
-            (Editor::Si { unit, empty }, _) => {
-                let (value, hint) = match row.value {
-                    Some(Value::Si(v)) => (v, *empty),
-                    _ => (None, "mixed"),
-                };
-                self.si.field(ui, (ids, salt), value, unit, hint).map(Value::Si)
-            }
-            (Editor::Add { taken }, _) => {
-                let mut added = None;
-                // The button first (right to left), the field filling what's left.
-                let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
-                ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let name = self.new_name.trim().to_string();
-                    let ok = !name.is_empty() && !taken.iter().any(|t| t.eq_ignore_ascii_case(&name));
-                    let add = ui.add_enabled(ok, egui::Button::new("Add")).clicked();
-                    let r = ui.add(
-                        egui::TextEdit::singleline(&mut self.new_name)
-                            .hint_text(&*row.label)
-                            .desired_width(ui.available_width()),
-                    );
-                    if add || (ok && crate::fields::entered(ui, &r)) {
-                        self.new_name.clear();
-                        added = Some(Value::Text(name));
-                    }
-                });
-                added
-            }
-            // `view::props` pairs each editor with its kind of value.
-            (Editor::Length { .. } | Editor::Rule { .. } | Editor::Number { .. } | Editor::Point, _) => None,
-        }
-    }
-
-    /// Length in the display unit, edited by dragging or typing; `value` is `None` when
-    /// several objects' lengths differ (a drag starts from `first`).
-    fn length(&mut self, ui: &mut egui::Ui, value: Option<Coord>, first: Coord, min: Coord) -> Option<Coord> {
-        let (r, v) = units::drag_mixed(ui, value, first, min, MAX_LENGTH);
-        self.active |= r.dragged() || r.has_focus();
-        v
     }
 
     /// What one object shows below its properties.
@@ -439,17 +208,6 @@ impl Properties {
             }
             _ => {}
         }
-    }
-}
-
-/// Lengths are below a kilometre.
-const MAX_LENGTH: Coord = 1_000_000_000_000;
-
-/// A value that changes continuously: one undo step until it's let go.
-fn is_drag(value: &Value) -> bool {
-    match value {
-        Value::Length(_) | Value::Number(_) | Value::Angle(_) | Value::Point(_) | Value::Rule(Some(_)) => true,
-        Value::Text(_) | Value::Flag(_) | Value::Choice(_) | Value::Rule(None) | Value::Dir(_) | Value::Si(_) => false,
     }
 }
 

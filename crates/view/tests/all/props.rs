@@ -155,15 +155,18 @@ fn everything() -> (Document, Vec<[ObjectId; 2]>) {
 }
 
 /// A value for `row` that isn't its present one.
-fn another(row: &Row) -> Value {
+pub fn another(row: &Row) -> Value {
     match (&row.editor, &row.first) {
         (Editor::Text { .. }, _) => text("NEW"),
         (Editor::Length { .. }, Value::Length(l)) => Value::Length(l + mm(5.08)),
-        (Editor::Number { .. }, Value::Number(v)) => Value::Number(v + 2.0),
+        (Editor::Number { max, .. }, Value::Number(v)) => Value::Number((v + 2.0).min(*max)),
         (Editor::Flag { .. }, Value::Flag(b)) => Value::Flag(!b),
         (Editor::Angle | Editor::Turns(_), Value::Angle(a)) => Value::Angle(Angle::deg(a.degrees() + 90.0)),
         (Editor::Rule { rule, .. }, _) => Value::Rule(Some(rule + mm(0.5))),
         (Editor::Si { .. }, Value::Si(v)) => Value::Si(Some(v.unwrap_or(0.0) + 0.5)),
+        (Editor::Size { .. }, Value::Size { w, h }) => {
+            Value::Size { w: w.map(|w| w + mm(0.5)), h: h.map(|h| h + mm(0.5)) }
+        }
         (Editor::EntryDir, _) => Value::Dir(EntryDir::DownLeft),
         (Editor::Choice { options, .. }, Value::Choice(now)) => {
             // From the middle: the outer copper layers may be a via's other end.

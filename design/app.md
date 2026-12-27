@@ -216,13 +216,12 @@ this file is what one window shows and how.
   Access switch (`Cmd::ToggleAgent`; a red dot and its tooltip say why a start failed)
   and the URL. While the server runs the bar button has a green dot (`Badge::Live`).
 - **Properties** (`properties.rs`) draws the rows of `view::props` (see
-  [views.md](views.md)): `editor` has a widget per `Editor`, all of which can show
-  "mixed". Below them comes what one object only shows (`details`: simulation, pins,
-  "Reset to library position"). Text fields (`fields::committed`) are keyed by the
-  selection, so an edit never lands on another one. The library panel
-  (`library::shared_row`, `Fields::length_mixed` / `number_mixed` so drags group) adds
-  the pads' mask and paste rows (`opening_rows`); "mixed" values show through
-  `units::drag_mixed`, combos with `None`, indeterminate checkboxes.
+  [views.md](views.md)); the library editors draw a symbol's or footprint's elements the
+  same way. The widgets are in `prop_rows.rs`: `Form::editor` has one per `Editor`, all of
+  which can show "mixed", and `Form::rows` keeps the rows between frames. Below them comes
+  what one object only shows (`details`: simulation, pins, "Reset to library position"). Text fields (`fields::committed`) are keyed by the
+  selection, so an edit never lands on another one; dragged values are one
+  undo group through `Fields`.
 - **Project tree** (`project_panel.rs`): the project (the root sheet as "Schematic" with
   its sub-sheets nested by name, PCB, Simulation, Project Library, Outputs), the
   Built-in Library (read-only), External Libraries. New sheets come from the + menu or a

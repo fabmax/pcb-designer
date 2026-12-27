@@ -39,6 +39,11 @@ pub enum Value {
     Flag(bool),
     Angle(Angle),
     Point(Point),
+    /// Width and height. Each is `None` by itself: mixed, or left as it is.
+    Size {
+        w: Option<Coord>,
+        h: Option<Coord>,
+    },
     /// The key of one of [`Editor::Choice`]'s options.
     Choice(String),
     /// A length of its own, or the design rule's (`None`).
@@ -76,6 +81,10 @@ pub enum Editor {
     /// Quarter turns, by these names.
     Turns([&'static str; 4]),
     Point,
+    /// Width and height, at least `min`.
+    Size {
+        min: Coord,
+    },
     Choice {
         options: Vec<Choice>,
         /// Buttons side by side instead of a menu.
@@ -144,7 +153,8 @@ impl Row {
     /// common (no layer both can be on).
     fn merge(&mut self, other: &Row) -> bool {
         match (&mut self.editor, &other.editor) {
-            (Editor::Length { min: a }, Editor::Length { min: b }) => *a = (*a).max(*b),
+            (Editor::Length { min: a }, Editor::Length { min: b })
+            | (Editor::Size { min: a }, Editor::Size { min: b }) => *a = (*a).max(*b),
             (Editor::Choice { options, .. }, Editor::Choice { options: theirs, .. }) => {
                 options.retain_mut(|o| {
                     let Some(t) = theirs.iter().find(|t| t.key == o.key) else { return false };
@@ -177,7 +187,11 @@ impl Row {
             (a, b) if std::mem::discriminant(a) == std::mem::discriminant(b) => {}
             _ => return false,
         }
-        if self.value != other.value {
+        if let (Some(Value::Size { w, h }), Some(Value::Size { w: w2, h: h2 })) = (&mut self.value, &other.value) {
+            // Pads of one height may differ in width.
+            *w = w.filter(|_| w == w2);
+            *h = h.filter(|_| h == h2);
+        } else if self.value != other.value {
             self.value = None;
         }
         if self.tip != other.tip {
@@ -188,7 +202,8 @@ impl Row {
     }
 }
 
-const DEGREES: [&str; 4] = ["0°", "90°", "180°", "270°"];
+/// Quarter turns.
+pub const DEGREES: [&str; 4] = ["0°", "90°", "180°", "270°"];
 
 /// The changes an edit makes, collected over all the objects.
 pub struct Edits<'a> {
@@ -203,6 +218,33 @@ pub struct Edits<'a> {
 }
 
 impl Edits<'_> {
+    /// The commands that set `row` to `value` on everything that has it: `targets` are
+    /// the rows of each.
+    fn collect(
+        doc: &DocCore,
+        targets: impl Iterator<Item = Vec<Own>>,
+        row: &Row,
+        value: &Value,
+    ) -> Result<Vec<Command>, String> {
+        let mut edits = Edits {
+            project: doc.project(),
+            objects: Vec::new(),
+            index: HashMap::new(),
+            title_block: None,
+            commands: Vec::new(),
+            error: None,
+        };
+        for own in targets {
+            if let Some(set) = own.into_iter().find(|o| o.row.same(row)).and_then(|o| o.set) {
+                set(&mut edits, value);
+            }
+        }
+        match edits.error.take() {
+            Some(e) => Err(e),
+            None => Ok(edits.finish()),
+        }
+    }
+
     /// The object `id` to change.
     fn get(&mut self, id: ObjectId) -> Option<&mut Object> {
         let i = match self.index.get(&id) {
@@ -322,19 +364,19 @@ fn is_part(id: &ObjectId) -> bool {
     matches!(id, ObjectId::Symbol(_) | ObjectId::Footprint(_))
 }
 
-/// The rows of all of `ids`: one object's own, or what several share.
-fn shared(scope: &Scope, ids: &[ObjectId]) -> Vec<Row> {
+/// The rows of all of `ids`, made by `rows`: one's own, or what several share.
+fn shared<T: Copy>(ids: &[T], rows: impl Fn(T) -> Vec<Own>) -> Vec<Row> {
     let [first, rest @ ..] = ids else { return Vec::new() };
-    let mut rows: Vec<Row> =
-        scope.rows(*first).into_iter().filter(|o| rest.is_empty() || !o.single).map(|o| o.row).collect();
+    let mut shared: Vec<Row> =
+        rows(*first).into_iter().filter(|o| rest.is_empty() || !o.single).map(|o| o.row).collect();
     for &id in rest {
-        if rows.is_empty() {
+        if shared.is_empty() {
             break;
         }
-        let theirs = scope.rows(id);
-        rows.retain_mut(|r| theirs.iter().find(|t| r.same(&t.row)).is_some_and(|t| r.merge(&t.row)));
+        let theirs = rows(id);
+        shared.retain_mut(|r| theirs.iter().find(|t| r.same(&t.row)).is_some_and(|t| r.merge(&t.row)));
     }
-    rows
+    shared
 }
 
 /// The properties to show for the selected objects `ids`. When parts (symbols,
@@ -343,10 +385,10 @@ fn shared(scope: &Scope, ids: &[ObjectId]) -> Vec<Row> {
 pub fn form(doc: &DocCore, ids: &[ObjectId]) -> Vec<Row> {
     let ids = counted(doc.project(), ids);
     let scope = Scope::new(doc, &ids);
-    let mut rows = shared(&scope, &ids);
+    let mut rows = shared(&ids, |id| scope.rows(id));
     let parts: Vec<ObjectId> = ids.iter().copied().filter(is_part).collect();
     if !parts.is_empty() && parts.len() < ids.len() {
-        let mut more = shared(&scope, &parts);
+        let mut more = shared(&parts, |id| scope.rows(id));
         if let [part] = parts[..] {
             // One part among others: what makes no sense for several isn't shown either.
             let single: Vec<Own> = scope.rows(part).into_iter().filter(|o| o.single).collect();
@@ -363,24 +405,8 @@ pub fn form(doc: &DocCore, ids: &[ObjectId]) -> Vec<Row> {
 pub fn set(doc: &DocCore, ids: &[ObjectId], row: &Row, value: &Value) -> Result<Vec<Command>, String> {
     let ids = counted(doc.project(), ids);
     let scope = Scope::new(doc, &ids);
-    let mut edits = Edits {
-        project: doc.project(),
-        objects: Vec::new(),
-        index: HashMap::new(),
-        title_block: None,
-        commands: Vec::new(),
-        error: None,
-    };
-    for &id in ids.iter().filter(|id| !row.of_parts || is_part(id)) {
-        let own = scope.rows(id).into_iter().find(|o| o.row.same(row));
-        if let Some(set) = own.and_then(|o| o.set) {
-            set(&mut edits, value);
-        }
-    }
-    match edits.error.take() {
-        Some(e) => Err(e),
-        None => Ok(edits.finish()),
-    }
+    let targets = ids.iter().filter(|id| !row.of_parts || is_part(id));
+    Edits::collect(doc, targets.map(|&id| scope.rows(id)), row, value)
 }
 
 // ---------------------------------------------------------------------------------------
@@ -400,6 +426,8 @@ macro_rules! on {
 
 // Below the macro it uses.
 pub mod sim;
+
+pub mod elem;
 
 /// Collects the rows of one object.
 struct Rows<'a> {
@@ -552,6 +580,38 @@ impl Rows<'_> {
             }
         });
         self.push(label, Editor::Point, Value::Point(v), Some(set)).single()
+    }
+
+    /// A length that overrides the design rule `rule` once it's set.
+    fn rule(
+        &mut self,
+        label: &'static str,
+        v: Option<Coord>,
+        rule: Coord,
+        min: Coord,
+        set: impl Fn(&mut Edits, Option<Coord>) + 'static,
+    ) -> &mut Own {
+        let set: Set = Box::new(move |e, v| {
+            if let Value::Rule(v) = v {
+                set(e, v.map(|v| v.max(min)));
+            }
+        });
+        self.push(label, Editor::Rule { rule, min }, Value::Rule(v), Some(set))
+    }
+
+    fn size(
+        &mut self,
+        label: &'static str,
+        v: Size,
+        min: Coord,
+        set: impl Fn(&mut Edits, (Option<Coord>, Option<Coord>)) + 'static,
+    ) -> &mut Own {
+        let set: Set = Box::new(move |e, v| {
+            if let Value::Size { w, h } = v {
+                set(e, (w.map(|w| w.max(min)), h.map(|h| h.max(min))));
+            }
+        });
+        self.push(label, Editor::Size { min }, Value::Size { w: Some(v.w), h: Some(v.h) }, Some(set))
     }
 
     /// One of `options` (key, text, value); `current` is a key.
@@ -1029,13 +1089,7 @@ impl Rows<'_> {
             ("Spoke width", z.thermal_spoke, rules.thermal_spoke, 10_000, |z| &mut z.thermal_spoke),
         ];
         for (label, value, rule, min, field) in overrides {
-            let change = on!(Zone z.id, |o, v: Option<Coord>| *field(o) = v.map(|v| v.max(min)));
-            let set: Set = Box::new(move |e, v| {
-                if let Value::Rule(v) = v {
-                    change(e, *v);
-                }
-            });
-            self.push(label, Editor::Rule { rule, min }, Value::Rule(value), Some(set));
+            self.rule(label, value, rule, min, on!(Zone z.id, |o, v| *field(o) = v));
         }
         let name = |i: &IslandRemoval| match i {
             IslandRemoval::Always => "Always",
