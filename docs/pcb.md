@@ -103,11 +103,13 @@ one. New tracks and vias take their net's class sizes (the Route tool's tracks w
 **Use net class width** is on), and copper keeps the larger clearance of the two classes in routing checks, zone
 fills and DRC. KiCad imports keep their net classes.
 
-### Modes: shove, walk around, highlight
+### Modes: walk around, shove, highlight
 
 The Route tool has three modes (Tool settings, or **Shift+M** to cycle):
 
-- **Shove** (the default): tracks and vias of other nets that the new leg comes too close
+- **Walk around** (the default): the leg goes round obstacles on the shorter side; nothing
+  moves.
+- **Shove**: tracks and vias of other nets that the new leg comes too close
   to move aside, live while the pointer moves, just far enough for the clearance of the
   two nets. What they hit is pushed in turn. Pushed tracks keep their ends on their pads
   and vias and get tidy 45° corners where they were pushed; their other bends stay. Moving the pointer back lets them spring back; only
@@ -115,7 +117,6 @@ The Route tool has three modes (Tool settings, or **Shift+M** to cycle):
   What can't move (pads, keepouts, the board edge, arcs, locked tracks and vias) the leg
   goes round. When pushing gets stuck, the leg hugs what it was pushing and pushes the
   rest.
-- **Walk around**: the leg goes round obstacles on the shorter side; nothing moves.
 - **Highlight collisions**: a leg that breaks the design rules is drawn in the warning
   colour with a marker where it clashes, the status bar says why, and the click is refused.
 

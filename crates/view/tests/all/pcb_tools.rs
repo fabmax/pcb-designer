@@ -488,7 +488,7 @@ fn walk_around_mode_routes_round_copper_and_stops_short() {
     doc.execute(Command::Insert { objects: vec![Object::Track(wall), Object::Keepout(k)] }).unwrap();
     let mut t = PcbPlacer::default();
     t.set_tool(PcbTool::Route);
-    t.settings.route_mode = view::pcb_tools::RouteMode::Walkaround;
+    assert_eq!(t.settings.route_mode, view::pcb_tools::RouteMode::Walkaround, "the default");
     let (a, b) = (Point::mm(0.0, 0.0), Point::mm(20.0, 0.0));
     t.hover(&mut doc, Some((a, a)), mm(0.0));
     t.click(&mut doc).unwrap();
@@ -525,7 +525,7 @@ fn shove_mode_pushes_tracks_live_and_commits_one_undo_step() {
     let original: Vec<Track> = doc.project().board.tracks.iter().cloned().collect();
     let mut t = PcbPlacer::default();
     t.set_tool(PcbTool::Route);
-    assert_eq!(t.settings.route_mode, view::pcb_tools::RouteMode::Shove, "the default");
+    t.settings.route_mode = view::pcb_tools::RouteMode::Shove;
     let (a, b) = (Point::mm(10.0, -5.0), Point::mm(10.0, 1.0));
     t.hover(&mut doc, Some((a, a)), mm(0.0));
     t.click(&mut doc).unwrap();
@@ -570,7 +570,7 @@ fn a_via_added_while_routing_pushes_tracks_aside() {
     doc.execute(Command::Insert { objects: vec![Object::Track(wall)] }).unwrap();
     let mut t = PcbPlacer::default();
     t.set_tool(PcbTool::Route);
-    assert_eq!(t.settings.route_mode, view::pcb_tools::RouteMode::Shove);
+    t.settings.route_mode = view::pcb_tools::RouteMode::Shove;
     let (a, b) = (Point::mm(0.0, 0.0), Point::mm(10.0, 0.0));
     t.hover(&mut doc, Some((a, a)), mm(0.0));
     t.click(&mut doc).unwrap();
@@ -609,6 +609,7 @@ fn shove_mode_keeps_square_corners_where_nothing_is_walked_round() {
         }
         let mut t = PcbPlacer::default();
         t.set_tool(PcbTool::Route);
+        t.settings.route_mode = view::pcb_tools::RouteMode::Shove;
         t.settings.corners = view::bend::Corners::Deg90;
         let (a, b) = (Point::mm(0.0, 0.0), Point::mm(10.0, 5.0));
         t.hover(&mut doc, Some((a, a)), mm(0.0));

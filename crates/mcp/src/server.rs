@@ -297,8 +297,8 @@ pub struct RouteParams {
     pub points: Vec<model::Point>,
     /// Track width in nm; default: the net class's (or the design rules') width.
     pub width: Option<model::Coord>,
-    /// shove (default): push other nets' tracks aside, going round pads, vias, locked
-    /// tracks, arcs and keepouts; walkaround: go round everything; highlight: as given.
+    /// walkaround (default): go round everything; shove: push other nets' tracks aside, going round pads, vias, locked
+    /// tracks, arcs and keepouts; highlight: as given.
     pub mode: Option<editor_core::router::RouteMode>,
 }
 
@@ -822,10 +822,10 @@ impl PcbTools {
     }
 
     #[tool(description = "Route a track as the GUI's Route tool does: from points[0] along the \
-        given corners, laid by the router. mode shove (default) pushes other nets' unlocked \
-        straight tracks aside (they keep their ends and ids; locked tracks, arcs, pads, vias, \
-        keepouts and the board edge don't move, the track goes round them); walkaround goes \
-        round all of it; highlight adds it as given. Where no way is found the track stops \
+        given corners, laid by the router. mode walkaround (default) goes round other \
+        nets' copper; shove pushes their unlocked straight tracks aside (they keep their ends \
+        and ids; locked tracks, arcs, pads, vias, keepouts and the board edge don't move, the \
+        track goes round them); highlight adds it as given. Where no way is found the track stops \
         short: reached is false and blocked says why. Returns the path laid, the pushed track \
         chains with their new paths, and the changes (one undo step).")]
     async fn route(&self, Parameters(p): Parameters<RouteParams>) -> Result<CallToolResult, ErrorData> {

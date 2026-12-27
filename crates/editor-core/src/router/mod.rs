@@ -28,9 +28,9 @@ pub enum RouteMode {
     /// Show the clash and refuse the click.
     Highlight,
     /// Push other nets' tracks aside (going round what can't move).
-    #[default]
     Shove,
     /// Go round obstacles.
+    #[default]
     Walkaround,
 }
 

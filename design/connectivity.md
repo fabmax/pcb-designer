@@ -236,7 +236,8 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
 
 ## Routing
 
-- **Decisions:** Shove is the default mode (KiCad's default is Highlight collisions).
+- **Decisions:** Walk around is the default mode (nothing laid already moves unasked), for the
+  Route tool and MCP `route`.
   Tracks and vias have a `locked` flag (Properties, KiCad import; not serialized when
   false); locked ones are never pushed. Drag with shove follows the Route tool's mode (no
   separate switch). Shoving executes the pushes as real edits in a provisional undo
