@@ -1,4 +1,5 @@
-//! Reference and value texts of placed symbols (`SymbolField`).
+//! Reference and value texts of placed symbols (`SymbolField`) and footprints
+//! (`FootprintField`).
 
 use editor_core::{Command, Editor, SymbolTextPlace, clip};
 use model::builtin::{self, PART_RESISTOR};
@@ -178,4 +179,117 @@ fn texts_are_placed_as_they_are_on_the_sheet() {
     }
     let (mut ed, s) = placed();
     assert!(ed.execute(Command::SetSymbolTexts { symbol: s, reference: None, value: None }).is_err());
+}
+
+/// The texts of the only placed footprint.
+fn board_fields(ed: &Editor) -> Vec<FootprintField> {
+    ed.project().board.fields.iter().cloned().collect()
+}
+
+/// The library's texts of the component's footprint, as (text, position, size).
+fn library_texts(ed: &Editor) -> Vec<(String, Point, Coord)> {
+    let p = ed.project();
+    let fp = p.board.footprints.iter().next().unwrap();
+    let def = editor_core::query::footprint_of_instance(p, fp).unwrap();
+    def.texts.iter().filter(|t| t.is_field()).map(|t| (t.text.text.clone(), t.text.pos, t.text.size)).collect()
+}
+
+fn placed_texts(ed: &Editor) -> Vec<(String, Point, Coord)> {
+    board_fields(ed).into_iter().map(|f| (f.text.text, f.text.pos, f.text.size)).collect()
+}
+
+fn choose(ed: &mut Editor, name: &str) {
+    let p = ed.project();
+    let c = p.schematic.components.iter().next().unwrap().id;
+    let variants = &p.library.parts.get(PART_RESISTOR).unwrap().variants;
+    let variant = variants.iter().find(|v| v.name == name).unwrap().id;
+    ed.execute(Command::SetComponent { id: c, refdes: None, value: None, variant: Some(variant) }).unwrap();
+}
+
+/// Move the text `f` by a millimetre and hide it.
+fn move_and_hide(ed: &mut Editor, f: &FootprintField) -> FootprintField {
+    let mut f = f.clone();
+    f.text.pos = f.text.pos + Point::mm(1.0, 1.0);
+    f.hidden = true;
+    ed.execute(Command::Update { objects: vec![Object::FootprintField(f.clone())] }).unwrap();
+    f
+}
+
+#[test]
+fn another_footprint_brings_its_text_positions() {
+    let (mut ed, _) = placed();
+    choose(&mut ed, "0402");
+    let first = board_fields(&ed)[0].clone();
+    let moved = move_and_hide(&mut ed, &first);
+    let before = board_fields(&ed);
+
+    // The value alone, or the same footprint again: the texts stay.
+    let c = ed.project().schematic.components.iter().next().unwrap().id;
+    ed.execute(Command::SetComponent { id: c, refdes: None, value: Some("1k".into()), variant: None }).unwrap();
+    choose(&mut ed, "0402");
+    assert_eq!(board_fields(&ed), before);
+
+    choose(&mut ed, "2512");
+    assert_eq!(placed_texts(&ed), library_texts(&ed));
+    let after = ed.project().board.fields.get(moved.id).expect("the same text");
+    assert!(after.hidden, "stays hidden");
+    assert_ne!(after.text.pos, first.text.pos, "the footprints differ in size");
+    ed.undo().unwrap();
+    assert_eq!(board_fields(&ed), before, "one undo step");
+    ed.redo().unwrap();
+    assert_eq!(placed_texts(&ed), library_texts(&ed));
+}
+
+#[test]
+fn texts_come_and_go_with_the_footprint() {
+    let (mut ed, _) = placed();
+    choose(&mut ed, "0402");
+    // The 2512 without its value text, and with the reference on both layers.
+    let p = ed.project();
+    let v = p.library.parts.get(PART_RESISTOR).unwrap().variants.iter().find(|v| v.name == "2512").unwrap();
+    let mut def = p.library.footprints.get(v.footprint.unwrap()).unwrap().clone();
+    let reference = def.texts.iter().find(|t| t.text.text == "${REF}").unwrap().clone();
+    let ids: Vec<Id> = def.texts.iter().map(|t| t.id).collect();
+    for id in ids {
+        def.texts.remove(id);
+    }
+    for layer in [FootprintLayer::Fabrication, FootprintLayer::Silkscreen] {
+        def.texts.insert(FootprintText { id: Id::new(), layer, ..reference.clone() });
+    }
+    ed.execute(Command::Update { objects: vec![Object::LibFootprint(def)] }).unwrap();
+    let silk = board_fields(&ed).into_iter().find(|f| f.layer == FootprintLayer::Silkscreen).unwrap().id;
+    choose(&mut ed, "2512");
+    let fields = board_fields(&ed);
+    assert_eq!(fields.len(), 2);
+    assert!(fields.iter().all(|f| f.text.text == "${REF}"));
+    assert_eq!(ed.project().board.fields.get(silk).map(|f| f.layer), Some(FootprintLayer::Silkscreen), "keeps its own");
+    choose(&mut ed, "0402");
+    let sorted = |mut v: Vec<(String, Point, Coord)>| {
+        v.sort_by(|a, b| a.0.cmp(&b.0));
+        v
+    };
+    assert_eq!(sorted(placed_texts(&ed)), sorted(library_texts(&ed)));
+    assert!(ed.project().validate().is_empty());
+}
+
+#[test]
+fn library_edits_leave_the_texts_unless_the_footprint_is_another() {
+    let (mut ed, _) = placed();
+    choose(&mut ed, "0402");
+    let first = board_fields(&ed)[0].clone();
+    move_and_hide(&mut ed, &first);
+    let before = board_fields(&ed);
+    let mut part = ed.project().library.parts.get(PART_RESISTOR).unwrap().clone();
+    part.description = "changed".into();
+    ed.execute(Command::Update { objects: vec![Object::LibPart(part.clone())] }).unwrap();
+    assert_eq!(board_fields(&ed), before);
+    // The variant gets another footprint in the part form.
+    let other = part.variants.iter().position(|v| v.name == "2512").unwrap();
+    let used = part.variants.iter().position(|v| v.name == "0402").unwrap();
+    let (a, b) = (part.variants[used].clone(), part.variants[other].clone());
+    (part.variants[used].footprint, part.variants[used].connections) = (b.footprint, b.connections);
+    (part.variants[other].footprint, part.variants[other].connections) = (a.footprint, a.connections);
+    ed.execute(Command::Update { objects: vec![Object::LibPart(part)] }).unwrap();
+    assert_ne!(board_fields(&ed), before);
+    assert_eq!(placed_texts(&ed), library_texts(&ed));
 }

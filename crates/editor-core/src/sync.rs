@@ -2,7 +2,8 @@
 //!
 //! The board only stores *placements* of components. Which footprint a placement shows
 //! is derived from the component's part variant, so changing between variants with a
-//! footprint needs no board edit. This module only creates and removes placements: a
+//! footprint needs no board edit but the reference and value texts, which go where the new
+//! footprint has them. Else this module only creates and removes placements: a
 //! component is on the board exactly when its variant has a footprint. Changed
 //! components and components of changed parts are checked; copper at removed
 //! placements stays.
@@ -33,6 +34,7 @@ pub(crate) fn sync_board(tx: &mut Transaction) -> Result<(), CommandError> {
             _ => {}
         }
     }
+    let footprint_before = footprints_before(tx);
     let p = tx.project();
     if !parts.is_empty() {
         touched.extend(p.schematic.components.iter().filter(|c| parts.contains(&c.part)).map(|c| c.id));
@@ -46,6 +48,7 @@ pub(crate) fn sync_board(tx: &mut Transaction) -> Result<(), CommandError> {
     }
     let mut new_components = Vec::new();
     let mut removed = Vec::new();
+    let mut swapped = HashSet::new();
     let mut seen = HashSet::new();
     for id in touched {
         if !seen.insert(id) {
@@ -56,6 +59,9 @@ pub(crate) fn sync_board(tx: &mut Transaction) -> Result<(), CommandError> {
         match placements.remove(&id) {
             None if on_board => new_components.push(id),
             Some(fs) if !on_board => removed.extend(fs),
+            Some(fs) if footprint_before(id).is_some_and(|f| Some(f) != variant.and_then(|v| v.footprint)) => {
+                swapped.extend(fs);
+            }
             _ => {}
         }
     }
@@ -63,6 +69,7 @@ pub(crate) fn sync_board(tx: &mut Transaction) -> Result<(), CommandError> {
         tx.remove(ObjectId::Footprint(f))?;
     }
     crate::command::remove_fields(tx, &removed.into_iter().collect())?;
+    crate::command::reset_fields(tx, &swapped)?;
     if new_components.is_empty() {
         return Ok(());
     }
@@ -79,6 +86,43 @@ pub(crate) fn sync_board(tx: &mut Transaction) -> Result<(), CommandError> {
         crate::command::insert_fields(tx, id)?;
     }
     Ok(())
+}
+
+/// The footprint each component had before this command (`None`: none, or a new component).
+fn footprints_before(tx: &Transaction) -> impl Fn(Id) -> Option<Id> + use<> {
+    // The first change of an object holds what it was.
+    let mut components: HashMap<Id, Option<(Id, Id)>> = HashMap::new();
+    let mut variants: HashMap<Id, HashMap<Id, Option<Id>>> = HashMap::new();
+    let of = |p: &Part| p.variants.iter().map(|v| (v.id, v.footprint)).collect();
+    for c in tx.changes() {
+        let before = c.before.as_ref().map(|(_, o)| o);
+        match (c.id, before) {
+            (ObjectId::Component(id), Some(Object::Component(c))) => {
+                components.entry(id).or_insert(Some((c.part, c.variant)));
+            }
+            (ObjectId::Component(id), _) => {
+                components.entry(id).or_insert(None);
+            }
+            (ObjectId::LibPart(id), Some(Object::LibPart(p))) => {
+                variants.entry(id).or_insert_with(|| of(p));
+            }
+            _ => {}
+        }
+    }
+    let p = tx.project();
+    // Components that changed only with their part, and parts that didn't change.
+    for c in p.schematic.components.iter().filter(|c| variants.contains_key(&c.part)) {
+        components.entry(c.id).or_insert(Some((c.part, c.variant)));
+    }
+    for (part, _) in components.values().flatten() {
+        if let Some(p) = p.library.parts.get(*part) {
+            variants.entry(*part).or_insert_with(|| of(p));
+        }
+    }
+    move |component| {
+        let (part, variant) = (*components.get(&component)?)?;
+        *variants.get(&part)?.get(&variant)?
+    }
 }
 
 /// The staging area to the right of the board outline, packed as a skyline: columns

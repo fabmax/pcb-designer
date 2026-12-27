@@ -200,8 +200,9 @@ board: click one to select it, drag it away, R turns it; it moves (and on the bo
 with its owner, which is highlighted with a line to the text while it is selected. They
 stay upright whatever the owner's rotation. Properties sets the size, offset and rotation
 (and on the board the layer), hides it, and **Reset to library position** puts it back
-(the owner's Properties have a visibility checkbox per text). Library changes don't move
-placed texts.
+(the owner's Properties have a visibility checkbox per text). Giving a part another
+footprint puts its texts on the board where that footprint has them (hidden ones stay
+hidden); other library changes don't move placed texts.
 
 ## Editing outlines
 

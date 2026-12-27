@@ -26,7 +26,7 @@ Part sources: KiCad's libraries and projects (`kicad`), the built-in library
   `fab::mask_margin` / `paste_margin` resolve them for Gerber and the board view. The
   footprint editor draws them on its Solder mask and Paste layers with the document's
   rules (the project's in the Project Library, defaults elsewhere); Properties edits
-  them for all selected pads (the field shows the rule until typed, ↺ resets).
+  them for all selected pads (the field shows the rule until typed, "Rule" goes back to it).
 - **The catalog** indexes names only (~0.1 s) and parses lazily. Footprint suggestion:
   the default footprint, else the best `ki_fp_filters` match. `Catalog::ranked_footprints`
   orders up to 300 filter matches by `Fit` (exact, extra pads, missing pins), then

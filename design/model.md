@@ -119,8 +119,8 @@
 ## Board
 
 - Board: `FootprintInstance` stores only the placement; the footprint comes from the
-  component's variant, so variant swaps need no board edit. Copper layers 0 (top)…63,
-  technical layers from 100.
+  component's variant, so variant swaps need no board edit but the texts'. Copper layers
+  0 (top)…63, technical layers from 100.
 - **Reference and value texts** (`FootprintField`, `board.fields`; `SymbolField`,
   `schematic.fields`): a placed footprint or symbol gets its own copy of each library
   text that is exactly `${REF}` / `${VALUE}` (`is_field_text`), in owner coordinates,
@@ -136,7 +136,8 @@
   skips the templates for placed owners (the place ghosts draw them). Fields and
   footprint texts are drawn `Text::upright` (in Gerber too). Hit testing is the text's
   bounding box, which beats the owner's body. Gotcha: a library edit of the templates
-  doesn't reach owners already placed. Gotcha: `Text::transformed`
+  doesn't reach owners already placed; only another footprint does (`reset_fields`, see
+  [commands.md](commands.md), "Sync and parts"). Gotcha: `Text::transformed`
   never mirrors, so a symbol's fields change their alignment when it is mirrored
   (`Text::mirrored`: placing, `Mirror`, an `Update` that toggles `mirror`), else they'd
   cover its body. `SetSymbolTexts` takes places as seen on the sheet.

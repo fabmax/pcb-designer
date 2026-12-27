@@ -156,6 +156,10 @@
   stress build 2× slower). A skyline keeps no holes: room freed above other staged
   footprints (one moved onto the board) isn't reused. It keys on `variant.footprint.is_some()`, not on
   the footprint lookup, so a dangling reference never deletes placements.
+- When a component's footprint became another one (its variant changed, or the variant's
+  footprint did: `footprints_before` reads it from the transaction), sync also puts its
+  reference and value texts where the new footprint has them (`command::reset_fields`).
+  They keep their ids and whether they're hidden, not a size or place set by hand.
 - `ImportParts` / `UpdateParts` carry `PartBundle`s (part plus exactly the symbols and
   footprints it references, checked by `check_bundle`), built by `Library::bundles`,
   which also sets the part's `source`. Use `Command::import_parts(&lib, ids)` rather

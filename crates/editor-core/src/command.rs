@@ -1991,6 +1991,57 @@ pub(crate) fn insert_fields(tx: &mut Transaction, footprint: Id) -> Result<(), C
     Ok(())
 }
 
+/// Put the reference and value texts of `footprints` where their library footprints have
+/// them (another footprint was chosen): each keeps its id and whether it's hidden. Texts
+/// the new footprint lacks go, those it has more are added.
+pub(crate) fn reset_fields(
+    tx: &mut Transaction,
+    footprints: &std::collections::HashSet<Id>,
+) -> Result<(), CommandError> {
+    if footprints.is_empty() {
+        return Ok(());
+    }
+    let p = tx.project();
+    let mut old: HashMap<Id, Vec<FootprintField>> = HashMap::new();
+    for f in p.board.fields.iter().filter(|f| footprints.contains(&f.footprint)) {
+        old.entry(f.footprint).or_default().push(f.clone());
+    }
+    let (mut changed, mut added, mut removed) = (Vec::new(), Vec::new(), Vec::new());
+    // In the board's order, so the same edit always saves the same file.
+    for fp in p.board.footprints.iter().filter(|f| footprints.contains(&f.id)) {
+        let Some(def) = crate::query::footprint_of_instance(p, fp) else { continue };
+        let mut old = old.remove(&fp.id).unwrap_or_default();
+        let mut take = |new: &mut FootprintField, any_layer: bool| {
+            let same = |f: &FootprintField| {
+                f.text.text == new.text.text && (any_layer || (f.layer, f.back) == (new.layer, new.back))
+            };
+            let Some(i) = old.iter().position(same) else { return false };
+            let f = old.remove(i);
+            (new.id, new.hidden) = (f.id, f.hidden);
+            if *new != f {
+                changed.push(new.clone());
+            }
+            true
+        };
+        // Those on the same layer first: a footprint may show its reference twice.
+        let mut fields = FootprintField::for_footprint(fp.id, def);
+        fields.retain_mut(|f| !take(f, false));
+        fields.retain_mut(|f| !take(f, true));
+        added.extend(fields);
+        removed.extend(old.into_iter().map(|f| f.id));
+    }
+    for f in changed {
+        tx.replace(Object::FootprintField(f))?;
+    }
+    for id in removed {
+        tx.remove(ObjectId::FootprintField(id))?;
+    }
+    for f in added {
+        tx.insert(Object::FootprintField(f))?;
+    }
+    Ok(())
+}
+
 /// Remove the texts of the footprints `footprints` (one pass over all texts).
 pub(crate) fn remove_fields(
     tx: &mut Transaction,
