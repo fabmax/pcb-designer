@@ -1169,8 +1169,9 @@ impl Rows<'_> {
         self.choice("Pads", z.connection.label().into(), named(ZoneConnection::ALL, |c| c.label()), set);
         // Overrides of the design rules: the rule's value until edited.
         type Field = fn(&mut Zone) -> &mut Option<Coord>;
-        let overrides: [(&'static str, Option<Coord>, Coord, Coord, Field); 3] = [
+        let overrides: [(&'static str, Option<Coord>, Coord, Coord, Field); 4] = [
             ("Clearance", z.clearance, rules.clearance, 0, |z| &mut z.clearance),
+            ("Min. width", z.min_width, rules.min_track_width, 0, |z| &mut z.min_width),
             ("Thermal gap", z.thermal_gap, rules.thermal_gap, 10_000, |z| &mut z.thermal_gap),
             ("Spoke width", z.thermal_spoke, rules.thermal_spoke, 10_000, |z| &mut z.thermal_spoke),
         ];

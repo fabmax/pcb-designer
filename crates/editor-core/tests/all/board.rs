@@ -612,6 +612,46 @@ fn spokes_set_thinner_than_the_minimum_track_width_stay() {
     }
 }
 
+#[test]
+fn a_zone_can_have_its_own_minimum_width() {
+    // The thermal spokes (0.5 mm) of solid pads don't matter; a 0.3 mm neck does.
+    let (mut b, _, _) = grounded();
+    let p = |x, y| Point::mm(x, y);
+    let outline = vec![
+        p(2.0, 14.0),
+        p(8.0, 14.0),
+        p(8.0, 15.85),
+        p(12.0, 15.85),
+        p(12.0, 14.0),
+        p(18.0, 14.0),
+        p(18.0, 18.0),
+        p(12.0, 18.0),
+        p(12.0, 16.15),
+        p(8.0, 16.15),
+        p(8.0, 18.0),
+        p(2.0, 18.0),
+    ];
+    let zone = Zone { connection: ZoneConnection::Solid, ..Zone::new(LayerId::BOTTOM_COPPER, "", outline) };
+    let id = zone.id;
+    b.ed.execute(Command::Insert { objects: vec![Object::Zone(zone)] }).unwrap();
+    let set_board_min = |b: &mut B, v: f64| {
+        let mut rules = b.ed.project().board.rules.clone();
+        rules.min_track_width = mm(v);
+        b.ed.execute(Command::SetDesignRules { rules }).unwrap();
+    };
+    let neck = p(10.0, 16.0);
+    assert!(filled(&b.bc(), id, neck), "the board's minimum is thinner");
+    update_zone(&mut b, id, |z| z.min_width = Some(mm(0.35)));
+    assert!(!filled(&b.bc(), id, neck), "the zone's own");
+    set_board_min(&mut b, 0.4);
+    update_zone(&mut b, id, |z| z.min_width = Some(mm(0.2)));
+    assert!(filled(&b.bc(), id, neck), "the zone's own wins over a larger one of the board");
+    update_zone(&mut b, id, |z| z.min_width = Some(0));
+    assert!(filled(&b.bc(), id, neck), "0: no limit");
+    update_zone(&mut b, id, |z| z.min_width = None);
+    assert!(!filled(&b.bc(), id, neck), "the board's by default");
+}
+
 // ---- Zone settings and keepouts
 
 fn rect_points(a: (f64, f64), b: (f64, f64)) -> Vec<Point> {

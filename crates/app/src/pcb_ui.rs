@@ -469,13 +469,14 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &DocCore) {
                 });
                 ui.end_row();
                 row(ui, "Clearance", units::fmt(rules.clearance));
+                row(ui, "Min. width", units::fmt(rules.min_track_width));
                 row(ui, "Thermal gap", units::fmt(rules.thermal_gap));
                 row(ui, "Spoke width", units::fmt(rules.thermal_spoke));
             });
             help = Some(
                 ("Zones fill their outline (inside the board) with copper, keeping the clearance to other nets. \
                  Pads of the zone's net connect through thermal spokes. Islands without the net are removed. \
-                 Properties change how pads connect, the thermal sizes and which islands stay.")
+                 Properties change how pads connect, the minimum width, the thermal sizes and which islands stay.")
                     .to_string(),
             );
         }

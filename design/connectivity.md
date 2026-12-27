@@ -155,9 +155,9 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
   tracks (flooding them gave them the zone's net); fill in priority order and drop
   islands per `IslandRemoval`. A zone with net `""` is isolated copper: clearance to
   everything, all islands kept, no `ZoneNet`. Fills are derived, never saved.
-  Copper thinner than the board's `min_track_width` is taken out before islands are judged
-  (`zones/min_width.rs`; thermal spokes set thinner than that count instead, or pads would
-  come off): a morphological opening, only around the thin spots (facing edges, found with a
+  Copper thinner than `Zone::fill_min_width` (the zone's `min_width`, else the board's
+  `min_track_width`; at most the thermal spokes' width, or pads would come off) is taken out
+  before islands are judged (`zones/min_width.rs`): a morphological opening, only around the thin spots (facing edges, found with a
   grid), as doing the whole fill took 34 s on the 10k stress board instead of ~0.5 s more.
   Sections whose discs only overlap across a pinch are parted by the minimum width.
   Gotcha: i_overlay takes minutes on inputs with thousands of almost coincident edges, so
@@ -477,8 +477,6 @@ Things decided to do later. Remove an entry when it's done; add what a change de
   contour (bounding box today), true clear polarity, G74 arcs, LM, thermal primitives,
   slots in drill files.
 - Clipboard: carrying a paste between the schematic and the board.
-- The KiCad export writes zones with `min_thickness` 0: refilled there, they get the thin
-  copper back that our fill leaves out.
 - Cutouts that split a zone into two pieces (refused today; would need a second zone).
 - Routing: diff pairs (routing and shoving them as pairs), length tuning (meanders);
   shoving arc tracks, and the Route tool's arc corner styles while shoving or walking
@@ -503,7 +501,7 @@ Things decided to do later. Remove an entry when it's done; add what a change de
 - A move that detaches (KiCad's M versus G): drags always keep connections today.
 - Copper graphics inside footprints (from KiCad custom pads) counting as connections.
 - Incremental or background zone refill (only zones near the change).
-- Zones: minimum width, hatched fill, a per-pad zone connection override; zones and
+- Zones: hatched fill, a per-pad zone connection override; zones and
   keepouts inside footprints.
 - Arc outlines in zone fills (circles are 16–64-segment polygons today).
 - Exact courtyard polygons in DRC (bounding boxes today).

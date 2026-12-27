@@ -496,7 +496,7 @@ fn zone(z: &Zone, layer: &str, nets: &Nets, rules: &DesignRules, o: Origin) -> X
         .push(l("hatch").sym("edge").num(0.5))
         .push(l("priority").sym(z.priority.to_string()))
         .push(connect)
-        .push(l("min_thickness").num(0.0))
+        .push(l("min_thickness").mm(z.fill_min_width(rules)))
         .yes_no("filled_areas_thickness", false)
         .push(fill)
         .extend(polygons(&z.outline, &z.holes, o))

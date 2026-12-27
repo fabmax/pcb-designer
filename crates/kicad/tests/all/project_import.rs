@@ -86,6 +86,7 @@ fn hierarchical_routed_project() {
     assert_eq!(zone.net, r3_net.name);
     assert_eq!((zone.layer, zone.holes.len(), zone.connection), (LayerId::BOTTOM_COPPER, 1, ZoneConnection::Solid));
     assert_eq!((zone.islands, zone.clearance), (IslandRemoval::Never, Some(300_000)));
+    assert_eq!(zone.min_width, Some(250_000));
     assert!(bc.fills.iter().any(|f| !f.shapes.is_empty()));
 
     // The keepout.
@@ -117,7 +118,7 @@ fn hierarchical_routed_project() {
     assert_eq!(r.class_of("/amp/OUT").unwrap().name, "Signal");
     assert!(r.class_of("Net-(R3-Pad1)").is_none());
     assert!(!report.contains("net class"), "{report}");
-    for s in ["schematic graphics", "board texts on documentation", "zone minimum widths"] {
+    for s in ["schematic graphics", "board texts on documentation"] {
         assert!(report.contains(s), "{s}: {report}");
     }
 

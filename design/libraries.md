@@ -203,7 +203,7 @@ Part sources: KiCad's libraries and projects (`kicad`), the built-in library
     (pads without a pin get none), unlabelled ones named as KiCad 9 names them
     (`kicad_net_names`, from `SCH_PIN::GetDefaultNetName` and the driver sort: names
     without `-Pad` first, then the smallest), so `drc --schematic-parity` is clean. Zones
-    unfilled, `min_thickness 0`; polygon pads are custom pads with a circle anchor inside
+    unfilled, `min_thickness` the zone's `fill_min_width`; polygon pads are custom pads with a circle anchor inside
     the outline. DNP is the `dnp` attribute only (KiCad's own BOM rule).
   - Tests (`kicad/tests/all/project_export.rs`): both examples and the hier fixture
     import back the same (nets, pads, symbols, wires, labels, footprints, tracks, vias,

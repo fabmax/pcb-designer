@@ -356,9 +356,7 @@ fn zone(item: &Node, layers: &Layers, ids: &mut Ids, out: &mut PcbImport, report
     if fill.and_then(|f| f.child("mode")).and_then(|m| m.arg(0)) == Some("hatch") {
         report.skip("hatched zone fills (filled solid)");
     }
-    if item.child("min_thickness").and_then(|m| m.num(0)).is_some_and(|m| m > 0.0) {
-        report.skip("zone minimum widths");
-    }
+    let min_width = item.child("min_thickness").and_then(|m| m.num(0)).map(nm);
     let layers_of_zone =
         if all || copper.is_empty() { vec![LayerId::TOP_COPPER, LayerId::BOTTOM_COPPER] } else { copper };
     if layers_of_zone.len() > 1 {
@@ -377,6 +375,7 @@ fn zone(item: &Node, layers: &Layers, ids: &mut Ids, out: &mut PcbImport, report
                 connection,
                 thermal_gap,
                 thermal_spoke,
+                min_width,
                 islands,
                 anchor: None,
             });

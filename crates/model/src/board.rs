@@ -339,6 +339,10 @@ pub struct Zone {
     /// Override the design rules' thermal spoke width.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thermal_spoke: Option<Coord>,
+    /// Copper thinner than this is left out of the fill (0: nothing is). Overrides the
+    /// design rules' minimum track width when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_width: Option<Coord>,
     /// Which fill pieces that reach no copper of the zone's net are removed.
     #[serde(default, skip_serializing_if = "is_default")]
     pub islands: IslandRemoval,
@@ -361,6 +365,16 @@ fn is_default<T: Default + PartialEq>(v: &T) -> bool {
 }
 
 impl Zone {
+    /// The width below which the fill leaves copper out: the zone's own or the minimum track
+    /// width, but never more than its thermal spokes have (they would come off their pads).
+    pub fn fill_min_width(&self, rules: &DesignRules) -> Coord {
+        let min = self.min_width.unwrap_or(rules.min_track_width);
+        match self.connection {
+            ZoneConnection::Solid | ZoneConnection::None => min,
+            _ => min.min(self.thermal_spoke.unwrap_or(rules.thermal_spoke)),
+        }
+    }
+
     /// A thermal-relief zone with default settings.
     pub fn new(layer: LayerId, net: impl Into<String>, outline: Vec<Point>) -> Self {
         Zone {
@@ -374,6 +388,7 @@ impl Zone {
             connection: ZoneConnection::default(),
             thermal_gap: None,
             thermal_spoke: None,
+            min_width: None,
             islands: IslandRemoval::default(),
             anchor: None,
         }
