@@ -475,6 +475,10 @@ impl Target for ProjectTarget<'_> {
         self.views.drawn(self.view).grips(self.core.project(), id, p, tol)
     }
 
+    fn drag_handle(&self, id: ObjectId) -> ObjectId {
+        self.views.drawn(self.view).drag_handle(self.core.project(), id)
+    }
+
     fn in_rect(&self, r: Rect, crossing: bool) -> Vec<ObjectId> {
         self.views.drawn(self.view).select_rect(self.core.project(), r, crossing)
     }

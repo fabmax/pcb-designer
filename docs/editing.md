@@ -203,8 +203,9 @@ exact widths (KiCad's own font differs). In the Gerber files texts are filled re
 ### Reference and value texts
 
 Reference and value texts belong to each symbol in the schematic and each footprint on the
-board: click one to select it, drag it away, R turns it; it moves (and on the board flips)
-with its owner, which is highlighted with a line to the text while it is selected. They
+board. Click one to select it; then drag it away, or R turns it. Dragging a text that isn't
+selected moves its symbol or footprint, so a small part can be grabbed by its label. A text
+moves (and on the board flips) with its owner, which is highlighted with a line to the text while it is selected. They
 stay upright whatever the owner's rotation. Properties sets the size, offset and rotation
 (and on the board the layer), hides it, and **Reset to library position** puts it back
 (the owner's Properties have a visibility checkbox per text). Giving a part another

@@ -20,6 +20,103 @@ fn r1_reference(doc: &Document) -> (Id, Point) {
     (field.id, fp.transform().point(field.text.pos))
 }
 
+fn click(it: &mut Interaction<ObjectId>, doc: &mut Document, at: Point) {
+    let mut t = doc.target(ViewId::Board);
+    it.pointer(&mut t, &PointerInput { pressed: true, down: true, ..input(at) });
+    it.pointer(&mut t, &PointerInput { released: true, ..input(at) });
+}
+
+/// Drag from `at` by `by`; `shift` held.
+fn drag(it: &mut Interaction<ObjectId>, doc: &mut Document, at: Point, by: Point, shift: bool) {
+    let mut t = doc.target(ViewId::Board);
+    it.pointer(&mut t, &PointerInput { pressed: true, down: true, shift, ..input(at) });
+    it.pointer(&mut t, &PointerInput { down: true, shift, ..input(at + by) });
+    it.pointer(&mut t, &PointerInput { released: true, shift, ..input(at + by) });
+}
+
+/// A drag on a text that isn't selected moves its footprint, and what is selected with it.
+#[test]
+fn dragging_an_unselected_text_moves_its_footprint() {
+    let mut doc = Document::new(demo_project());
+    let (field, at) = r1_reference(&doc);
+    let text = doc.project().board.fields.get(field).unwrap().clone();
+    let fp = ObjectId::Footprint(text.footprint);
+    let pos = |doc: &Document, id| match doc.project().get(id) {
+        Some(Object::Footprint(f)) => f.pos,
+        _ => panic!(),
+    };
+    let before = pos(&doc, fp);
+    let by = Point::mm(3.0, 2.0);
+    let near = |a: Point, b: Point| (a - b).x.abs() <= mm(0.1) && (a - b).y.abs() <= mm(0.1);
+
+    let mut it = Interaction::new(mm(0.1));
+    drag(&mut it, &mut doc, at, by, false);
+    assert_eq!(it.selection, [fp]);
+    assert!(near(pos(&doc, fp), before + by));
+    assert_eq!(doc.project().board.fields.get(field), Some(&text), "goes along, where it is on the footprint");
+    doc.undo();
+    assert_eq!(pos(&doc, fp), before, "one undo step");
+
+    // The footprint is selected with another one: both move.
+    let other = doc.project().board.footprints.ids().map(ObjectId::Footprint).find(|&f| f != fp).unwrap();
+    let other_before = pos(&doc, other);
+    it.selection = vec![other, fp];
+    drag(&mut it, &mut doc, at, by, false);
+    assert_eq!(it.selection, [other, fp]);
+    assert!(near(pos(&doc, fp), before + by) && near(pos(&doc, other), other_before + by));
+    doc.undo();
+    // With Shift it joins the selection; without, it replaces it.
+    it.selection = vec![other];
+    drag(&mut it, &mut doc, at, by, true);
+    assert_eq!(it.selection, [other, fp]);
+    doc.undo();
+    it.selection = vec![other];
+    drag(&mut it, &mut doc, at, by, false);
+    assert_eq!(it.selection, [fp]);
+    assert_eq!(pos(&doc, other), other_before);
+    doc.undo();
+
+    // A locked footprint stays, and so does its text.
+    let Some(Object::Footprint(mut f)) = doc.project().get(fp) else { panic!() };
+    f.locked = true;
+    doc.execute(Command::Update { objects: vec![Object::Footprint(f)] }).unwrap();
+    drag(&mut it, &mut doc, at, by, false);
+    assert_eq!((pos(&doc, fp), doc.project().board.fields.get(field)), (before, Some(&text)));
+}
+
+#[test]
+fn texts_are_hit_where_their_letters_are() {
+    let doc = Document::new(demo_project());
+    let (field, _) = r1_reference(&doc);
+    let id = ObjectId::FootprintField(field);
+    let view = doc.view(ViewId::Board);
+    let b = view.index.bounds(id).unwrap();
+    // "R1" upright: as high as its capitals, no room for descenders.
+    let size = doc.project().board.fields.get(field).unwrap().text.size;
+    let height = if b.width() > b.height() { b.height() } else { b.width() };
+    assert!((height - size).abs() < size / 20, "{height} for capitals of {size}");
+    assert_eq!(view.hit(doc.project(), b.center(), 0), Some(id));
+}
+
+/// Beside its letters, on the part: the part, though the text is within reach.
+#[test]
+fn a_part_beats_a_text_that_is_only_near() {
+    let mut doc = Document::new(demo_project());
+    let (field, _) = r1_reference(&doc);
+    let Some(Object::FootprintField(mut f)) = doc.project().get(ObjectId::FootprintField(field)) else { panic!() };
+    // Into the middle of its footprint, small enough to leave some of it free.
+    (f.text.pos, f.text.size) = (Point::ZERO, mm(0.2));
+    let fp = ObjectId::Footprint(f.footprint);
+    doc.execute(Command::Update { objects: vec![Object::FootprintField(f)] }).unwrap();
+    let view = doc.view(ViewId::Board);
+    let b = view.index.bounds(ObjectId::FootprintField(field)).unwrap();
+    let hits = |p| view.hits(doc.project(), p, mm(0.1));
+    assert_eq!(hits(b.center())[0], ObjectId::FootprintField(field));
+    let beside = hits(Point::new(b.center().x, b.max.y + mm(0.05)));
+    let place = |id| beside.iter().position(|&x| x == id).expect("both are in reach");
+    assert!(place(fp) < place(ObjectId::FootprintField(field)), "{beside:?}");
+}
+
 #[test]
 fn every_placed_footprint_has_its_texts() {
     let doc = Document::new(demo_project());
@@ -40,8 +137,10 @@ fn drag_a_reference_then_move_its_footprint() {
     let (field, at) = r1_reference(&doc);
     assert_eq!(doc.view(v).hit(doc.project(), at, mm(0.1)), Some(ObjectId::FootprintField(field)), "text wins");
 
-    // Drag the text 2 mm to the right: only the text moves.
+    // Click it, then drag it 2 mm to the right: only the text moves.
     let mut it = Interaction::new(mm(0.1));
+    click(&mut it, &mut doc, at);
+    assert_eq!(it.selection, [ObjectId::FootprintField(field)]);
     let fp_before = doc.project().board.fields.get(field).unwrap().footprint;
     let fp_pos = doc.project().board.footprints.get(fp_before).unwrap().pos;
     let to = at + Point::mm(2.0, 0.0);

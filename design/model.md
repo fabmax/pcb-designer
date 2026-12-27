@@ -134,8 +134,10 @@
   units, sync, board parts, paste); deleting one is refused, hide it instead. Copy takes
   a symbol's fields along; pasted symbols without fields get fresh ones. The drawing
   skips the templates for placed owners (the place ghosts draw them). Fields and
-  footprint texts are drawn `Text::upright` (in Gerber too). Hit testing is the text's
-  bounding box, which beats the owner's body. Gotcha: a library edit of the templates
+  footprint texts are drawn `Text::upright` (in Gerber too). Hit testing is the
+  bounding box of the text's glyphs (`Painter::text`, not the font's line box: that covers
+  small parts), which beats the owner's body, but not where the pointer is on a part and
+  only within the tolerance of the text. Gotcha: a library edit of the templates
   doesn't reach owners already placed; only another footprint does (`reset_fields`, see
   [commands.md](commands.md), "Sync and parts"). Gotcha: `Text::transformed`
   never mirrors, so a symbol's fields change their alignment when it is mirrored

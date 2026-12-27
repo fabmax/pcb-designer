@@ -122,6 +122,10 @@ router behind the Route tool are in [connectivity.md](connectivity.md).
   on release, and a drag boxes unless the area is selected with other objects. Unfilled
   board drawings (the board outline) are hit on their line only (`view::stroke_dist`,
   shared with the part editors).
+- **Reference and value texts** are dragged only once selected: `Target::drag_handle`
+  gives their part for a drag on an unselected one (it replaces the selection, joins it
+  with Shift, or moves the selection it is in). So a press on one selects only on release,
+  like on an area.
 - **Overlapping objects:** `Target::hits` lists everything under the pointer in hit
   order (`View::hits`, `ItemView::hits`; `hit` is its first, ties keep the R-tree's
   order; `Interaction::under` keeps it). A plain click within the tolerance of the last

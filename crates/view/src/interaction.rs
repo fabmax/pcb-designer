@@ -114,6 +114,11 @@ pub trait Target {
     fn grips(&self, _id: Self::Id, _p: Point, _tol: Coord) -> bool {
         true
     }
+    /// What a drag on `id` moves while `id` isn't selected: another item stands in for one
+    /// that is dragged on purpose only (a part for its reference text).
+    fn drag_handle(&self, id: Self::Id) -> Self::Id {
+        id
+    }
     /// What a double click on `id` selects (a wire: its whole chain).
     fn chain(&self, id: Self::Id) -> Vec<Self::Id> {
         vec![id]
@@ -146,6 +151,9 @@ enum State<I> {
         /// selected on release (a click) and a drag boxes, unless `hit` is selected with
         /// other objects, which it then moves along with.
         grip: bool,
+        /// What a drag from here moves instead of `hit`, which isn't selected (see
+        /// [`Target::drag_handle`]); a click selects `hit` on release.
+        handle: Option<I>,
     },
     Dragging(Drag<I>),
     Boxing {
@@ -428,16 +436,18 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                     });
                     let was_selected = hit.is_some_and(|h| self.selection.contains(&h));
                     let grip = hit.is_none_or(|h| t.grips(h, p, input.tolerance));
+                    let handle = hit.filter(|_| !was_selected).map(|h| t.drag_handle(h)).filter(|&o| Some(o) != hit);
                     if let Some(h) = hit
                         && !was_selected
                         && grip
+                        && handle.is_none()
                     {
                         if !(input.shift || input.command) {
                             self.selection.clear();
                         }
                         self.selection.push(h);
                     }
-                    State::Pressed { start: p, start_screen: input.screen, hit, was_selected, next, grip }
+                    State::Pressed { start: p, start_screen: input.screen, hit, was_selected, next, grip, handle }
                 } else {
                     State::Idle
                 }
@@ -447,7 +457,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                 self.under.clear();
                 State::Idle
             }
-            (State::Pressed { start, start_screen, hit, was_selected, next, grip }, p) => {
+            (State::Pressed { start, start_screen, hit, was_selected, next, grip, handle }, p) => {
                 let p = p.unwrap_or(start);
                 // How far the hand moved, in world units: on screen when known.
                 let moved = match (start_screen, input.screen) {
@@ -465,7 +475,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                         Some(_) if plain && next.is_some() => self.selection = next.into_iter().collect(),
                         Some(h) if was_selected && input.command => self.selection.retain(|&s| s != h),
                         Some(h) if was_selected && !input.shift => self.selection = vec![h],
-                        Some(h) if !was_selected && !grip => {
+                        Some(h) if !was_selected && (!grip || handle.is_some()) => {
                             if !(input.shift || input.command) {
                                 self.selection.clear();
                             }
@@ -479,7 +489,15 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                     State::Idle
                 } else if moved.length() > input.drag_threshold as f64 {
                     self.last_click = None;
-                    match hit {
+                    if let Some(o) = handle
+                        && !self.selection.contains(&o)
+                    {
+                        if !(input.shift || input.command) {
+                            self.selection.clear();
+                        }
+                        self.selection.push(o);
+                    }
+                    match handle.or(hit) {
                         // Grabbed where the pointer is now, less the hand's motion: if the
                         // view moved meanwhile, the object doesn't jump with it.
                         Some(h) if grip || (was_selected && self.selection.len() > 1) => {
@@ -494,7 +512,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                         },
                     }
                 } else {
-                    State::Pressed { start, start_screen, hit, was_selected, next, grip }
+                    State::Pressed { start, start_screen, hit, was_selected, next, grip, handle }
                 }
             }
             (State::Dragging(mut drag), p) => {

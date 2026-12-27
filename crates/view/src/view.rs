@@ -1399,9 +1399,14 @@ impl View {
     }
 
     /// Every object at `p` within `tol`, topmost first (the order of [`View::hit`]).
+    /// Reference and value texts beat the parts they lie on, but not where `p` is on a
+    /// part and only near the text.
     pub fn hits(&self, project: &Project, p: Point, tol: Coord) -> Vec<ObjectId> {
         let mut found: Vec<((u8, f64), ObjectId)> = Vec::new();
-        for id in self.index.near(p, tol) {
+        let near = self.index.near(p, tol);
+        let on = |id| self.index.bounds(id).is_some_and(|b| b.contains(p));
+        let on_part = near.iter().any(|&id| matches!(id, ObjectId::Symbol(_) | ObjectId::Footprint(_)) && on(id));
+        for id in near {
             let inactive = self.is_inactive_layer(project, id);
             if inactive && self.hide_inactive_copper {
                 continue;
@@ -1476,7 +1481,9 @@ impl View {
             .unwrap_or_else(|| {
                 let b = self.index.bounds(id)?;
                 let grown = Rect { min: b.min - Point::new(tol, tol), max: b.max + Point::new(tol, tol) };
-                grown.contains(p).then(|| (bucket(1), b.width() as f64 * b.height() as f64))
+                let field = matches!(id, ObjectId::SymbolField(_) | ObjectId::FootprintField(_));
+                let size = if field && on_part && !on(id) { f64::MAX } else { b.width() as f64 * b.height() as f64 };
+                grown.contains(p).then_some((bucket(1), size))
             });
             found.extend(score.map(|s| (s, id)));
         }
@@ -1487,6 +1494,12 @@ impl View {
     /// zone, keepout or filled drawing), only from its outline within `tol`.
     pub fn grips(&self, project: &Project, id: ObjectId, p: Point, tol: Coord) -> bool {
         Area::of(project, id).is_none_or(|a| a.edge_dist(p) <= tol as f64)
+    }
+
+    /// What a drag on `id` moves while it isn't selected: a reference or value text's part
+    /// (the text itself only once it was clicked).
+    pub fn drag_handle(&self, project: &Project, id: ObjectId) -> ObjectId {
+        field_owner(project, id).map_or(id, |(owner, ..)| owner)
     }
 
     /// Objects inside `r` (fully, or touching when `crossing`). Reference and value texts

@@ -212,16 +212,26 @@ impl Painter {
             bold: t.bold,
             mirror,
         };
-        if !(hit && self.hide_text && self.texts.is_empty()) {
-            font::text_triangles(&s, &p, |([a, b, c], edges)| {
-                self.push(layer, Instance::triangle(a, b, c, edges, color))
-            });
-        }
+        let shown = !(hit && self.hide_text && self.texts.is_empty());
+        // What the glyphs cover: the hit area. Without the room the font leaves for
+        // descenders and between letters, which would cover the part beside a small label.
+        let mut ink = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        font::text_triangles(&s, &p, |([a, b, c], edges)| {
+            for [x, y] in [a, b, c] {
+                ink = [ink[0].min(x), ink[1].min(y), ink[2].max(x), ink[3].max(y)];
+            }
+            if shown {
+                self.push(layer, Instance::triangle(a, b, c, edges, color));
+            }
+        });
         if hit {
             self.texts.push(DrawnText { text: Text { text: s.clone(), ..t.clone() }, color, mirror });
         }
-        if hit {
-            // The box of advances, descender to cap top, rotated: the hit area.
+        if hit && ink[0] <= ink[2] {
+            let point = |x: f32, y: f32| Point::mm(x as f64, y as f64);
+            self.grow(Rect::from_points(point(ink[0], ink[1]), point(ink[2], ink[3])));
+        } else if hit {
+            // Only blanks: the box of advances, descender to cap top, rotated.
             let [mut x0, y0, mut x1, y1] = font::text_box(&s, p.height, h, v);
             if mirror {
                 (x0, x1) = (-x1, -x0);
