@@ -1,7 +1,7 @@
 //! Board connectivity, ratsnest and layer stack: route small boards with commands.
 
 use editor_core::connectivity::Connectivity;
-use editor_core::copper::{BoardConnectivity, CopperItem, Flag};
+use editor_core::copper::{BoardConnectivity, CopperItem, Flag, Geo};
 use editor_core::query::{pad_positions, pin_positions};
 use editor_core::{Command, Editor};
 use model::builtin::{self, PART_HEADER_1X4, PART_LED, PART_RESISTOR};
@@ -520,6 +520,95 @@ fn tracks_without_a_net_keep_clear_of_the_zone() {
     for zone in bc.items.iter().filter(|c| matches!(c.item, CopperItem::Zone { zone, .. } if zone == z)) {
         let d = zone.geo.distance(geo);
         assert!(d >= clearance - 1_000.0, "{d} nm from the zone");
+    }
+}
+
+/// A 20 × 10 mm zone without a net, and the shapes it fills around `obstacles` (tracks
+/// 0.2 mm wide; the clearance is 0.2 mm, so the copper starts 0.3 mm from their line).
+fn filled_around(obstacles: &[[Point; 2]]) -> Vec<Geo> {
+    let (mut b, _) = series();
+    let fps: Vec<ObjectId> = b.ed.project().board.footprints.iter().map(|f| ObjectId::Footprint(f.id)).collect();
+    b.ed.execute(Command::Move { ids: fps, delta: Point::mm(100.0, 0.0), keep_connected: false }).unwrap();
+    let mut rules = b.ed.project().board.rules.clone();
+    (rules.min_track_width, rules.clearance) = (mm(0.15), mm(0.2));
+    b.ed.execute(Command::SetDesignRules { rules }).unwrap();
+    for &[a, c] in obstacles {
+        let t = Track { id: Id::new(), layer: LayerId::TOP_COPPER, a, b: c, mid: None, width: mm(0.2), locked: false };
+        b.ed.execute(Command::Insert { objects: vec![Object::Track(t)] }).unwrap();
+    }
+    let z = add_zone(&mut b, LayerId::TOP_COPPER, "", Rect::from_points(Point::ZERO, Point::mm(20.0, 10.0)), 0);
+    let bc = b.bc();
+    let parts = bc.items.iter().filter(|c| matches!(c.item, CopperItem::Zone { zone, .. } if zone == z));
+    parts.map(|c| c.geo.clone()).collect()
+}
+
+#[test]
+fn zones_have_no_copper_thinner_than_the_minimum_track_width() {
+    // A wall across the zone with a channel `gap` wide between two lines along it.
+    let channel = |gap: f64| {
+        let (lo, hi) = (5.0 - gap / 2.0 - 0.3, 5.0 + gap / 2.0 + 0.3);
+        let line = |x0, y0, x1, y1| [Point::mm(x0, y0), Point::mm(x1, y1)];
+        filled_around(&[
+            line(10.0, -1.0, 10.0, lo),
+            line(10.0, 11.0, 10.0, hi),
+            line(8.0, lo, 12.0, lo),
+            line(8.0, hi, 12.0, hi),
+        ])
+    };
+    let mid = Point::mm(10.0, 5.0);
+    for (gap, stays) in [(0.05, false), (0.14, false), (0.16, true), (0.2, true)] {
+        let parts = channel(gap);
+        assert_eq!(parts.len(), if stays { 1 } else { 2 }, "a channel of {gap} mm");
+        assert_eq!(parts.iter().any(|g| g.contains(mid)), stays, "a channel of {gap} mm");
+    }
+}
+
+#[test]
+fn a_short_pinch_parts_a_zone_too() {
+    // Two round track ends facing each other: discs of the minimum width from both sides
+    // still meet between them when the gap is only a little too small.
+    let pinch = |gap: f64| {
+        let (lo, hi) = (5.0 - gap / 2.0 - 0.3, 5.0 + gap / 2.0 + 0.3);
+        filled_around(&[[Point::mm(10.0, -1.0), Point::mm(10.0, lo)], [Point::mm(10.0, 11.0), Point::mm(10.0, hi)]])
+    };
+    for (gap, parts) in [(0.05, 2), (0.135, 2), (0.145, 2), (0.16, 1), (0.3, 1)] {
+        let fill = pinch(gap);
+        assert_eq!(fill.len(), parts, "a pinch of {gap} mm");
+        if let [a, b] = &fill[..] {
+            assert!(a.distance(b) >= mm(0.1) as f64, "{} nm apart", a.distance(b));
+        }
+    }
+}
+
+#[test]
+fn removing_thin_copper_leaves_the_rest_as_it_was() {
+    let area = |g: &Geo| match g {
+        Geo::Region { outer, holes } => {
+            let a = |c: &Vec<Point>| {
+                (0..c.len())
+                    .map(|i| (c[i], c[(i + 1) % c.len()]))
+                    .fold(0.0, |s, (p, q)| s + (p.x as f64 * q.y as f64 - q.x as f64 * p.y as f64) / 2e12)
+            };
+            (outer.len(), a(outer).abs() - holes.iter().map(|h| a(h).abs()).sum::<f64>())
+        }
+        g => panic!("{g:?}"),
+    };
+    // Nothing thin: not even the corners change.
+    let parts = filled_around(&[]);
+    let (corners, size) = area(&parts[0]);
+    assert_eq!((corners, size), (4, 200.0));
+    for p in [Point::mm(0.0, 5.0), Point::mm(20.0, 5.0), Point::mm(10.0, 0.0), Point::mm(10.0, 10.0)] {
+        assert!(parts[0].distance(&Geo::Capsule { a: p, b: p, r: 0 }) < 10.0, "the edge at {p:?} moved");
+    }
+}
+
+#[test]
+fn spokes_set_thinner_than_the_minimum_track_width_stay() {
+    let (mut b, _, z) = grounded();
+    let min = b.ed.project().board.rules.min_track_width;
+    for spoke in [min, min / 2] {
+        update_zone(&mut b, z, |z| z.thermal_spoke = Some(spoke));
+        assert_eq!(b.bc().unrouted(), 1, "spokes of {spoke} nm still connect the pads");
     }
 }
 

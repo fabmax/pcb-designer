@@ -155,6 +155,14 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
   tracks (flooding them gave them the zone's net); fill in priority order and drop
   islands per `IslandRemoval`. A zone with net `""` is isolated copper: clearance to
   everything, all islands kept, no `ZoneNet`. Fills are derived, never saved.
+  Copper thinner than the board's `min_track_width` is taken out before islands are judged
+  (`zones/min_width.rs`; thermal spokes set thinner than that count instead, or pads would
+  come off): a morphological opening, only around the thin spots (facing edges, found with a
+  grid), as doing the whole fill took 34 s on the 10k stress board instead of ~0.5 s more.
+  Sections whose discs only overlap across a pinch are parted by the minimum width.
+  Gotcha: i_overlay takes minutes on inputs with thousands of almost coincident edges, so
+  no overlay there gets two shapes with nearly the same edges (what stays reaches 0.5 µm
+  outside the fill, the places looked at are grid tiles).
   Connectivity runs twice: copper without zones → fill → rebuild with fills.
   `RegionIndex` grids fill edges (without it, touch tests on 80k vertices took 0.7 s).
 - **New zones' net** (`PcbSettings::zone_net`): the chosen one while the board has it, else
@@ -469,6 +477,8 @@ Things decided to do later. Remove an entry when it's done; add what a change de
   contour (bounding box today), true clear polarity, G74 arcs, LM, thermal primitives,
   slots in drill files.
 - Clipboard: carrying a paste between the schematic and the board.
+- The KiCad export writes zones with `min_thickness` 0: refilled there, they get the thin
+  copper back that our fill leaves out.
 - Cutouts that split a zone into two pieces (refused today; would need a second zone).
 - Routing: diff pairs (routing and shoving them as pairs), length tuning (meanders);
   shoving arc tracks, and the Route tool's arc corner styles while shoving or walking

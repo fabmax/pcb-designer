@@ -7,7 +7,8 @@
 //! flooded, and so are vias without a net (stitching vias), while tracks without a net
 //! keep the clearance like other nets' copper. Higher-priority zones of other nets keep the clearance too. Fill islands
 //! that touch no copper of the zone's net are removed ([`IslandRemoval`]). A zone
-//! without a net keeps clearance to all copper and keeps all its islands.
+//! without a net keeps clearance to all copper and keeps all its islands. Copper thinner than
+//! the board's minimum track width is left out (`min_width`).
 //!
 //! Fills are derived data (like connectivity), computed from the project; they are not
 //! stored in the project files.
@@ -27,6 +28,8 @@ pub struct ZoneFill {
     pub net: String,
     pub shapes: Vec<Vec<Vec<Point>>>,
 }
+
+mod min_width;
 
 type Contour = Vec<[f64; 2]>;
 
@@ -342,6 +345,11 @@ pub fn fill_zones(project: &Project, copper: &BoardConnectivity) -> Vec<ZoneFill
         }
         let filled =
             if clip.is_empty() { base } else { base.overlay(&vec![clip], OverlayRule::Difference, FillRule::NonZero) };
+
+        let thermal = !matches!(z.connection, ZoneConnection::Solid | ZoneConnection::None);
+        // Spokes set thinner than the minimum on purpose must still connect their pads.
+        let min = if thermal { rules.min_track_width.min(spoke) } else { rules.min_track_width };
+        let filled = min_width::without_thin(filled, min);
 
         // Keep the islands that reach copper of the zone's net (or are large enough).
         let own: Vec<&Geo> = copper

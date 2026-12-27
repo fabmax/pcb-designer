@@ -169,7 +169,8 @@ L adds.
 The Zone tool (**Z**) draws a copper zone corner by corner (click the first or last corner
 again to close it). Choose its net in the tool settings: it's GND unless you pick another (or
 the first net on a board without GND). Zones fill around other nets and non-plated holes with the clearance and refill on every
-change. In
+change. They leave out copper thinner than the board's **Min. track width** (design
+rules), so no sliver seems to connect two areas; thermal spokes you set thinner stay. In
 Properties, choose how pads of the zone's net connect (thermal reliefs, reliefs for
 through-hole pads only, solid, or not at all), override the clearance and thermal sizes,
 and choose which unconnected islands are removed (always, never, or below an area). An
