@@ -312,7 +312,11 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
     hull) is walked round the pusher's segment hulls both ways; the shorter one clear of
     fixed copper, the head, keepouts and the edge wins, and it's pushed with the pusher
     on top of the stack (its own pushes settle first, then the pusher is checked again).
-    Once settled, each pushed line is smoothed (checked by `Engine::clear`).
+    Once settled, each pushed line is smoothed (checked by `Engine::clear`), but only
+    where it was pushed: corners still there with the line running the same way on both
+    sides (`smooth::untouched`) are held, with the lines from and to them
+    (`smooth_between`). The price: a bend next to a push stays even where a shorter way
+    has become free (Tidy up is for that).
   - Unlocked vias are pushed by translation away from the pusher's nearest segment (up
     to 8 steps, then checked like a line), and drag the tracks ending within their
     radius on every layer: those lines get the new end and are walked round the pusher,

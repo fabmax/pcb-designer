@@ -639,10 +639,14 @@ impl<'a> Engine<'a> {
         Ok(dragged)
     }
 
-    /// Line `l` smoothed where it stays clear of everything (see [`smooth`]).
+    /// Line `l` smoothed where it was pushed and stays clear of everything (see
+    /// [`smooth`]). The corners it wasn't pushed at stay: the user laid them so.
     fn smooth(&mut self, l: usize) {
         let path = self.path(l);
-        let smoothed = smooth::smooth(path.clone(), &mut |way| self.clear(l, way));
+        let smoothed = {
+            let held = smooth::untouched(&self.lines[l].path, &path);
+            smooth::smooth_between(path.clone(), &held, &mut |way| self.clear(l, way))
+        };
         if smoothed != path {
             self.set_path(l, smoothed);
         }

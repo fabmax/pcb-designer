@@ -165,6 +165,27 @@ fn shove_a_track_ahead_of_the_head() {
 }
 
 #[test]
+fn a_shove_leaves_the_rest_of_the_tracks_alone() {
+    let mut ed = Editor::new(Project::new("T"));
+    // Two tracks side by side, with bends further on that a shorter way would do without.
+    let at = |points: &[(f64, f64)]| -> Vec<Point> { points.iter().map(|&(x, y)| Point::mm(x, y)).collect() };
+    let near = at(&[(0.0, 0.0), (7.0, 0.0), (8.6, -1.6), (8.6, -8.6), (10.4, -10.4), (17.6, -10.4), (19.1, -11.9)]);
+    let far = at(&[(0.0, 1.3), (6.4, 1.3), (9.06, -1.36), (9.06, -8.4), (10.56, -9.9), (19.1, -9.9), (20.4, -11.2)]);
+    let (near_ids, far_ids) = (ids(&mut ed, &near), ids(&mut ed, &far));
+    let copper = conn(ed.project());
+    let leg = [Point::mm(0.0, -1.3), Point::mm(8.0, -1.3), Point::mm(8.1, -1.4)];
+    let r = shove(ed.project(), &copper, L, W, None, &leg);
+    assert!(r.reached, "{r:?}");
+    for (tracks, old) in [(near_ids, near), (far_ids, far)] {
+        let new = &r.shoved.lines.iter().find(|p| p.line.tracks == tracks).expect("pushed").path;
+        assert_eq!(new[new.len() - 4..], old[3..], "the bends further on stay: {new:?}");
+        assert!(new.contains(&old[0]));
+        octilinear(new);
+    }
+    apply_and_check(&mut ed, &r);
+}
+
+#[test]
 fn shove_cascades_through_parallel_tracks() {
     let mut ed = Editor::new(Project::new("T"));
     for y in [0.0, 0.6, 1.2] {

@@ -110,7 +110,7 @@ The Route tool has three modes (Tool settings, or **Shift+M** to cycle):
 - **Shove** (the default): tracks and vias of other nets that the new leg comes too close
   to move aside, live while the pointer moves, just far enough for the clearance of the
   two nets. What they hit is pushed in turn. Pushed tracks keep their ends on their pads
-  and vias and get tidy 45° corners. Moving the pointer back lets them spring back; only
+  and vias and get tidy 45° corners where they were pushed; their other bends stay. Moving the pointer back lets them spring back; only
   the click commits, and one click (the leg and everything it pushed) is one undo step.
   What can't move (pads, keepouts, the board edge, arcs, locked tracks and vias) the leg
   goes round. When pushing gets stuck, the leg hugs what it was pushing and pushes the

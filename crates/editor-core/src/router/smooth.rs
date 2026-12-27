@@ -21,11 +21,17 @@ const GAIN: f64 = 1000.0;
 /// `path` smoothed: `clear(segments)` says whether new copper along `segments` (a path
 /// from a corner kept to a corner kept) breaks no rule.
 pub fn smooth(path: Vec<Point>, clear: &mut dyn FnMut(&[Point]) -> bool) -> Vec<Point> {
+    smooth_between(path, &[], clear)
+}
+
+/// [`smooth`], but the corners `held` stay, and so do the lines the path takes from and to
+/// them (they may get shorter): only what's between changes.
+pub fn smooth_between(path: Vec<Point>, held: &[Point], clear: &mut dyn FnMut(&[Point]) -> bool) -> Vec<Point> {
     let mut path = simplify(path);
     for _ in 0..PASSES {
         let before = path.len();
-        let shortened = shortcuts(&mut path, clear);
-        let cut = chamfers(&mut path, clear);
+        let shortened = shortcuts(&mut path, held, clear);
+        let cut = chamfers(&mut path, held, clear);
         if !shortened && !cut && path.len() == before {
             break;
         }
@@ -33,13 +39,47 @@ pub fn smooth(path: Vec<Point>, clear: &mut dyn FnMut(&[Point]) -> bool) -> Vec<
     path
 }
 
+/// The corners and ends of `path` that a change of the line `old` left alone: still there,
+/// with the line running the same way on both sides.
+pub fn untouched(old: &[Point], path: &[Point]) -> Vec<Point> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    for (i, &p) in old.iter().enumerate() {
+        let Some(at) = (from..path.len()).find(|&k| path[k] == p) else { continue };
+        let before = match (i.checked_sub(1), at.checked_sub(1)) {
+            (Some(a), Some(b)) => same_way(p, old[a], path[b]),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        let after = match (old.get(i + 1), path.get(at + 1)) {
+            (Some(&a), Some(&b)) => same_way(p, a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        if before && after {
+            out.push(p);
+            from = at + 1;
+        }
+    }
+    out
+}
+
+/// Do `a` and `b` lie in the same direction from `p` (to rounding)?
+fn same_way(p: Point, a: Point, b: Point) -> bool {
+    let (u, v) = (a - p, b - p);
+    let cross = (u.x as i128 * v.y as i128 - u.y as i128 * v.x as i128).unsigned_abs() as f64;
+    let dot = u.x as i128 * v.x as i128 + u.y as i128 * v.y as i128;
+    // How far the nearer one is off the line to the other.
+    dot > 0 && cross <= 2.0 * u.length().max(v.length())
+}
+
 /// Replace runs of corners by shorter connections; whether any was.
-fn shortcuts(path: &mut Vec<Point>, clear: &mut dyn FnMut(&[Point]) -> bool) -> bool {
+fn shortcuts(path: &mut Vec<Point>, held: &[Point], clear: &mut dyn FnMut(&[Point]) -> bool) -> bool {
     let mut any = false;
     let mut i = 0;
     while i + 2 < path.len() {
         let mut taken = false;
+        // Not past a held corner.
         let far = (i + WINDOW + 1).min(path.len() - 1);
+        let far = (i + 1..far).find(|&k| held.contains(&path[k])).unwrap_or(far);
         for j in (i + 2..=far).rev() {
             let old = length(&path[i..=j]);
             for way in connections(path[i], path[j]) {
@@ -49,7 +89,7 @@ fn shortcuts(path: &mut Vec<Point>, clear: &mut dyn FnMut(&[Point]) -> bool) -> 
                 if !(new < old - GAIN || (saves_corner && new <= old + 1.0)) {
                     continue;
                 }
-                if !fits(path, i, j, &way) || !clear(&way) {
+                if !fits(path, i, j, &way) || !holds(path, held, i, j, &way) || !clear(&way) {
                     continue;
                 }
                 let mut next = path[..i].to_vec();
@@ -73,11 +113,11 @@ fn shortcuts(path: &mut Vec<Point>, clear: &mut dyn FnMut(&[Point]) -> bool) -> 
 
 /// Cut square corners at 45° (the whole shorter side, half or a quarter of it); whether
 /// any was.
-fn chamfers(path: &mut Vec<Point>, clear: &mut dyn FnMut(&[Point]) -> bool) -> bool {
+fn chamfers(path: &mut Vec<Point>, held: &[Point], clear: &mut dyn FnMut(&[Point]) -> bool) -> bool {
     let mut any = false;
     let mut i = 1;
     while i + 1 < path.len() {
-        match chamfer(path, i, clear) {
+        match chamfer(path, held, i, clear) {
             Some(cut) => {
                 *path = simplify(cut);
                 any = true;
@@ -89,7 +129,10 @@ fn chamfers(path: &mut Vec<Point>, clear: &mut dyn FnMut(&[Point]) -> bool) -> b
     any
 }
 
-fn chamfer(path: &[Point], i: usize, clear: &mut dyn FnMut(&[Point]) -> bool) -> Option<Vec<Point>> {
+fn chamfer(path: &[Point], held: &[Point], i: usize, clear: &mut dyn FnMut(&[Point]) -> bool) -> Option<Vec<Point>> {
+    if held.contains(&path[i]) {
+        return None;
+    }
     let (a, b, c) = (path[i - 1], path[i], path[i + 1]);
     let (u, v) = (dir(a, b), dir(b, c));
     if u.x * v.x + u.y * v.y != 0 {
@@ -101,6 +144,10 @@ fn chamfer(path: &[Point], i: usize, clear: &mut dyn FnMut(&[Point]) -> bool) ->
             break;
         }
         let (p, q) = (b - Point::new(u.x * k, u.y * k), b + Point::new(v.x * k, v.y * k));
+        // Something of the line at a held corner stays.
+        if (p == a && held.contains(&a)) || (q == c && held.contains(&c)) {
+            continue;
+        }
         // Only the new copper needs checking: from the corner before to the one after.
         if clear(&[a, p, q, c]) {
             let mut cut = path[..i].to_vec();
@@ -134,6 +181,13 @@ fn fits(path: &[Point], i: usize, j: usize, way: &[Point]) -> bool {
     };
     (i == 0 || turn_ok(path[i - 1], way[0], way[1]))
         && (j + 1 == path.len() || turn_ok(way[way.len() - 2], way[way.len() - 1], path[j + 1]))
+}
+
+/// Does `way` leave a held corner `i`, and reach a held corner `j`, on the line the path
+/// takes there now?
+fn holds(path: &[Point], held: &[Point], i: usize, j: usize, way: &[Point]) -> bool {
+    (!held.contains(&path[i]) || same_way(path[i], path[i + 1], way[1]))
+        && (!held.contains(&path[j]) || same_way(path[j], path[j - 1], way[way.len() - 2]))
 }
 
 fn dir(p: Point, q: Point) -> Point {
@@ -184,6 +238,23 @@ mod tests {
             let (u, v) = (w[1] - w[0], w[2] - w[1]);
             assert!(u.x * v.x + u.y * v.y > 0, "45° turns only: {s:?}");
         }
+    }
+
+    #[test]
+    fn only_what_changed_is_smoothed() {
+        // Stairs that could all go, and a step pushed into the first one.
+        let old = vec![p(0, 0), p(9000, 0), p(12_000, 3000), p(12_000, 9000), p(20_000, 9000), p(20_000, 15_000)];
+        let mut path = old.clone();
+        path.splice(1..1, [p(3000, 0), p(3000, 500), p(5000, 500), p(5000, 0)]);
+        let held = untouched(&old, &path);
+        assert_eq!(held, old);
+        let s = smooth_between(path.clone(), &held, &mut |_| true);
+        assert_eq!(s, old, "the step goes, the rest stays");
+        assert!(smooth(path, &mut |_| true).len() < old.len(), "without holding it doesn't");
+        // A corner where the line leaves another way than before is no longer held.
+        let mut turned = old.clone();
+        turned[1] = p(9000, 100);
+        assert_eq!(untouched(&old, &turned), old[3..].to_vec());
     }
 
     #[test]
