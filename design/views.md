@@ -376,6 +376,15 @@ symbols once), so an edit is one undo step.
   - The tool settings and array forms (`library.rs`) have rows of their own, with the names
     from the tables here (`PIN_KINDS`, `LAYERS`, `PAD_SHAPES`).
 
+- **Arrange** (`arrange.rs`, the panel's buttons for several parts): rows and columns take
+  the coordinate of the middle part (the median: one that exists, so it is on the grid; a
+  mean needn't be), spacing keeps the outermost. Symbols are spaced in 1.27 mm steps, so
+  gaps can differ by one. A `Move` per part, `keep_connected`, as one step; gotcha: they
+  run one after another, so each goes into room already left (else a pin lands on another
+  one's wire and joins its net). Labels stay behind, so wires to them can still end up on
+  each other: `run` compares the nets and warns when two became one. Off with a locked
+  footprint.
+
 ## Other
 
 - `project_libs::sync` loads listed library files (failures become `MissingLibrary`),

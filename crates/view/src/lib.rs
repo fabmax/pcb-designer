@@ -9,6 +9,7 @@
 //! * [`Interaction`]: selection, hover, box selection, dragging with grid snapping,
 //!   rotate/mirror/flip/delete. Independent of egui, so it is unit-testable.
 
+pub mod arrange;
 pub mod array;
 pub mod bend;
 pub mod canvas_tool;

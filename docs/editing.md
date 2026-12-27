@@ -78,6 +78,13 @@ label or junction selects its net's tracks and vias, and a track or via its net'
 labels and junctions. The selected nets are highlighted on the board, pads included.
 Clearing the selection on either side clears it on both.
 
+With several parts selected, the **Arrange** buttons in Properties line them up: in a row
+or a column (through the middle one of them), or evenly spaced across or down (between the
+two outermost, which stay). They go by the parts' positions, not their sizes, so parts that
+are above each other end up on the same spot in a row. Wires and tracks stay attached, and
+symbols are spaced in steps of the 1.27 mm grid. If wires end up on each other and join two
+nets, the status bar says so: undo, or move the wires apart.
+
 With several objects selected, Properties shows **Shared properties**: the ones all of
 them have. Box some resistors and give them all another value or footprint, hide their
 value texts, or change the width and layer of several tracks. A change sets it on all of

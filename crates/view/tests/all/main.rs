@@ -2,6 +2,7 @@
 //! first-launch check on macOS). Add new test files as modules here.
 
 mod arc_tracks;
+mod arrange;
 mod canvas_tool;
 mod clipboard;
 mod drag;

@@ -9,9 +9,11 @@ use editor_core::query::pin_pad_names;
 use egui::RichText;
 use model::*;
 use view::DocCore;
+use view::arrange::{self, Arrange};
 use view::props::{Editor, Row, Section, Value};
 
 use crate::fields::Fields;
+use crate::icons::Icon;
 use crate::prop_rows::{Form, is_drag};
 use crate::theme;
 
@@ -49,7 +51,14 @@ impl Properties {
         let single = if let [id] = ids { cx.doc.project().get(*id) } else { None };
         match &single {
             Some(o) => subject(ui, cx.doc, o),
-            None => multiple(ui, ids),
+            None => {
+                if let Some(how) = multiple(ui, cx.doc.project(), ids) {
+                    match arrange::run(cx.doc, ids, how) {
+                        Ok(None) => {}
+                        Ok(Some(message)) | Err(message) => *cx.message = Some(message),
+                    }
+                }
+            }
         }
         // Not while dragging a value of ours: it has to show.
         let dragging = !self.fields.is_grouped() && ui.input(|i| i.pointer.any_down());
@@ -473,7 +482,8 @@ fn kind_name(kind: ObjectKind) -> &'static str {
     }
 }
 
-fn multiple(ui: &mut egui::Ui, ids: &[ObjectId]) {
+/// How many of what is selected; the button to arrange the parts that was clicked.
+fn multiple(ui: &mut egui::Ui, project: &Project, ids: &[ObjectId]) -> Option<Arrange> {
     heading(ui, &format!("{} objects", ids.len()), "");
     let mut counts: Vec<(ObjectKind, usize)> = Vec::new();
     for id in ids {
@@ -482,13 +492,37 @@ fn multiple(ui: &mut egui::Ui, ids: &[ObjectId]) {
             None => counts.push((id.kind(), 1)),
         }
     }
+    let mut clicked = None;
     grid(ui, |ui| {
         for (kind, n) in counts {
             row(ui, kind_name(kind), n.to_string());
         }
+        if arrange::applies(ids) {
+            label(ui, "Arrange");
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for how in Arrange::ALL {
+                    let icon = match how {
+                        Arrange::Row => Icon::AlignRow,
+                        Arrange::Column => Icon::AlignColumn,
+                        Arrange::SpaceAcross => Icon::SpaceAcross,
+                        Arrange::SpaceDown => Icon::SpaceDown,
+                    };
+                    let refused = arrange::refused(project, ids, how);
+                    let button = |ui: &mut egui::Ui| crate::fields::icon_choice(ui, icon, false);
+                    let r = ui.add_enabled_ui(refused.is_none(), button).inner.on_hover_text(how.tip());
+                    let r = r.on_disabled_hover_text(refused.unwrap_or_default());
+                    if r.clicked() {
+                        clicked = Some(how);
+                    }
+                }
+            });
+            ui.end_row();
+        }
     });
     ui.add_space(6.0);
     ui.label(RichText::new("R rotate · X mirror · F flip · Del delete").color(theme::text_dim()));
+    clicked
 }
 
 /// Project statistics (Overview panel), by area. Counts of problems show in the warning

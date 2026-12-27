@@ -57,6 +57,11 @@ icons! {
     Circle => "circle",
     Text => "text",
     Image => "tabler/photo",
+    /// Arranging selected parts. Tabler names the spacing ones after their lines.
+    AlignRow => "tabler/layout-align-middle",
+    AlignColumn => "tabler/layout-align-center",
+    SpaceAcross => "tabler/layout-distribute-vertical",
+    SpaceDown => "tabler/layout-distribute-horizontal",
     Layers => "tabler/stack-2",
     Grid => "tabler/grid-4x4",
     /// Zoom to fit.
