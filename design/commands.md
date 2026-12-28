@@ -54,9 +54,13 @@
   move left collinear is `segment_tidy`'s (below). `track_band`: track ends inside moved pad/via copper
   (`copper::footprint_copper`, grid-indexed ends) follow; a straight follower moves
   along and its far end slides along a single straight, non-parallel, unmoved neighbour
-  (`slide_point`, refused if either would turn around), else it stretches; ends of
+  (`slide`, refused if the track would turn around), else it stretches; ends of
   moved tracks on staying copper or neighbours slide the same way or get a joining
-  track. Sheet symbols drag their pins' wires. Gotcha: everything scanned per command
+  track. A neighbour passed completely is removed and the end slides on along the track
+  after it; if that is parallel, or nothing can be slid along there (pad, via, branch, arc,
+  a locked neighbour, another moved track's old end: `BoardPlan::pinned`), the neighbour
+  stays, mirrored about the moved track's direction. It comes back when a drag retreats
+  because each step replays from the start. Sheet symbols drag their pins' wires. Gotcha: everything scanned per command
   is limited to the points involved (`attach_counts` with a `wanted` set) — a full pin
   scan per step made symbol drags 10× slower.
 - **Segment tidy** (`segment_tidy`, run by `Editor::execute_grouped` after every

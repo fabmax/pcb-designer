@@ -298,6 +298,116 @@ fn dragged_track_slides_along_neighbours_and_is_joined_to_a_via() {
     assert!(b.tracks.iter().any(|tr| (tr.a, tr.b) == (p(0.0, 0.0), p(0.0, 3.0))));
 }
 
+/// All tracks as (left or upper end, other end), sorted.
+fn all_tracks(ed: &Editor) -> Vec<(Point, Point)> {
+    let mut out: Vec<_> = ed
+        .project()
+        .board
+        .tracks
+        .iter()
+        .map(|t| if (t.a.x, t.a.y) <= (t.b.x, t.b.y) { (t.a, t.b) } else { (t.b, t.a) })
+        .collect();
+    out.sort_by_key(|(a, b)| (a.x, a.y, b.x, b.y));
+    out
+}
+
+#[test]
+fn a_neighbour_between_parallel_tracks_disappears_and_comes_back() {
+    // Horizontal, diagonal (dragged), vertical, diagonal.
+    let points = [p(0.0, 0.0), p(10.0, 0.0), p(14.0, 4.0), p(14.0, 10.0), p(24.0, 20.0)];
+    let dragged = |delta: Point| {
+        let mut ed = editor();
+        let t = track(&mut ed, &points);
+        mv(&mut ed, vec![ObjectId::Track(t[1])], delta);
+        assert!(ed.project().board.tracks.get(t[1]).is_some(), "the dragged track stays");
+        all_tracks(&ed)
+    };
+    // The vertical track gets shorter,
+    assert_eq!(
+        dragged(p(-2.0, 2.0)),
+        [
+            (p(0.0, 0.0), p(6.0, 0.0)),
+            (p(6.0, 0.0), p(14.0, 8.0)),
+            (p(14.0, 8.0), p(14.0, 10.0)),
+            (p(14.0, 10.0), p(24.0, 20.0)),
+        ]
+    );
+    // is gone when the diagonals are in line,
+    assert_eq!(dragged(p(-3.0, 3.0)), [(p(0.0, 0.0), p(4.0, 0.0)), (p(4.0, 0.0), p(24.0, 20.0))]);
+    // and joins them on the other side, horizontal now.
+    assert_eq!(
+        dragged(p(-4.0, 4.0)),
+        [
+            (p(0.0, 0.0), p(2.0, 0.0)),
+            (p(2.0, 0.0), p(12.0, 10.0)),
+            (p(12.0, 10.0), p(14.0, 10.0)),
+            (p(14.0, 10.0), p(24.0, 20.0)),
+        ]
+    );
+}
+
+#[test]
+fn a_dragged_track_slides_on_past_its_neighbour() {
+    let mut ed = editor();
+    let t = track(&mut ed, &[p(0.0, 0.0), p(10.0, 0.0), p(13.0, 3.0), p(13.0, 20.0)]);
+    mv(&mut ed, vec![ObjectId::Track(t[0])], p(0.0, 5.0));
+    // The diagonal is gone, the vertical track shorter.
+    assert_eq!(all_tracks(&ed), [(p(0.0, 5.0), p(13.0, 5.0)), (p(13.0, 5.0), p(13.0, 20.0))]);
+}
+
+#[test]
+fn a_slide_keeps_what_a_via_or_branch_holds() {
+    for branch in [false, true] {
+        let mut ed = editor();
+        let t = track(&mut ed, &[p(0.0, 0.0), p(10.0, 0.0), p(13.0, 3.0), p(13.0, 20.0)]);
+        if branch {
+            track(&mut ed, &[p(13.0, 3.0), p(30.0, 3.0)]);
+        } else {
+            via(&mut ed, p(13.0, 3.0));
+        }
+        mv(&mut ed, vec![ObjectId::Track(t[0])], p(0.0, 5.0));
+        // The diagonal leans the other way, still on the via or branch.
+        assert_eq!(ends(&ed, t[0]), (p(0.0, 5.0), p(11.0, 5.0)));
+        assert_eq!(ends(&ed, t[1]), (p(11.0, 5.0), p(13.0, 3.0)));
+        assert_eq!(ends(&ed, t[2]), (p(13.0, 3.0), p(13.0, 20.0)));
+    }
+}
+
+#[test]
+fn a_moved_vias_track_slides_on_past_its_neighbour() {
+    let mut ed = editor();
+    let v = via(&mut ed, p(0.0, 0.0));
+    let t = track(&mut ed, &[p(0.0, 0.0), p(10.0, 0.0), p(13.0, 3.0), p(13.0, 20.0)]);
+    mv(&mut ed, vec![ObjectId::Via(v)], p(0.0, 5.0));
+    assert_eq!(ends(&ed, t[0]), (p(0.0, 5.0), p(13.0, 5.0)));
+    assert_eq!(all_tracks(&ed).len(), 2);
+}
+
+#[test]
+fn a_slide_stops_at_a_pad() {
+    let mut ed = editor();
+    place_resistor(&mut ed);
+    let fp = ed.project().board.footprints.iter().next().unwrap().id;
+    let pad = pad_positions(ed.project(), fp)[0].2;
+    let t = track(&mut ed, &[pad + p(-13.0, -3.0), pad + p(-3.0, -3.0), pad, pad + p(0.0, 20.0)]);
+    mv(&mut ed, vec![ObjectId::Track(t[0])], p(0.0, 5.0));
+    assert_eq!(ends(&ed, t[1]), (pad + p(-2.0, 2.0), pad));
+    assert_eq!(ends(&ed, t[2]), (pad, pad + p(0.0, 20.0)));
+}
+
+#[test]
+fn moved_tracks_stay_joined_by_the_neighbour_between_them() {
+    // Two horizontal tracks moved past the vertical one between them.
+    let mut ed = editor();
+    let t = track(&mut ed, &[p(0.0, 0.0), p(10.0, 0.0), p(10.0, 3.0), p(0.0, 3.0)]);
+    for dy in [3.0, 5.0] {
+        mv(&mut ed, vec![ObjectId::Track(t[0]), ObjectId::Track(t[2])], p(0.0, dy));
+        let (a, b) = (ends(&ed, t[0]).1, ends(&ed, t[2]).0);
+        assert_eq!(b - a, p(0.0, 3.0));
+        assert!(all_tracks(&ed).contains(&(a, b)), "{:?}", all_tracks(&ed));
+    }
+}
+
 #[test]
 fn moved_footprint_keeps_its_track() {
     let mut ed = editor();

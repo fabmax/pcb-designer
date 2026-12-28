@@ -10,6 +10,9 @@
 //!   single straight, non-parallel neighbour track (keeping 45° and 90° corners), or a
 //!   new track joins it back to the old point (on a pad, a via, a branch, or next to a
 //!   parallel or arc neighbour).
+//! * Pushed past the neighbour's far end, the neighbour disappears and the end slides along
+//!   the track after it, or the neighbour comes back leaning the other way (see
+//!   [`slide`]). A drag replays from its start, so moving back brings everything back.
 //!
 //! Arc tracks keep their bulge when their ends move (see [`Track::set_ends`]).
 
@@ -19,6 +22,7 @@ use model::*;
 
 use crate::CommandError;
 use crate::copper::{Geo, LayerMask, footprint_copper, layer_bit, via_geo, via_layers};
+use crate::segment_tidy::pads_near;
 use crate::transaction::Transaction;
 
 /// Grid cell size for indexing track ends (1 mm).
@@ -35,12 +39,15 @@ pub(crate) struct BoardPlan {
     /// Ends of moved tracks on copper staying put: (track, end `a`?, point, the neighbour
     /// to slide along).
     held: Vec<(Id, bool, Point, Option<Id>)>,
+    /// Where moved tracks and followers ended before the move: something still has to be
+    /// attached there, so slides don't remove the tracks meeting there.
+    pinned: HashSet<(LayerId, Point)>,
 }
 
 /// Plan how tracks stay attached when `ids` move by `t`.
 pub(crate) fn plan(p: &Project, ids: &[ObjectId], t: &Transform) -> BoardPlan {
     let b = &p.board;
-    let mut plan = BoardPlan { followers: Vec::new(), held: Vec::new() };
+    let mut plan = BoardPlan { followers: Vec::new(), held: Vec::new(), pinned: HashSet::new() };
     let moved_tracks: HashSet<Id> =
         ids.iter().filter_map(|id| if let ObjectId::Track(i) = id { Some(*i) } else { None }).collect();
     let moved_vias: HashSet<Id> =
@@ -155,29 +162,41 @@ pub(crate) fn plan(p: &Project, ids: &[ObjectId], t: &Transform) -> BoardPlan {
             plan.held.push((tr.id, is_a, q, slide));
         }
     }
+    let followers = plan.followers.iter().map(|f| f.0);
+    for tr in moved_tracks.iter().copied().chain(followers).filter_map(|id| b.tracks.get(id)) {
+        plan.pinned.extend([(tr.layer, tr.a), (tr.layer, tr.b)]);
+    }
     plan
 }
 
 /// Carry out `plan` after the objects moved by `t`.
 pub(crate) fn apply(tx: &mut Transaction, plan: BoardPlan, t: &Transform) -> Result<(), CommandError> {
-    for (id, is_a, q, slide) in plan.held {
+    let BoardPlan { followers, held, pinned } = plan;
+    for (i, &(id, is_a, q, neighbour)) in held.iter().enumerate() {
         let Some(tr) = tx.project().board.tracks.get(id).cloned() else { continue };
         let moved_end = if is_a { tr.a } else { tr.b };
         let other = if is_a { tr.b } else { tr.a };
-        if let Some(n) = slide
-            && let Some(nt) = tx.project().board.tracks.get(n).cloned()
-            && let Some(x) = slide_point(moved_end, other, q, &nt)
+        let dir = moved_end - other;
+        if let Some(n) = neighbour
+            && let Some(s) = slide(tx.project(), &pinned, n, q, moved_end, dir)
         {
-            set_end(tx, &tr, is_a, x)?;
-            let n_a = nt.a == q;
-            set_end(tx, &nt, n_a, x)?;
-            continue;
+            // The track may not turn around, judged by where its other end is going to be.
+            let other_to = held[i + 1..]
+                .iter()
+                .find(|h| h.0 == id)
+                .and_then(|h| slide(tx.project(), &pinned, h.3?, h.2, other, Point::ZERO - dir))
+                .map_or(other, |s| s.to);
+            if dot(s.to - other_to, dir) > 0 {
+                set_end(tx, &tr, is_a, s.to)?;
+                s.apply(tx)?;
+                continue;
+            }
         }
         if moved_end != q {
             tx.insert(Object::Track(Track::straight(tr.layer, q, moved_end, tr.width)))?;
         }
     }
-    for (id, a_moves, b_moves, slide) in plan.followers {
+    for (id, a_moves, b_moves, neighbour) in followers {
         let Some(tr) = tx.project().board.tracks.get(id).cloned() else { continue };
         let mut new = tr.clone();
         if a_moves && b_moves {
@@ -187,18 +206,19 @@ pub(crate) fn apply(tx: &mut Transaction, plan: BoardPlan, t: &Transform) -> Res
         } else {
             let (q, far) = if a_moves { (tr.a, tr.b) } else { (tr.b, tr.a) };
             let to = t.point(q);
-            let far_to = slide.and_then(|n| {
-                let nt = tx.project().board.tracks.get(n)?.clone();
-                // The track keeps its direction: its far end moves to where the shifted
-                // line meets the neighbour.
-                let x = slide_point(far + (to - q), to, far, &nt)?;
-                Some((nt, x))
-            });
+            // The track keeps its direction: its far end moves to where the shifted line
+            // meets the neighbour.
+            let far_to = neighbour
+                .and_then(|n| slide(tx.project(), &pinned, n, far, far + (to - q), far - q))
+                .filter(|s| dot(s.to - to, far - q) > 0);
             match far_to {
-                Some((nt, x)) => {
-                    let n_a = nt.a == far;
-                    set_end(tx, &nt, n_a, x)?;
-                    if a_moves { new.set_ends(to, x) } else { new.set_ends(x, to) }
+                Some(s) => {
+                    if a_moves {
+                        new.set_ends(to, s.to)
+                    } else {
+                        new.set_ends(s.to, to)
+                    }
+                    s.apply(tx)?;
                 }
                 None if a_moves => new.set_ends(to, far),
                 None => new.set_ends(far, to),
@@ -213,27 +233,101 @@ pub(crate) fn apply(tx: &mut Transaction, plan: BoardPlan, t: &Transform) -> Res
     Ok(())
 }
 
-/// Where a straight track, whose end moved to `end` (its other end at `other`), meets
-/// the line of neighbour `n` that ended at `q`: `None` if the lines are parallel or the
-/// track or the neighbour would turn around.
-fn slide_point(end: Point, other: Point, q: Point, n: &Track) -> Option<Point> {
-    let n_far = if n.a == q { n.b } else { n.a };
-    let (p1, u) = (other, end - other);
-    let (p2, v) = (n_far, q - n_far);
+/// Where a track's end slides to, and what that does to the tracks it slides along.
+struct Slide {
+    to: Point,
+    /// The track that ends at `to` now, and whether with its end `a`.
+    along: (Track, bool),
+    /// Tracks passed on the way: they have no length left.
+    passed: Vec<Id>,
+}
+
+impl Slide {
+    fn apply(self, tx: &mut Transaction) -> Result<(), CommandError> {
+        for id in self.passed {
+            tx.remove(ObjectId::Track(id))?;
+        }
+        set_end(tx, &self.along.0, self.along.1, self.to)
+    }
+}
+
+/// Slide the end of a straight track along its neighbour `first`, which met it at `q`. The
+/// track's line now runs through `at` in direction `dir` (towards the sliding end).
+///
+/// The end goes where that line meets the neighbour. If that is past the neighbour's far
+/// end, the neighbour has shrunk to nothing, and the end goes on along the next track. The
+/// neighbour is kept, mirrored about `dir` (so the corners keep their angles), where there
+/// is no next track to go on along (a pad, a via, a branch, an arc), it is parallel, or
+/// meeting it would take a sharp corner.
+///
+/// `None` if the lines are parallel. The caller checks that the track doesn't turn around.
+fn slide(p: &Project, pinned: &HashSet<(LayerId, Point)>, first: Id, q: Point, at: Point, dir: Point) -> Option<Slide> {
+    let mut n = p.board.tracks.get(first)?;
+    let mut near = q;
+    let mut passed = Vec::new();
+    loop {
+        let near_is_a = n.a == near;
+        let far = if near_is_a { n.b } else { n.a };
+        let (to, r) = meet(at, dir, far, near - far)?;
+        if r > 0.0 {
+            return Some(Slide { to, along: (n.clone(), near_is_a), passed });
+        }
+        let next = next_track(p, pinned, n, far).filter(|next| {
+            let v = if next.a == far { next.b - far } else { next.a - far };
+            // Beyond its start (`r` < 0 seen from there) the next track gets longer.
+            !n.locked && meet(at, dir, far, v).is_some_and(|(_, r)| r >= 0.0 || dot(dir, v) >= 0)
+        });
+        let Some(next) = next else {
+            let (to, _) = meet(at, dir, far, mirrored(near - far, dir))?;
+            return Some(Slide { to, along: (n.clone(), near_is_a), passed });
+        };
+        passed.push(n.id);
+        if passed.contains(&next.id) {
+            return None; // a closed loop
+        }
+        (n, near) = (next, far);
+    }
+}
+
+/// The track going on from `n`'s end at `q`: the only other one there, straight, with
+/// nothing else attached.
+fn next_track<'a>(p: &'a Project, pinned: &HashSet<(LayerId, Point)>, n: &Track, q: Point) -> Option<&'a Track> {
+    if pinned.contains(&(n.layer, q)) {
+        return None;
+    }
+    let mut others = p.board.tracks.iter().filter(|t| t.id != n.id && t.layer == n.layer && (t.a == q || t.b == q));
+    let next = others.next().filter(|t| t.mid.is_none())?;
+    if others.next().is_some() {
+        return None;
+    }
+    let bit = layer_bit(n.layer);
+    let covers = |layers: LayerMask, geo: &Geo| layers & bit != 0 && geo.bounds().contains(q) && geo.contains(q);
+    let covered = p.board.vias.iter().any(|v| covers(via_layers(&p.board, v), &via_geo(v)))
+        || pads_near(p, Rect::from_points(q, q)).iter().any(|(layers, geo)| covers(*layers, geo));
+    (!covered).then_some(next)
+}
+
+/// Where the line through `at` along `u` meets the one through `from` along `v`, and how
+/// far along `v` that is (1: at `from + v`). `None` if they are parallel.
+fn meet(at: Point, u: Point, from: Point, v: Point) -> Option<(Point, f64)> {
     let f = |p: Point| (p.x as f64, p.y as f64);
-    let (u, v, p1, p2) = (f(u), f(v), f(p1), f(p2));
-    let cross = u.0 * v.1 - u.1 * v.0;
+    let (d, u, v) = (f(at - from), f(u), f(v));
+    let cross = v.0 * u.1 - v.1 * u.0;
     if cross == 0.0 {
         return None;
     }
-    let d = (p2.0 - p1.0, p2.1 - p1.1);
-    let s = (d.0 * v.1 - d.1 * v.0) / cross;
     let r = (d.0 * u.1 - d.1 * u.0) / cross;
-    // Both keep their direction and some length.
-    if s <= 0.0 || r <= 0.0 {
-        return None;
-    }
-    Some(Point::new((p1.0 + s * u.0).round() as Coord, (p1.1 + s * u.1).round() as Coord))
+    Some((from + Point::new((r * v.0).round() as Coord, (r * v.1).round() as Coord), r))
+}
+
+/// `v` mirrored about the direction `axis`.
+fn mirrored(v: Point, axis: Point) -> Point {
+    let k = 2.0 * dot(v, axis) as f64 / dot(axis, axis) as f64;
+    Point::new((k * axis.x as f64).round() as Coord, (k * axis.y as f64).round() as Coord) - v
+}
+
+fn dot(a: Point, b: Point) -> i128 {
+    a.x as i128 * b.x as i128 + a.y as i128 * b.y as i128
 }
 
 fn set_end(tx: &mut Transaction, tr: &Track, is_a: bool, to: Point) -> Result<(), CommandError> {

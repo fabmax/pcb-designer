@@ -289,7 +289,7 @@ impl Segments {
 }
 
 /// Pads (on the board) near `region`: their layers and copper.
-fn pads_near(p: &Project, region: Rect) -> Vec<(u64, Geo)> {
+pub(crate) fn pads_near(p: &Project, region: Rect) -> Vec<(u64, Geo)> {
     let reach = p
         .library
         .footprints

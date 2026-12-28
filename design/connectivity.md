@@ -511,7 +511,8 @@ Things decided to do later. Remove an entry when it's done; add what a change de
 - Round track corners: corners at pads and vias, between arcs, and live radius editing
   of an existing arc.
 - Track drags: a 45° fix-up where a joining track is added (two segments instead of one
-  at any angle); tees of other tracks onto a moved track's inside don't follow.
+  at any angle), also when the dragged track itself shrinks to nothing between its
+  neighbours; tees of other tracks onto a moved track's inside don't follow.
 - A move that detaches (KiCad's M versus G): drags always keep connections today.
 - Copper graphics inside footprints (from KiCad custom pads) counting as connections.
 - Incremental or background zone refill (only zones near the change).
