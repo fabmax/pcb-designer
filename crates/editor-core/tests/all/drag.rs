@@ -495,3 +495,42 @@ fn drag_stops_are_where_a_section_is_gone() {
     assert!(near(1, p(0.0, 3.0), 2f64.sqrt()), "{stops:?}");
     assert!(near(2, p(0.0, 6.0), 1.0), "{stops:?}");
 }
+
+#[test]
+fn a_short_track_slides_far_whichever_way_it_was_drawn() {
+    // A short section between two long parallel ones: (its direction, the neighbours').
+    for (short, long) in [
+        (p(2.0, 0.0), p(1.0, 1.0)),
+        (p(0.0, 2.0), p(1.0, 1.0)),
+        (p(2.0, 2.0), p(1.0, 0.0)),
+        (p(2.0, 2.0), p(0.0, 1.0)),
+        (p(2.0, 0.0), p(0.0, 1.0)),
+    ] {
+        let long_by = |k: i64| Point::new(long.x * k, long.y * k);
+        let points = [Point::ZERO - long_by(40), Point::ZERO, short, short + long_by(40)];
+        for reversed in [false, true] {
+            for step in -10..=10i64 {
+                let mut ed = editor();
+                let mut pts = points;
+                if reversed {
+                    pts.reverse();
+                }
+                let t = track(&mut ed, &pts);
+                // Across the section: it moves along its neighbours by `k` of `long`.
+                let across = if short.x == short.y { p(1.0, -1.0) } else { Point::new(short.y / 2, short.x / 2) };
+                mv(&mut ed, vec![ObjectId::Track(t[1])], Point::new(across.x * step, across.y * step));
+                let k = match (short.x == short.y, long.x == 0) {
+                    (true, false) => 2 * step,
+                    (true, true) => -2 * step,
+                    _ => step,
+                };
+                let case = format!("{short:?} {long:?} reversed {reversed} step {step}");
+                let (a, b) = (long_by(k), short + long_by(k));
+                assert_eq!(ends(&ed, t[1]), if reversed { (b, a) } else { (a, b) }, "{case}");
+                let mut want = [(points[0], a), (a, b), (b, points[3])];
+                want.sort_by_key(|(a, b)| (a.x, a.y, b.x, b.y));
+                assert_eq!(all_tracks(&ed), want, "{case}");
+            }
+        }
+    }
+}

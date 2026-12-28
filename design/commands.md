@@ -60,7 +60,9 @@
   after it; if that is parallel, or nothing can be slid along there (pad, via, branch, arc,
   a locked neighbour, another moved track's old end: `BoardPlan::pinned`), the neighbour
   stays, mirrored about the moved track's direction. It comes back when a drag retreats
-  because each step replays from the start. Sheet symbols drag their pins' wires. Gotcha: everything scanned per command
+  because each step replays from the start. Gotcha: both ends of a moved track are
+  worked out before either is set (`slide_or_join`): one may slide past where the other
+  still is. Sheet symbols drag their pins' wires. Gotcha: everything scanned per command
   is limited to the points involved (`attach_counts` with a `wanted` set) — a full pin
   scan per step made symbol drags 10× slower.
 - **Segment tidy** (`segment_tidy`, run by `Editor::execute_grouped` after every

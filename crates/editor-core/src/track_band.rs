@@ -172,29 +172,8 @@ pub(crate) fn plan(p: &Project, ids: &[ObjectId], t: &Transform) -> BoardPlan {
 /// Carry out `plan` after the objects moved by `t`.
 pub(crate) fn apply(tx: &mut Transaction, plan: BoardPlan, t: &Transform) -> Result<(), CommandError> {
     let BoardPlan { followers, held, pinned } = plan;
-    for (i, &(id, is_a, q, neighbour)) in held.iter().enumerate() {
-        let Some(tr) = tx.project().board.tracks.get(id).cloned() else { continue };
-        let moved_end = if is_a { tr.a } else { tr.b };
-        let other = if is_a { tr.b } else { tr.a };
-        let dir = moved_end - other;
-        if let Some(n) = neighbour
-            && let Some(s) = slide(tx.project(), &pinned, n, q, moved_end, dir)
-        {
-            // The track may not turn around, judged by where its other end is going to be.
-            let other_to = held[i + 1..]
-                .iter()
-                .find(|h| h.0 == id)
-                .and_then(|h| slide(tx.project(), &pinned, h.3?, h.2, other, Point::ZERO - dir))
-                .map_or(other, |s| s.to);
-            if dot(s.to - other_to, dir) > 0 {
-                set_end(tx, &tr, is_a, s.to)?;
-                s.apply(tx)?;
-                continue;
-            }
-        }
-        if moved_end != q {
-            tx.insert(Object::Track(Track::straight(tr.layer, q, moved_end, tr.width)))?;
-        }
+    for held in held.chunk_by(|x, y| x.0 == y.0) {
+        slide_or_join(tx, held, &pinned)?;
     }
     for (id, a_moves, b_moves, neighbour) in followers {
         let Some(tr) = tx.project().board.tracks.get(id).cloned() else { continue };
@@ -229,6 +208,60 @@ pub(crate) fn apply(tx: &mut Transaction, plan: BoardPlan, t: &Transform) -> Res
         } else if new != tr {
             tx.replace(Object::Track(new))?;
         }
+    }
+    Ok(())
+}
+
+/// Attach the `held` ends of one moved track. Both ends are worked out from the track as it
+/// was moved, before either slides: one may slide past where the other was until then.
+fn slide_or_join(
+    tx: &mut Transaction,
+    held: &[(Id, bool, Point, Option<Id>)],
+    pinned: &HashSet<(LayerId, Point)>,
+) -> Result<(), CommandError> {
+    let Some(tr) = held.first().and_then(|h| tx.project().board.tracks.get(h.0)).cloned() else { return Ok(()) };
+    let dir = tr.b - tr.a;
+    let slide_end = |p: &Project, &(_, is_a, q, neighbour): &(Id, bool, Point, Option<Id>)| {
+        let (at, dir) = if is_a { (tr.a, tr.a - tr.b) } else { (tr.b, dir) };
+        slide(p, pinned, neighbour?, q, at, dir)
+    };
+    // Where the ends go. An end that would turn the track around doesn't slide.
+    let to = |is_a: bool| {
+        let h = held.iter().find(|h| h.1 == is_a)?;
+        slide_end(tx.project(), h).map(|s| s.to)
+    };
+    let (mut a, mut b) = (to(true), to(false));
+    let forward = |a: Option<Point>, b: Option<Point>| dot(b.unwrap_or(tr.b) - a.unwrap_or(tr.a), dir) > 0;
+    if !forward(a, b) {
+        if a.is_some() && forward(None, b) {
+            a = None;
+        } else if b.is_some() && forward(a, None) {
+            b = None;
+        } else {
+            (a, b) = (None, None);
+        }
+    }
+    let mut new = tr.clone();
+    for h in held {
+        let &(_, is_a, q, _) = h;
+        let moved_end = if is_a { tr.a } else { tr.b };
+        // Again, as the first end may have changed the tracks the second slides along.
+        let slides = if is_a { a.is_some() } else { b.is_some() };
+        if let Some(s) = slides.then(|| slide_end(tx.project(), h)).flatten() {
+            if is_a {
+                new.set_ends(s.to, new.b)
+            } else {
+                new.set_ends(new.a, s.to)
+            }
+            s.apply(tx)?;
+        } else if moved_end != q {
+            tx.insert(Object::Track(Track::straight(tr.layer, q, moved_end, tr.width)))?;
+        }
+    }
+    if new.a == new.b {
+        tx.remove(ObjectId::Track(tr.id))?;
+    } else if new != tr {
+        tx.replace(Object::Track(new))?;
     }
     Ok(())
 }
