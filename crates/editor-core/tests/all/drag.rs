@@ -481,3 +481,17 @@ fn three_collinear_wires_merge_into_one() {
     assert_eq!(s.wires.len(), 1);
     assert_eq!(s.wires.get(w[2]).map(|w| (w.a.x.min(w.b.x), w.a.x.max(w.b.x))), Some((0, p(30.0, 0.0).x)));
 }
+
+#[test]
+fn drag_stops_are_where_a_section_is_gone() {
+    use editor_core::track_band::drag_stops;
+    let mut ed = editor();
+    // Both neighbours of the horizontal track, and the vertical one after the diagonal.
+    let t = track(&mut ed, &[p(0.0, 8.0), p(0.0, 0.0), p(10.0, 0.0), p(13.0, 3.0), p(13.0, 6.0), p(20.0, 6.0)]);
+    let stops: Vec<_> = drag_stops(ed.project(), t[1]).iter().map(|s| (s.offset, s.growth)).collect();
+    let near = |i: usize, offset: Point, growth: f64| stops[i].0 == offset && (stops[i].1 - growth).abs() < 1e-9;
+    assert_eq!(stops.len(), 3, "{stops:?}");
+    assert!(near(0, p(0.0, 8.0), 1.0), "{stops:?}");
+    assert!(near(1, p(0.0, 3.0), 2f64.sqrt()), "{stops:?}");
+    assert!(near(2, p(0.0, 6.0), 1.0), "{stops:?}");
+}

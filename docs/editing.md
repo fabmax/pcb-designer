@@ -116,6 +116,8 @@ Dragging keeps things connected, in the schematic and on the board:
 - On the board, tracks follow a moved footprint or via, and a dragged track segment moves
   across itself; track ends slide along the next track to keep 45° and 90° corners.
   A neighbour that gets too short disappears, and comes back when the drag needs it again.
+  The drag snaps to where it is gone once it would be shorter than half a grid step (hold
+  Alt for the grid only, Ctrl for no snapping).
   Tracks in the way are pushed aside ([Drag with shove](pcb.md#drag-with-shove)).
 - Wires a drag leaves end to end in a straight line become one, and a wire dropped onto
   another one's middle splits it.

@@ -151,7 +151,10 @@ router behind the Route tool are in [connectivity.md](connectivity.md).
   carries; the commands default to false (MCP gets exact moves unless it asks).
 - **Segments and chains:** `Target::drag_axis`: a single straight segment
   (horizontal/vertical wire, any straight track; 45° as a unit diagonal for whole grid
-  steps) moves only across itself. `Target::chain` + `Interaction::double_click`: wire
+  steps) moves only across itself. `Target::drag_stops` (tracks; `track_band::drag_stops`,
+  once at the drag's start) are offsets where a neighbouring section is gone:
+  `drag_offset` takes one when the section would be shorter than half a grid step, at the
+  pointer or at the grid position, unless the pointer is closer to the start. `Target::chain` + `Interaction::double_click`: wire
   and track chains (`query::wire_chain` / `track_chain`); `Target::connected` +
   `triple_click`: the same carried on through branches, tees and (wires) junctions,
   still stopping at pins, bus entries, sheet pins, pads and vias (`connected_wires` /

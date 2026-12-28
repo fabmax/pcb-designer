@@ -750,3 +750,40 @@ fn a_double_click_acts_on_what_its_first_click_hit() {
     it.double_click(&mut doc.target(v), false);
     assert_eq!(it.selection, vec![under[0]]);
 }
+
+#[test]
+fn a_dragged_track_snaps_to_where_the_section_next_to_it_is_gone() {
+    // Horizontal, diagonal (dragged), a vertical one off the grid (by an odd nanometre,
+    // too), diagonal.
+    let end = Point::mm(14.0, 5.1) + Point::new(0, 1);
+    let points = [Point::mm(0.0, 0.0), Point::mm(10.0, 0.0), Point::mm(14.0, 4.0), end, end + Point::mm(10.0, 10.0)];
+    let tracks: Vec<Track> =
+        points.windows(2).map(|w| Track::straight(LayerId::TOP_COPPER, w[0], w[1], mm(0.25))).collect();
+    let dragged = |by: f64, keys: SnapKeys| {
+        let mut doc = Document::new(Project::new("t"));
+        doc.execute(Command::Insert { objects: tracks.iter().cloned().map(Object::Track).collect() }).unwrap();
+        let mut it = Interaction::new(mm(0.5));
+        it.keys = keys;
+        let from = Point::mm(12.0, 2.0);
+        press(&mut it, &mut doc.target(ViewId::Board), from);
+        drag(&mut it, &mut doc.target(ViewId::Board), from + Point::mm(-3.0, 3.0));
+        drag(&mut it, &mut doc.target(ViewId::Board), from + Point::mm(-by, by));
+        release(&mut it, &mut doc.target(ViewId::Board), from + Point::mm(-by, by));
+        let board = &doc.project().board;
+        let t = board.tracks.get(tracks[1].id).unwrap();
+        (board.tracks.len(), t.a, t.b)
+    };
+    let none = SnapKeys::default();
+    // On the grid 0.1 mm would be left of it; at 0.55 it's gone, the diagonals are one.
+    let gone = (2, Point::mm(8.9, 0.0) - Point::new(1, 0), points[4]);
+    for by in [0.3, 0.5, 0.6] {
+        assert_eq!(dragged(by, none), gone, "{by}");
+    }
+    // The start and the next grid step stay in reach.
+    assert_eq!(dragged(0.1, none), (4, points[1], points[2]));
+    assert_eq!(dragged(1.0, none).1, Point::mm(8.0, 0.0));
+    // Alt: the grid only. Ctrl: where the pointer is.
+    let alt = SnapKeys { grid_only: true, ..none };
+    assert_eq!(dragged(0.5, alt), (4, Point::mm(9.0, 0.0), Point::mm(14.0, 5.0)));
+    assert_eq!(dragged(0.52, SnapKeys { free: true, ..none }).0, 4);
+}

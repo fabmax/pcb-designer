@@ -2,6 +2,7 @@
 //! selection, hover, dragging with grid snapping (one undo step per drag), rotate, mirror,
 //! flip, delete.
 
+use editor_core::track_band::DragStop;
 use model::*;
 
 /// Pointer state for one frame, in world coordinates.
@@ -132,6 +133,10 @@ pub trait Target {
     fn drag_axis(&self, _ids: &[Self::Id]) -> Option<Point> {
         None
     }
+    /// Offsets a drag of `ids` along its axis snaps to: a section next to them is gone there.
+    fn drag_stops(&self, _ids: &[Self::Id]) -> Vec<DragStop> {
+        Vec::new()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -180,6 +185,8 @@ struct Drag<I> {
     angle: Angle,
     /// Direction a single segment is constrained to (see [`Target::drag_axis`]).
     axis: Option<Point>,
+    /// Offsets along it to snap to (see [`Target::drag_stops`]).
+    stops: Vec<DragStop>,
     group: u64,
     /// Something was executed in `group` (and can be undone on cancel).
     executed: bool,
@@ -357,6 +364,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
             moved: Point::ZERO,
             angle: Angle::ZERO,
             axis: None,
+            stops: Vec::new(),
             group,
             executed: true,
             carry: true,
@@ -569,6 +577,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
         }
         let anchor = t.anchor(grabbed).unwrap_or(start);
         let axis = t.drag_axis(&ids);
+        let stops = if axis.is_some() { t.drag_stops(&ids) } else { Vec::new() };
         Some(Drag {
             ids,
             start,
@@ -576,14 +585,40 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
             moved: Point::ZERO,
             angle: Angle::ZERO,
             axis,
+            stops,
             group: new_group(),
             executed: false,
             carry: false,
         })
     }
 
-    /// Offset of a drag to pointer `p`: snapped, and along the segment's axis if any.
+    /// Offset of a drag to pointer `p`: to where a section next to the segment is gone if
+    /// it would be shorter than half a grid step, else as [`Self::grid_offset`].
     fn drag_offset(&self, drag: &Drag<I>, p: Point) -> Point {
+        let target = self.grid_offset(drag, p);
+        let Some(axis) = drag.axis.filter(|_| drag.angle == Angle::ZERO && self.keys.objects()) else {
+            return target;
+        };
+        let length = |x: f64, y: f64| x.hypot(y);
+        let (nx, ny) = (-axis.y as f64, axis.x as f64);
+        let free = p - drag.start;
+        let k = (free.x as f64 * nx + free.y as f64 * ny) / (nx * nx + ny * ny);
+        let (x, y) = (k * nx, k * ny);
+        let near = |s: &DragStop| {
+            let (sx, sy) = (s.offset.x as f64, s.offset.y as f64);
+            // How long the section would be at the pointer, and on the grid.
+            let at_pointer = length(x - sx, y - sy);
+            let on_grid = length(target.x as f64 - sx, target.y as f64 - sy);
+            // The start stays in reach, however short the section is there.
+            let at_start = length(x, y) < at_pointer;
+            let shortest = if target == Point::ZERO { at_pointer } else { at_pointer.min(on_grid) };
+            (!at_start && shortest * s.growth < self.step() as f64 / 2.0).then_some((at_pointer, s.offset))
+        };
+        drag.stops.iter().filter_map(near).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(target, |s| s.1)
+    }
+
+    /// Offset of a drag to pointer `p`: on the grid, and along the segment's axis if any.
+    fn grid_offset(&self, drag: &Drag<I>, p: Point) -> Point {
         let free = p - drag.start;
         let Some(axis) = drag.axis.filter(|_| drag.angle == Angle::ZERO) else {
             return self.snap(drag.anchor + free) - drag.anchor;

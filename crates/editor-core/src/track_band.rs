@@ -233,6 +233,72 @@ pub(crate) fn apply(tx: &mut Transaction, plan: BoardPlan, t: &Transform) -> Res
     Ok(())
 }
 
+/// An offset of a dragged track at which a section next to it is gone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DragStop {
+    pub offset: Point,
+    /// How much longer the section gets per length the track is away from `offset`.
+    pub growth: f64,
+}
+
+/// Where dragging the straight track `id` across itself makes sections next to it
+/// disappear: its line then runs through their far ends.
+pub fn drag_stops(p: &Project, id: Id) -> Vec<DragStop> {
+    let Some(tr) = p.board.tracks.get(id).filter(|t| t.mid.is_none() && t.a != t.b) else { return Vec::new() };
+    let plan = plan(p, &[ObjectId::Track(id)], &Transform::new(Point::ZERO, Angle::ZERO, false));
+    let dir = tr.b - tr.a;
+    // Where the track's ends are at an offset.
+    let end_at = |is_a: bool, offset: Point| {
+        let (q, dir) = if is_a { (tr.a, tr.a - tr.b) } else { (tr.b, dir) };
+        plan.held
+            .iter()
+            .find(|h| h.1 == is_a)
+            .and_then(|h| slide(p, &plan.pinned, h.3?, q, q + offset, dir))
+            .map_or(q + offset, |s| s.to)
+    };
+    let mut stops = Vec::new();
+    for &(_, _, q, neighbour) in &plan.held {
+        let (mut next, mut near) = (neighbour.and_then(|n| p.board.tracks.get(n)), q);
+        let mut last = 0i128;
+        while let Some(n) = next {
+            let far = if n.a == near { n.b } else { n.a };
+            let away = cross(dir, far - q);
+            // Further out on the same side only: turning back, it's not passed.
+            if away == 0 || away.signum() * last.signum() < 0 || away.abs() <= last.abs() {
+                break;
+            }
+            let offset = across(far - q, dir);
+            if dot(end_at(false, offset) - end_at(true, offset), dir) > 0 {
+                let v = far - near;
+                let length = |v: Point| (v.x as f64).hypot(v.y as f64);
+                let growth = length(v) * length(dir) / cross(dir, v).abs() as f64;
+                stops.push(DragStop { offset, growth });
+            }
+            last = away;
+            next = if n.locked { None } else { next_track(p, &plan.pinned, n, far) };
+            near = far;
+        }
+    }
+    stops
+}
+
+/// The part of `v` across `dir`. For a 45° `dir` a line through the result is exactly the
+/// one through `v`: rounding both coordinates could miss it by a nanometre.
+fn across(v: Point, dir: Point) -> Point {
+    let k = cross(dir, v) as f64 / dot(dir, dir) as f64;
+    let mut out = Point::new((-k * dir.y as f64).round() as Coord, (k * dir.x as f64).round() as Coord);
+    if dir.x == dir.y {
+        out.y = out.x + v.y - v.x;
+    } else if dir.x == -dir.y {
+        out.y = v.x + v.y - out.x;
+    }
+    out
+}
+
+fn cross(a: Point, b: Point) -> i128 {
+    a.x as i128 * b.y as i128 - a.y as i128 * b.x as i128
+}
+
 /// Where a track's end slides to, and what that does to the tracks it slides along.
 struct Slide {
     to: Point,
@@ -270,6 +336,7 @@ fn slide(p: &Project, pinned: &HashSet<(LayerId, Point)>, first: Id, q: Point, a
         let far = if near_is_a { n.b } else { n.a };
         let (to, r) = meet(at, dir, far, near - far)?;
         if r > 0.0 {
+            let to = unless_rounding(to, far);
             return Some(Slide { to, along: (n.clone(), near_is_a), passed });
         }
         let next = next_track(p, pinned, n, far).filter(|next| {
@@ -279,6 +346,7 @@ fn slide(p: &Project, pinned: &HashSet<(LayerId, Point)>, first: Id, q: Point, a
         });
         let Some(next) = next else {
             let (to, _) = meet(at, dir, far, mirrored(near - far, dir))?;
+            let to = unless_rounding(to, far);
             return Some(Slide { to, along: (n.clone(), near_is_a), passed });
         };
         passed.push(n.id);
@@ -287,6 +355,12 @@ fn slide(p: &Project, pinned: &HashSet<(LayerId, Point)>, first: Id, q: Point, a
         }
         (n, near) = (next, far);
     }
+}
+
+/// `to`, or `far` if only rounding keeps them apart (no neighbour a nanometre long).
+fn unless_rounding(to: Point, far: Point) -> Point {
+    let d = to - far;
+    if d.x.abs().max(d.y.abs()) <= 2 { far } else { to }
 }
 
 /// The track going on from `n`'s end at `q`: the only other one there, straight, with

@@ -3,6 +3,7 @@
 
 use web_time::{Duration, Instant};
 
+use editor_core::track_band::{DragStop, drag_stops};
 use editor_core::{Command, DocCore};
 use model::{Component, Coord, Id, LayerId, ObjectId, ObjectKind, Point, Rect};
 
@@ -618,6 +619,13 @@ impl Target for ProjectTarget<'_> {
             return Some(Point::new(d.x.signum(), d.y.signum()));
         }
         Some(d)
+    }
+
+    fn drag_stops(&self, ids: &[ObjectId]) -> Vec<DragStop> {
+        match ids {
+            [ObjectId::Track(i)] => drag_stops(self.core.project(), *i),
+            _ => Vec::new(),
+        }
     }
 
     fn highlight(&mut self, selection: &[ObjectId], hover: Option<ObjectId>) {
