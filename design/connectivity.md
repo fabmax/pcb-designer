@@ -430,13 +430,13 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
   only must not get closer. Gotcha: the dragged track gets no nanometre of rounding there,
   or each drag would creep below the clearance. About 9 ms a step at worst on the 10k
   stress board (`edit_bench`).
-- **Loose track ends** (`track_end.rs`): `loose_end` finds the end of a straight track at the
+- **Loose track ends** (`loose_end.rs`; wires: `design/views.md`): `of_track` finds the end of a straight track at the
   pointer that touches no pad, via or track of its island (a zone doesn't count: unlike in
   DRC, an end in a pour can be dragged); on short tracks only the outer third, so the middle
   still drags across. The drag (`Target::stretch`) is an `Update` of the track, or its
-  `Delete` at the other end (`TrackEnd::limit`), replayed from the start like every drag.
+  `Delete` at the other end (`LooseEnd::limit`), replayed from the start like every drag.
   Clearance (`clear_offset` with the end) and Shove (`drag_shoving`) work as for a whole
-  track. `end_stops`: the other end, and copper of the net on the track's line.
+  track. `track_stops`: the other end, and copper of the net on the track's line.
 - **Route tool and zones:** a leg ending, or a track starting, inside a zone isn't on
   copper: the tool asks `BoardConnectivity::item_at` (`at` without zones) whether the
   track ends there, which net it takes and whether to show the target. The Zone tool

@@ -1,4 +1,4 @@
-//! Dragging the loose end of a track along the track (longer, shorter, gone).
+//! Dragging the loose end of a track or wire along its line (longer, shorter, gone).
 
 use editor_core::Command;
 use model::*;
@@ -173,4 +173,86 @@ fn a_longer_track_snaps_to_its_nets_copper_off_the_grid() {
     let end = |doc: &Document| ends(doc, &stub).unwrap().1 - pad;
     drag(&mut doc, NONE, stub.b, &[Point::mm(6.0, 0.0)]);
     assert_eq!(end(&doc), Point::mm(26.13, 20.0), "on the track there");
+}
+
+/// Drag on a sheet with `objects` (wires etc.) from `from` by `by`, on the 1.27 mm grid.
+fn on_sheet(objects: impl Fn(Id) -> Vec<Object>, from: Point, by: Point) -> (Document, Interaction<ObjectId>) {
+    let mut doc = Document::new(Project::new("T"));
+    let sheet = doc.project().schematic.sheets.iter().next().unwrap().id;
+    doc.execute(Command::Insert { objects: objects(sheet) }).unwrap();
+    let mut it = Interaction::new(mm(1.27));
+    let t = &mut doc.target(ViewId::Sheet(sheet));
+    start(&mut it, t, from);
+    to(&mut it, t, from + by);
+    to(&mut it, t, from + by);
+    it.pointer(t, &PointerInput { released: true, ..input(from + by) });
+    (doc, it)
+}
+
+fn g(x: i64, y: i64) -> Point {
+    Point::new(x * 1_270_000, y * 1_270_000)
+}
+
+fn wires(doc: &Document) -> Vec<(Point, Point)> {
+    doc.project().schematic.wires.iter().map(|w| (w.a, w.b)).collect()
+}
+
+#[test]
+fn a_loose_wire_end_makes_its_wire_longer_and_shorter() {
+    let wire = |sheet, a, b| Object::Wire(Wire { id: Id::new(), sheet, a, b });
+    let corner = |s| vec![wire(s, g(0, 8), g(0, 0)), wire(s, g(0, 0), g(10, 0))];
+    for (by, end) in [(g(3, 2), Some(13)), (g(-4, 1), Some(6)), (g(-10, 0), None), (g(-15, 0), None)] {
+        let (mut doc, _) = on_sheet(corner, g(10, 0), by);
+        let mut expected = vec![(g(0, 8), g(0, 0))];
+        expected.extend(end.map(|x| (g(0, 0), g(x, 0))));
+        assert_eq!(wires(&doc), expected, "{by:?}");
+        doc.undo();
+        assert_eq!(wires(&doc).len(), 2, "one undo step");
+        assert!(wires(&doc).contains(&(g(0, 0), g(10, 0))));
+    }
+    // The attached end drags the wire across itself, as before.
+    let (doc, _) = on_sheet(corner, g(0, 0) + Point::mm(0.5, 0.0), g(0, -2));
+    assert!(wires(&doc).contains(&(g(0, -2), g(10, -2))), "{:?}", wires(&doc));
+    // 45°, and a bus.
+    let (doc, _) = on_sheet(|s| vec![wire(s, g(0, 0), g(4, 4))], g(4, 4), g(2, 2));
+    assert_eq!(wires(&doc), [(g(0, 0), g(6, 6))]);
+    let bus = |sheet| vec![Object::BusWire(BusWire { id: Id::new(), sheet, a: g(0, 0), b: g(0, 9) })];
+    let (doc, _) = on_sheet(bus, g(0, 9), g(1, -3));
+    let bus = doc.project().schematic.bus_wires.iter().next().unwrap();
+    assert_eq!((bus.a, bus.b), (g(0, 0), g(0, 6)));
+}
+
+#[test]
+fn a_loose_wire_end_meets_wires_and_keeps_its_labels() {
+    let wire = |sheet, a, b| Object::Wire(Wire { id: Id::new(), sheet, a, b });
+    // A wire off the grid to its right: the end lands on it, as a tee.
+    let x = g(14, 0).x + 400_000;
+    let other = move |s| vec![wire(s, g(0, 0), g(10, 0)), wire(s, Point::new(x, -5_080_000), Point::new(x, 5_080_000))];
+    let (doc, _) = on_sheet(other, g(10, 0), Point::new(x - g(10, 0).x - 100_000, 0));
+    assert!(wires(&doc).contains(&(g(0, 0), Point::new(x, 0))), "{:?}", wires(&doc));
+    assert_eq!(wires(&doc).len(), 3, "the other one is split there");
+    // A label on the wire: no further back than to it.
+    let labelled = |at| {
+        move |s| {
+            let mut doc = Document::new(Project::new("T"));
+            doc.execute(Command::AddLabel {
+                sheet: None,
+                name: "A".into(),
+                pos: at,
+                rotation: Angle::ZERO,
+                kind: LabelKind::default(),
+                shape: LabelShape::default(),
+                style: None,
+            })
+            .unwrap();
+            let mut label = doc.project().schematic.labels.iter().next().unwrap().clone();
+            label.sheet = s;
+            vec![wire(s, g(0, 0), g(10, 0)), Object::Label(label)]
+        }
+    };
+    let (doc, _) = on_sheet(labelled(g(4, 0)), g(10, 0), g(-9, 0));
+    assert_eq!(wires(&doc), [(g(0, 0), g(4, 0))]);
+    // At the end: not loose.
+    let (doc, _) = on_sheet(labelled(g(10, 0)), g(10, 0) - Point::mm(0.4, 0.0), g(-3, 0));
+    assert!(!wires(&doc).contains(&(g(0, 0), g(7, 0))));
 }

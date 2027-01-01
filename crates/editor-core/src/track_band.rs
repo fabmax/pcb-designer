@@ -24,9 +24,9 @@ use crate::CommandError;
 use crate::copper::{
     BoardConnectivity, Copper, CopperItem, Geo, LayerMask, footprint_copper, layer_bit, via_geo, via_layers,
 };
+use crate::loose_end::LooseEnd;
 use crate::route_check::{Probe, check_board, check_copper};
 use crate::segment_tidy::pads_near;
-use crate::track_end::TrackEnd;
 use crate::transaction::Transaction;
 
 /// Grid cell size for indexing track ends (1 mm).
@@ -336,7 +336,7 @@ pub(crate) fn clear_offset(
     project: &mut Project,
     copper: &BoardConnectivity,
     id: Id,
-    end: Option<&TrackEnd>,
+    end: Option<&LooseEnd>,
     offset: Point,
 ) -> Point {
     let Some(tr) = project.board.tracks.get(id).filter(|t| t.mid.is_none()).cloned() else { return offset };

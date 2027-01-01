@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use web_time::{Duration, Instant};
 
-use crate::track_end::TrackEnd;
+use crate::loose_end::LooseEnd;
 use model::io::{FileError, load_project, save_project};
 use model::{Check, Exclusion, Id, LayerId, ObjectId, Point, Project, Simulation, Zone};
 
@@ -588,7 +588,7 @@ impl DocCore {
     /// there's room, else back to the closest place before it with room. Call it with the
     /// drag's last step retracted; it changes nothing. With `end`, the drag moves only that
     /// loose end of the track.
-    pub fn clear_offset(&mut self, id: Id, end: Option<&TrackEnd>, offset: Point, group: u64) -> Point {
+    pub fn clear_offset(&mut self, id: Id, end: Option<&LooseEnd>, offset: Point, group: u64) -> Point {
         self.start_drag_step(group);
         let base = &self.drag_base.as_ref().expect("set above").1;
         self.editor.clear_offset(base, id, end, offset)

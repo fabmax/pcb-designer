@@ -601,13 +601,13 @@ pub fn show_grips<T>(ui: &egui::Ui, canvas: &Canvas, clip: egui::Rect, out: &vie
     }
 }
 
-/// A loose track end a drag moves along its track: a cursor along it and, before the
+/// A loose wire or track end a drag moves along its line: a cursor along it and, before the
 /// drag, a handle.
 pub fn show_loose_end(
     ui: &egui::Ui,
     canvas: &Canvas,
     clip: egui::Rect,
-    end: &editor_core::track_end::TrackEnd,
+    end: &editor_core::loose_end::LooseEnd,
     handle: bool,
 ) {
     use egui::CursorIcon;

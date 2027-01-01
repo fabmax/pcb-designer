@@ -131,10 +131,11 @@ Dragging keeps things connected, in the schematic and on the board:
   A neighbour that gets too short disappears, and comes back when the drag needs it again.
   The drag snaps to where it is gone once it would be shorter than half a grid step (hold
   Alt for the grid only, Ctrl for no snapping).
-- A loose track end (nothing attached to it) can be dragged along its track, which makes the
-  track longer or shorter: a handle shows at the end when the pointer is on it. It snaps to
-  the grid and to copper of its net on its way, and drawn back to its other end, the track
-  disappears.
+- A loose end of a wire, bus or track (nothing attached to it) can be dragged along its
+  line, which makes it longer or shorter: a handle shows at the end when the pointer is on
+  it. It snaps to the grid and to what it can connect to on its way (pins, wires and labels;
+  on the board copper of its net). Drawn back to its other end, the segment disappears; a
+  label on a wire stops it, so the label stays attached.
 - A dragged track segment or end doesn't go across other nets' tracks, pads and vias: where there's
   no room at the pointer, it stays at the clearance before them. Past something it can get
   round (a via), it goes on where there's room again. Hold Alt or Ctrl to drag it across

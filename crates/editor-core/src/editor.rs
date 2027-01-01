@@ -106,7 +106,7 @@ impl Editor {
         &mut self,
         copper: &crate::copper::BoardConnectivity,
         id: model::Id,
-        end: Option<&crate::track_end::TrackEnd>,
+        end: Option<&crate::loose_end::LooseEnd>,
         offset: model::Point,
     ) -> model::Point {
         crate::track_band::clear_offset(&mut self.project, copper, id, end, offset)

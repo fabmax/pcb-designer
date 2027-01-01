@@ -2,8 +2,8 @@
 //! selection, hover, dragging with grid snapping (one undo step per drag), rotate, mirror,
 //! flip, delete.
 
+use editor_core::loose_end::LooseEnd;
 use editor_core::track_band::DragStop;
-use editor_core::track_end::TrackEnd;
 use model::*;
 
 /// Pointer state for one frame, in world coordinates.
@@ -141,21 +141,21 @@ pub trait Target {
     /// How far towards `offset` a drag of `ids` along its axis goes: less where they would
     /// come too close to something. Asked with the drag's last step (in undo group `group`)
     /// taken back. With `end`, the drag moves only that end.
-    fn clear_offset(&mut self, _ids: &[Self::Id], _end: Option<&TrackEnd>, offset: Point, _group: u64) -> Point {
+    fn clear_offset(&mut self, _ids: &[Self::Id], _end: Option<&LooseEnd>, offset: Point, _group: u64) -> Point {
         offset
     }
     /// The loose end of `id` (a hit within `tol`) at `p`: a drag from there moves only it,
-    /// along the track.
-    fn loose_end(&self, _id: Self::Id, _p: Point, _tol: Coord) -> Option<TrackEnd> {
+    /// along its line.
+    fn loose_end(&self, _id: Self::Id, _p: Point, _tol: Coord) -> Option<LooseEnd> {
         None
     }
     /// Offsets a drag of the loose `end` of `id` snaps to.
-    fn end_stops(&self, _id: Self::Id, _end: &TrackEnd) -> Vec<DragStop> {
+    fn end_stops(&self, _id: Self::Id, _end: &LooseEnd) -> Vec<DragStop> {
         Vec::new()
     }
     /// Move the loose `end` of `id` by `by` (up to its other end: then it's gone), as part
     /// of undo group `group`.
-    fn stretch(&mut self, _id: Self::Id, _end: &TrackEnd, _by: Point, _group: u64) -> Result<(), String> {
+    fn stretch(&mut self, _id: Self::Id, _end: &LooseEnd, _by: Point, _group: u64) -> Result<(), String> {
         Ok(())
     }
 }
@@ -181,7 +181,7 @@ enum State<I> {
         /// [`Target::drag_handle`]); a click selects `hit` on release.
         handle: Option<I>,
         /// A drag from here moves only this loose end of `hit`.
-        end: Option<TrackEnd>,
+        end: Option<LooseEnd>,
     },
     Dragging(Drag<I>),
     Boxing {
@@ -214,7 +214,7 @@ struct Drag<I> {
     /// Offsets along it to snap to (see [`Target::drag_stops`]).
     stops: Vec<DragStop>,
     /// Only this loose end of the (single) object moves, `axis` being across it.
-    end: Option<TrackEnd>,
+    end: Option<LooseEnd>,
     group: u64,
     /// Something was executed in `group` (and can be undone on cancel).
     executed: bool,
@@ -248,8 +248,8 @@ impl SnapKeys {
 pub struct Interaction<I> {
     pub selection: Vec<I>,
     pub hover: Option<I>,
-    /// The loose end of the hovered track a drag from here would move.
-    hover_end: Option<TrackEnd>,
+    /// The loose end of the hovered wire or track a drag from here would move.
+    hover_end: Option<LooseEnd>,
     /// Snap grid in nm (0 disables snapping).
     pub grid: Coord,
     /// The secondary grid in nm, used while Shift is held ([`SnapKeys::fine`]).
@@ -343,13 +343,13 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
         }
     }
 
-    /// The loose track end under the pointer, or the one pressed or being dragged (where
-    /// it is now), which a drag moves along the track.
-    pub fn loose_end(&self) -> Option<TrackEnd> {
+    /// The loose wire or track end under the pointer, or the one pressed or being dragged (where
+    /// it is now), which a drag moves along its line.
+    pub fn loose_end(&self) -> Option<LooseEnd> {
         match &self.state {
             State::Idle => self.hover.and(self.hover_end),
             State::Pressed { end, .. } => *end,
-            State::Dragging(d) => d.end.map(|e| TrackEnd { at: e.at + d.moved, ..e }),
+            State::Dragging(d) => d.end.map(|e| LooseEnd { at: e.at + d.moved, ..e }),
             State::Boxing { .. } => None,
         }
     }
@@ -672,7 +672,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
         t: &T,
         start: Point,
         grabbed: I,
-        end: Option<TrackEnd>,
+        end: Option<LooseEnd>,
     ) -> Option<Drag<I>> {
         let ids: Vec<I> = self.selection.iter().copied().filter(|&id| t.anchor(id).is_some()).collect();
         if ids.is_empty() {
@@ -680,14 +680,16 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
             return None;
         }
         let (mut anchor, mut axis) = (t.anchor(grabbed).unwrap_or(start), t.drag_axis(&ids));
-        let stops = match (&end, axis) {
-            (Some(e), Some(along)) => {
+        let stops = match &end {
+            Some(e) => {
+                // Along the line, as the axis is across it.
+                let d = e.far - e.at;
                 anchor = e.at;
-                axis = Some(Point::new(-along.y, along.x));
+                axis = Some(Point::new(-d.y, d.x));
                 t.end_stops(grabbed, e)
             }
-            (None, Some(_)) => t.drag_stops(&ids),
-            (_, None) => Vec::new(),
+            None if axis.is_some() => t.drag_stops(&ids),
+            None => Vec::new(),
         };
         Some(Drag {
             ids,
@@ -919,7 +921,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                 let angle = if action == KeyAction::Rotate { Angle::DEG90 } else { Angle::deg(45.0) };
                 if let State::Dragging(drag) = &mut self.state {
                     if drag.end.is_some() {
-                        return; // a loose end only moves along its track
+                        return; // a loose end only moves along its line
                     }
                     if drag.carry {
                         let center = drag.anchor + drag.moved;

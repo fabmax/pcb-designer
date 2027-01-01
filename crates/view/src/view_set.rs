@@ -3,10 +3,10 @@
 
 use web_time::{Duration, Instant};
 
+use editor_core::loose_end::{self, LooseEnd};
 use editor_core::track_band::{DragStop, drag_stops};
-use editor_core::track_end::{TrackEnd, end_stops, loose_end};
 use editor_core::{Command, DocCore};
-use model::{Component, Coord, Id, LayerId, ObjectId, ObjectKind, Point, Rect};
+use model::{Component, Coord, Id, LayerId, Object, ObjectId, ObjectKind, Point, Rect};
 
 use crate::interaction::{Edit, Target, reference_point};
 use crate::sim_overlay::SimOverlay;
@@ -637,28 +637,37 @@ impl Target for ProjectTarget<'_> {
         }
     }
 
-    fn loose_end(&self, id: ObjectId, p: Point, tol: Coord) -> Option<TrackEnd> {
-        let ObjectId::Track(t) = id else { return None };
-        // Twice the tolerance: a thin track's end is a small target.
-        loose_end(self.core.project(), self.core.copper(), t, p, 2 * tol)
-    }
-
-    fn end_stops(&self, id: ObjectId, end: &TrackEnd) -> Vec<DragStop> {
+    fn loose_end(&self, id: ObjectId, p: Point, tol: Coord) -> Option<LooseEnd> {
+        let project = self.core.project();
+        // Twice the tolerance: a thin line's end is a small target.
+        let reach = 2 * tol;
         match id {
-            ObjectId::Track(t) => end_stops(self.core.project(), self.core.copper(), t, end),
-            _ => Vec::new(),
+            ObjectId::Track(t) => loose_end::of_track(project, self.core.copper(), t, p, reach),
+            _ => loose_end::of_wire(project, id, p, reach),
         }
     }
 
-    fn stretch(&mut self, id: ObjectId, end: &TrackEnd, by: Point, group: u64) -> Result<(), String> {
-        let ObjectId::Track(t) = id else { return Ok(()) };
-        let Some(track) = self.core.project().board.tracks.get(t) else { return Ok(()) };
-        let track = end.moved(track, by);
-        if track.a == track.b {
+    fn end_stops(&self, id: ObjectId, end: &LooseEnd) -> Vec<DragStop> {
+        match id {
+            ObjectId::Track(t) => loose_end::track_stops(self.core.project(), self.core.copper(), t, end),
+            _ => loose_end::wire_stops(self.core.project(), id, end),
+        }
+    }
+
+    fn stretch(&mut self, id: ObjectId, end: &LooseEnd, by: Point, group: u64) -> Result<(), String> {
+        let (a, b) = end.moved_ends(by);
+        if a == b {
             return self.run(Command::Delete { ids: vec![id] }, Some(group));
         }
-        let command = Command::Update { objects: vec![model::Object::Track(track)] };
-        if !self.views.drag_shove {
+        let Some(mut object) = self.core.project().get(id) else { return Ok(()) };
+        match &mut object {
+            Object::Track(t) => (t.a, t.b) = (a, b),
+            Object::Wire(w) => (w.a, w.b) = (a, b),
+            Object::BusWire(w) => (w.a, w.b) = (a, b),
+            _ => return Ok(()),
+        }
+        let command = Command::Update { objects: vec![object] };
+        if !self.views.drag_shove || !shoves(&[id]) {
             return self.run(command, Some(group));
         }
         let r = self.core.drag_shoving(command, group);
@@ -666,7 +675,7 @@ impl Target for ProjectTarget<'_> {
         r
     }
 
-    fn clear_offset(&mut self, ids: &[ObjectId], end: Option<&TrackEnd>, offset: Point, group: u64) -> Point {
+    fn clear_offset(&mut self, ids: &[ObjectId], end: Option<&LooseEnd>, offset: Point, group: u64) -> Point {
         match ids {
             // (Shoving pushes what's in the way aside.)
             [ObjectId::Track(i)] if !self.views.drag_shove => self.core.clear_offset(*i, end, offset, group),
