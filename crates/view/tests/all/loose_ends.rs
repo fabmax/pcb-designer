@@ -256,3 +256,25 @@ fn a_loose_wire_end_meets_wires_and_keeps_its_labels() {
     let (doc, _) = on_sheet(labelled(g(10, 0)), g(10, 0) - Point::mm(0.4, 0.0), g(-3, 0));
     assert!(!wires(&doc).contains(&(g(0, 0), g(7, 0))));
 }
+
+#[test]
+fn a_dragged_end_is_not_offered_where_it_was() {
+    let t = track((0.0, 0.0), (10.0, 0.0));
+    let (mut doc, mut it) = (board(&[&t]), Interaction::new(mm(0.5)));
+    let target = &mut doc.target(ViewId::Board);
+    let at = |it: &Interaction<ObjectId>| it.loose_end().map(|e| e.at);
+    // A click keeps it.
+    start(&mut it, target, t.b);
+    it.pointer(target, &PointerInput { released: true, ..input(t.b) });
+    assert_eq!(at(&it), Some(t.b));
+    let new = Point::mm(13.0, 0.0);
+    start(&mut it, target, t.b);
+    to(&mut it, target, new);
+    to(&mut it, target, new);
+    assert_eq!(at(&it), Some(new));
+    // The frame of the release, then hovering.
+    it.pointer(target, &PointerInput { released: true, ..input(new) });
+    assert_eq!(at(&it), None);
+    it.pointer(target, &input(new));
+    assert_eq!(at(&it), Some(new));
+}

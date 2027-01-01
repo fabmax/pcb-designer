@@ -679,6 +679,8 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
             self.message = Some("Nothing movable selected (locked items stay in place)".into());
             return None;
         }
+        // It moves: looked up again once the pointer hovers after the drag.
+        self.hover_end = None;
         let (mut anchor, mut axis) = (t.anchor(grabbed).unwrap_or(start), t.drag_axis(&ids));
         let stops = match &end {
             Some(e) => {
