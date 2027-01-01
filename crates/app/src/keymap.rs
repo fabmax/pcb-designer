@@ -92,6 +92,10 @@ pub enum Action {
     PcbArc,
     PcbPolygon,
     PcbNextLayer,
+    PcbTopLayer,
+    PcbBottomLayer,
+    /// Cycle how the layers other than the active one show.
+    NextLayerFocus,
     /// Cycle the Route tool's mode (highlight collisions, shove, walk around).
     NextRouteMode,
     /// Cycle where L puts the via while routing (pointer, corner, leg start).
@@ -218,6 +222,9 @@ impl Action {
         Action::PcbArc,
         Action::PcbPolygon,
         Action::PcbNextLayer,
+        Action::PcbTopLayer,
+        Action::PcbBottomLayer,
+        Action::NextLayerFocus,
         Action::NextRouteMode,
         Action::NextViaAt,
         Action::PcbFindPart,
@@ -319,6 +326,9 @@ impl Action {
             Action::PcbArc => "Arc tool (PCB)",
             Action::PcbPolygon => "Polygon tool (PCB)",
             Action::PcbNextLayer => "Next copper layer; adds a via while routing (PCB)",
+            Action::PcbTopLayer => "Top copper layer; adds a via while routing (PCB)",
+            Action::PcbBottomLayer => "Bottom copper layer; adds a via while routing (PCB)",
+            Action::NextLayerFocus => "Other layers: full strength, faded, hidden (PCB)",
             Action::NextRouteMode => "Next routing mode: highlight collisions, shove, walk around (PCB)",
             Action::NextViaAt => "Next via position while routing: pointer, corner, leg start (PCB)",
             Action::PcbFindPart => "Find a board part to place (PCB)",
@@ -445,6 +455,9 @@ impl Action {
             | Action::PcbArc
             | Action::PcbPolygon
             | Action::PcbNextLayer
+            | Action::PcbTopLayer
+            | Action::PcbBottomLayer
+            | Action::NextLayerFocus
             | Action::NextRouteMode
             | Action::NextViaAt => Scope::Editor,
         }
@@ -493,6 +506,9 @@ impl Action {
             | Action::PcbArc
             | Action::PcbPolygon
             | Action::PcbNextLayer
+            | Action::PcbTopLayer
+            | Action::PcbBottomLayer
+            | Action::NextLayerFocus
             | Action::NextRouteMode
             | Action::NextViaAt
             | Action::PcbFindPart
@@ -741,6 +757,9 @@ impl Default for Keymap {
             (Action::PcbArc, vec![S::shift(Key::C)]),
             (Action::PcbPolygon, vec![S::key(Key::G)]),
             (Action::PcbNextLayer, vec![S::key(Key::L)]),
+            (Action::PcbTopLayer, vec![S::key(Key::PageUp)]),
+            (Action::PcbBottomLayer, vec![S::key(Key::PageDown)]),
+            (Action::NextLayerFocus, vec![S::shift(Key::H)]),
             (Action::NextRouteMode, vec![S::shift(Key::M)]),
             (Action::NextViaAt, vec![S::shift(Key::A)]),
             (Action::PcbFindPart, vec![S::key(Key::A)]),

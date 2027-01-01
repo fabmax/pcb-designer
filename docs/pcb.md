@@ -9,10 +9,11 @@ The layer menu (the layers button at the bottom left) shows and hides layers. So
 mask, paste and the fabrication layers (part body outlines and other drawings for
 assembly, not made on the board) start hidden.
 
-The active copper layer picker at the top left (or **L** to cycle) draws the active
+The active copper layer picker at the top left (or **L** to cycle, **Page Up** for the top
+and **Page Down** for the bottom layer) draws the active
 copper layer and its side's technical layers (silkscreen, fabrication, courtyard, solder
 mask and paste) on top. The three buttons next to it choose how the other layers show;
-the project remembers the choice:
+the project remembers the choice, and **⇧H** cycles through them:
 
 - **All layers**: every layer at full strength.
 - **Fade the other layers** (the default): the other copper layers and the other side
@@ -79,7 +80,9 @@ touching one is a short. See [Libraries](libraries.md#board-parts).
 ## Routing
 
 The Route tool draws tracks leg by leg like wires (see
-[Drawing wires and tracks](editing.md#drawing-wires-and-tracks)). **⌘+mouse wheel**
+[Drawing wires and tracks](editing.md#drawing-wires-and-tracks)). **Backspace** (or
+Delete) takes back the last leg, with its via and what it pushed aside, and you go on
+from there; again for the leg before it, up to the track's start. **⌘+mouse wheel**
 (Ctrl+wheel on Windows and Linux) changes its track width, also in the middle of a track:
 the leg being drawn follows at once, and a note by the pointer shows the new width. The
 steps are 0.05 mm below 0.5 mm, 0.1 mm up to 2 mm and 0.25 mm above, from the board's
@@ -151,7 +154,8 @@ pushed: the router treats it like a pad. You can still move it by hand.
 
 ### Vias and layer changes
 
-**V** or **L** while routing switches the layer with a via. **Via at** in the tool settings (or
+**V** or **L** while routing switches the layer with a via, **Page Up** and **Page Down** go
+straight to the top and bottom layer with one. **Via at** in the tool settings (or
 **Shift+A** to cycle, also with the via already on the leg) says where. The leg shows the
 via there, and the click places both; L again picks the next layer, or none, and Esc
 removes the via:

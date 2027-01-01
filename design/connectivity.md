@@ -440,7 +440,11 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
   projected onto it (geometry from the router's connectivity, so a route preview's
   pushes don't move it), else the grid point. Gotcha: tracks between header pins are
   off the grid, so the grid point alone never lands on them.
-- **L while routing** (`next_layer`), three ways (`PcbSettings::via_at`, "Via at", Shift+A
+- **Backspace while routing** (`Route::step_back`) takes back the armed via, else the last
+  click's leg with its via and pushes, else the start. It undoes the click's own undo step
+  (`Step::undo`, the serial `commit_route` returns), so it refuses when another edit came
+  after it (an agent's), and only moves the start when ⌘Z undid the leg already.
+- **L while routing** (`next_layer`; Page Up / Page Down name the layer: `go_to_layer`), three ways (`PcbSettings::via_at`, "Via at", Shift+A
   cycles it; saved as the flag `via_at_cursor` up to 0.13):
   - Pointer (default): L arms a via at the leg's end (`via_to`: the layer it goes to;
     L again cycles it, back to the leg's layer disarms; Esc disarms before ending the

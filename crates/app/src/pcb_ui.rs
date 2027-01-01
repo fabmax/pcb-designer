@@ -98,7 +98,7 @@ pub fn toolbar(
     let fill = toolbar::header(ui, canvas, right, id.with("header"), |ui| {
         layer_combo_width(ui, "pcb_layer", &mut pcb.settings.layer, doc, Some(68.0))
             .on_hover_text(format!("Active copper layer ({})", keymap.menu_text(ui.ctx(), Action::PcbNextLayer)));
-        layer_focus(ui, &mut pcb.settings.layer_focus);
+        layer_focus(ui, &mut pcb.settings.layer_focus, keymap);
         ui.separator();
         let copper = doc.copper();
         let text = match copper.unrouted() {
@@ -134,7 +134,8 @@ pub fn toolbar(
 }
 
 /// The buttons for how the layers other than the active one show.
-fn layer_focus(ui: &mut egui::Ui, focus: &mut LayerFocus) {
+fn layer_focus(ui: &mut egui::Ui, focus: &mut LayerFocus, keymap: &Keymap) {
+    let key = keymap.menu_text(ui.ctx(), Action::NextLayerFocus);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         for (f, icon, tip) in [
@@ -142,6 +143,7 @@ fn layer_focus(ui: &mut egui::Ui, focus: &mut LayerFocus) {
             (LayerFocus::Faded, Icon::LayersFaded, "Fade the other layers and the other side"),
             (LayerFocus::Only, Icon::LayersOnly, "Show only the active layer and its side"),
         ] {
+            let tip = if key.is_empty() { tip.to_string() } else { format!("{tip} ({key}: next)") };
             if fields::icon_choice(ui, icon, *focus == f).on_hover_text(tip).clicked() {
                 *focus = f;
             }

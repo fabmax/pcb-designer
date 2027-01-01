@@ -35,6 +35,16 @@ struct Laid {
     second: Vec<Segment>,
 }
 
+/// A click that added to the track being routed: what it was before.
+#[derive(Clone, Debug)]
+struct Step {
+    start: Point,
+    net: Option<String>,
+    layer: LayerId,
+    /// The undo step it made (`None`: it only changed the layer).
+    undo: Option<u64>,
+}
+
 /// The Route tool.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Route {
@@ -42,6 +52,8 @@ pub(super) struct Route {
     pub start: Option<Point>,
     /// Net being routed.
     pub net: Option<String>,
+    /// The track's clicks so far, for Backspace.
+    steps: Vec<Step>,
     /// The rule the leg (or the via at its end) breaks.
     pub clash: Option<Clash>,
     /// What `clash` was checked for (only checked again on changes).
@@ -255,20 +267,53 @@ impl Route {
         }
     }
 
-    /// L while routing: a via on the leg being drawn (where: [`PcbSettings::via_at`];
-    /// through, or just the two layers: [`PcbSettings::via_pair`]) to the next of `layers`
-    /// after the one it goes to now; back to the leg's own layer: none. The click places
-    /// it, the active layer stays until then. False when no track is being routed.
-    pub fn next_layer(&mut self, ctx: &mut Ctx, doc: &mut DocCore, cursor: Option<Point>, layers: &[LayerId]) -> bool {
+    /// A layer key while routing: a via on the leg being drawn (where:
+    /// [`PcbSettings::via_at`]; through, or just the two layers: [`PcbSettings::via_pair`])
+    /// to layer `to`; the leg's own layer: none. The click places it, the active layer
+    /// stays until then. False when no track is being routed.
+    pub fn go_to_layer(&mut self, ctx: &mut Ctx, doc: &mut DocCore, cursor: Option<Point>, to: LayerId) -> bool {
         if self.start.is_none() {
             return false;
         }
-        let cur = ctx.s.layer;
-        let i = layers.iter().position(|&l| l == self.via_to.unwrap_or(cur)).unwrap_or(0);
-        self.via_to = layers.get((i + 1) % layers.len().max(1)).copied().filter(|&to| to != cur);
+        self.via_to = Some(to).filter(|&to| to != ctx.s.layer);
         self.checked = None;
         self.update_clash(ctx, doc, cursor);
         true
+    }
+
+    /// Backspace while routing takes back the last step: the armed via, else the last
+    /// click with what it added and pushed, else the track's start. False when no track
+    /// is being routed; refused when something else was edited since the click.
+    pub fn step_back(&mut self, ctx: &mut Ctx, doc: &mut DocCore, cursor: Option<Point>) -> Result<bool, String> {
+        if self.start.is_none() {
+            return Ok(false);
+        }
+        if self.via_to.take().is_none() {
+            if let Some(serial) = self.steps.last().and_then(|s| s.undo) {
+                doc.drop_route_preview();
+                let history = doc.editor().history();
+                if history.top_serial() == Some(serial) {
+                    doc.undo();
+                } else if history.is_done(serial) {
+                    return Err("Something else was edited since this leg: undo that first".into());
+                } // else it was undone already
+            }
+            match self.steps.pop() {
+                Some(step) => {
+                    self.start = Some(step.start);
+                    self.net = step.net;
+                    ctx.s.layer = step.layer;
+                }
+                None => {
+                    self.start = None;
+                    self.net = None;
+                }
+            }
+            ctx.posture.start();
+        }
+        self.checked = None;
+        self.update_clash(ctx, doc, cursor);
+        Ok(true)
     }
 
     /// A click at `p`: starts a track, adds a leg (and the via L armed on it; just the via
@@ -277,6 +322,7 @@ impl Route {
         let layer = ctx.s.layer;
         let Some(start) = self.start else {
             self.start = Some(p);
+            self.steps.clear();
             self.via_to = None;
             ctx.posture.start();
             let copper = doc.route_copper();
@@ -322,7 +368,8 @@ impl Route {
         if !second.is_empty() {
             commands.push(track(layer_to, via_at, &second));
         }
-        doc.commit_route(commands).map_err(|e| e.to_string())?;
+        let undo = doc.commit_route(commands).map_err(|e| e.to_string())?;
+        self.steps.push(Step { start, net: self.net.clone(), layer, undo });
         if let Some(to) = on.or(via.map(|v| v.to)) {
             ctx.s.layer = to;
         }

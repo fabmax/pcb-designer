@@ -185,6 +185,25 @@ pub enum LayerFocus {
     Only,
 }
 
+impl LayerFocus {
+    /// How the other layers are.
+    pub fn label(self) -> &'static str {
+        match self {
+            LayerFocus::All => "full strength",
+            LayerFocus::Faded => "faded",
+            LayerFocus::Only => "hidden",
+        }
+    }
+
+    pub fn next(self) -> LayerFocus {
+        match self {
+            LayerFocus::All => LayerFocus::Faded,
+            LayerFocus::Faded => LayerFocus::Only,
+            LayerFocus::Only => LayerFocus::All,
+        }
+    }
+}
+
 /// Opacity of inactive copper and opposite-side technical layers when dimmed.
 pub const INACTIVE_COPPER_OPACITY: f32 = 0.26;
 

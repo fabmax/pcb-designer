@@ -1105,3 +1105,113 @@ fn draw_a_filled_polygon_on_the_silkscreen() {
     let arc = doc.project().board.graphics.iter().last().unwrap();
     assert!(matches!(arc.shape, Shape::Arc { sweep, .. } if (sweep + 270.0).abs() < 1e-6), "{:?}", arc.shape);
 }
+
+#[test]
+fn backspace_takes_back_the_routed_legs_one_by_one() {
+    use view::pcb_tools::RouteMode;
+    let (top, bottom) = (LayerId::TOP_COPPER, LayerId::BOTTOM_COPPER);
+    for mode in [RouteMode::Shove, RouteMode::Walkaround, RouteMode::Highlight] {
+        let mut doc = Document::new(Project::new("T"));
+        // The second leg ends across it: pushed in Shove mode.
+        let wall = Track::straight(top, Point::mm(4.0, 5.5), Point::mm(16.0, 5.5), mm(0.25));
+        if mode == RouteMode::Shove {
+            doc.execute(Command::Insert { objects: vec![Object::Track(wall)] }).unwrap();
+        }
+        let board = |doc: &Document| {
+            let b = &doc.project().board;
+            (b.tracks.iter().cloned().collect::<Vec<_>>(), b.vias.len())
+        };
+        let mut t = PcbPlacer::default();
+        t.set_tool(PcbTool::Route);
+        t.settings.route_mode = mode;
+        let click = |t: &mut PcbPlacer, doc: &mut Document, x, y| {
+            let p = Point::mm(x, y);
+            t.hover(doc, Some((p, p)), mm(0.0));
+            assert!(!t.click(doc).unwrap(), "{mode:?}");
+        };
+        assert_eq!(t.step_back(&mut doc), Ok(false), "nothing is routed");
+        let empty = board(&doc);
+        click(&mut t, &mut doc, 0.0, 0.0);
+        click(&mut t, &mut doc, 10.0, 0.0);
+        let one = board(&doc);
+        click(&mut t, &mut doc, 10.0, 5.2);
+        let two = board(&doc);
+        t.go_to_layer(&mut doc, bottom);
+        click(&mut t, &mut doc, 10.0, 12.0);
+        assert_eq!((t.settings.layer, board(&doc).1), (bottom, 1), "{mode:?}");
+
+        // The leg and its via go together, back on the layer before.
+        assert_eq!(t.step_back(&mut doc), Ok(true));
+        assert_eq!((t.settings.layer, board(&doc)), (top, two.clone()), "{mode:?}");
+        // An armed via goes first.
+        t.go_to_layer(&mut doc, bottom);
+        assert_eq!(t.via_to(), Some(bottom));
+        assert_eq!(t.step_back(&mut doc), Ok(true));
+        assert_eq!(t.via_to(), None);
+        doc.drop_route_preview();
+        assert_eq!(board(&doc), two, "{mode:?}");
+        // The pushed wall springs back with its leg, and the track goes on from there.
+        assert_eq!(t.step_back(&mut doc), Ok(true));
+        doc.drop_route_preview();
+        assert_eq!(board(&doc), one, "{mode:?}");
+        click(&mut t, &mut doc, 14.0, 0.0);
+        assert!(doc.project().board.tracks.iter().any(|t| t.a.y == 0 && t.b.y == 0 && t.a.x.max(t.b.x) == mm(14.0)));
+        assert_eq!(t.step_back(&mut doc), Ok(true));
+        assert_eq!(t.step_back(&mut doc), Ok(true));
+        doc.drop_route_preview();
+        assert_eq!(board(&doc), empty, "{mode:?}");
+        // Then the start; the tool stays.
+        assert!(t.in_progress());
+        assert_eq!(t.step_back(&mut doc), Ok(true));
+        assert!(!t.in_progress());
+        assert_eq!((t.tool(), t.step_back(&mut doc)), (PcbTool::Route, Ok(false)));
+        assert_eq!(board(&doc), empty, "{mode:?}");
+    }
+}
+
+#[test]
+fn backspace_while_routing_only_takes_back_the_tracks_own_legs() {
+    let mut doc = Document::new(Project::new("T"));
+    let mut t = PcbPlacer::default();
+    t.set_tool(PcbTool::Route);
+    for x in [0.0, 5.0, 10.0] {
+        let p = Point::mm(x, x);
+        t.hover(&mut doc, Some((p, p)), mm(0.0));
+        t.click(&mut doc).unwrap();
+    }
+    // Edited by someone else meanwhile (an agent): that isn't undone.
+    let other = Track::straight(LayerId::TOP_COPPER, Point::mm(50.0, 0.0), Point::mm(60.0, 0.0), mm(0.25));
+    doc.execute(Command::Insert { objects: vec![Object::Track(other.clone())] }).unwrap();
+    assert!(t.step_back(&mut doc).is_err());
+    assert!(t.in_progress() && doc.project().board.tracks.get(other.id).is_some());
+    doc.undo();
+    // A leg undone already only moves the start back.
+    doc.undo();
+    let tracks = doc.project().board.tracks.len();
+    assert_eq!(t.step_back(&mut doc), Ok(true));
+    assert_eq!(doc.project().board.tracks.len(), tracks);
+    assert_eq!(t.step_back(&mut doc), Ok(true));
+    assert!(doc.project().board.tracks.is_empty() && t.in_progress());
+}
+
+#[test]
+fn the_layer_keys_go_to_a_layer_or_arm_a_via_to_it() {
+    let (top, bottom) = (LayerId::TOP_COPPER, LayerId::BOTTOM_COPPER);
+    let mut doc = Document::new(Project::new("T"));
+    let mut t = PcbPlacer::default();
+    t.go_to_layer(&mut doc, bottom);
+    assert_eq!(t.settings.layer, bottom);
+    t.go_to_layer(&mut doc, LayerId::inner(1));
+    assert_eq!(t.settings.layer, bottom, "the board has no inner layers");
+    t.go_to_layer(&mut doc, top);
+    t.set_tool(PcbTool::Route);
+    let p = Point::mm(0.0, 0.0);
+    t.hover(&mut doc, Some((p, p)), mm(0.0));
+    t.click(&mut doc).unwrap();
+    for _ in 0..2 {
+        t.go_to_layer(&mut doc, bottom);
+        assert_eq!((t.settings.layer, t.via_to()), (top, Some(bottom)), "stays armed");
+    }
+    t.go_to_layer(&mut doc, top);
+    assert_eq!(t.via_to(), None, "the leg's own layer takes the via back");
+}

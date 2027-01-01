@@ -3865,6 +3865,26 @@ impl WindowCtx<'_> {
                 self.win.pcb.next_layer(&mut self.proj.session.project.doc);
                 return true;
             }
+            Action::PcbTopLayer | Action::PcbBottomLayer => {
+                let top = action == Action::PcbTopLayer;
+                let layer = if top { LayerId::TOP_COPPER } else { LayerId::BOTTOM_COPPER };
+                self.win.pcb.go_to_layer(&mut self.proj.session.project.doc, layer);
+                return true;
+            }
+            Action::NextLayerFocus => {
+                let s = &mut self.win.pcb.settings;
+                s.layer_focus = s.layer_focus.next();
+                let label = s.layer_focus.label();
+                self.set_status(format!("Other layers: {label}"));
+                return true;
+            }
+            // On a track being routed: its last leg, not the selection.
+            Action::Delete if self.win.pcb.tool() == PcbTool::Route && self.win.pcb.in_progress() => {
+                if let Err(e) = self.win.pcb.step_back(&mut self.proj.session.project.doc) {
+                    self.set_status(e);
+                }
+                return true;
+            }
             Action::NextRouteMode => {
                 let s = &mut self.win.pcb.settings;
                 s.route_mode = s.route_mode.next();

@@ -86,7 +86,7 @@ impl PcbTool {
         match self {
             PcbTool::Select => "Click/box to select · drag to move · R rotate · F flip side · Del delete",
             PcbTool::Route => {
-                "Click a pad to start · click corners · ends on copper · V or L via to the next layer · / corner · Shift+Space style · Shift+M mode · Shift+A via at · Esc done"
+                "Click a pad to start · click corners · ends on copper · V or L via to the next layer · Backspace takes a leg back · / corner · Shift+Space style · Shift+M mode · Shift+A via at · Esc done"
             }
             PcbTool::Via => "Click to place a via · Esc done",
             PcbTool::Straighten => {
@@ -767,21 +767,43 @@ impl PcbPlacer {
         route::track_width(&self.settings, doc, net)
     }
 
-    /// Switch to the next copper layer. While routing, the leg being drawn gets a via to
-    /// it that the click places (see [`route::Route::next_layer`]).
+    /// Switch to the next copper layer, after the one an armed via goes to (see
+    /// [`PcbPlacer::go_to_layer`]).
     pub fn next_layer(&mut self, doc: &mut DocCore) {
         let layers: Vec<LayerId> = doc.project().board.copper_layers().map(|l| l.id).collect();
-        let cur = self.settings.layer;
+        let cur = self.via_to().unwrap_or(self.settings.layer);
         let i = layers.iter().position(|&l| l == cur).unwrap_or(0);
-        let next = layers[(i + 1) % layers.len().max(1)];
+        if let Some(&next) = layers.get((i + 1) % layers.len().max(1)) {
+            self.go_to_layer(doc, next);
+        }
+    }
+
+    /// Switch to copper layer `to` (nothing if the board doesn't have it). While routing,
+    /// the leg being drawn gets a via to it that the click places (see
+    /// [`route::Route::go_to_layer`]).
+    pub fn go_to_layer(&mut self, doc: &mut DocCore, to: LayerId) {
+        if !doc.project().board.copper_layers().any(|l| l.id == to) {
+            return;
+        }
         let cursor = self.cursor;
         let (state, mut ctx) = self.split();
         if let State::Route(r) = state
-            && r.next_layer(&mut ctx, doc, cursor, &layers)
+            && r.go_to_layer(&mut ctx, doc, cursor, to)
         {
             return;
         }
-        self.settings.layer = next;
+        self.settings.layer = to;
+    }
+
+    /// Take back the last step of the track being routed (see
+    /// [`route::Route::step_back`]). False when none is.
+    pub fn step_back(&mut self, doc: &mut DocCore) -> Result<bool, String> {
+        let cursor = self.cursor;
+        let (state, mut ctx) = self.split();
+        match state {
+            State::Route(r) => r.step_back(&mut ctx, doc, cursor),
+            _ => Ok(false),
+        }
     }
 
     /// A click (or L) adds copper that breaks a rule: always (the setting) or this once

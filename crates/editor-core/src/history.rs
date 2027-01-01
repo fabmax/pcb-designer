@@ -92,6 +92,16 @@ impl History {
         self.undo.last().map(|e| e.label.as_str())
     }
 
+    /// Identifies the top undo step: it keeps its serial when undone and redone.
+    pub fn top_serial(&self) -> Option<u64> {
+        self.undo.last().map(|e| e.serial)
+    }
+
+    /// Whether the step `serial` is done (not undone), maybe with others after it.
+    pub fn is_done(&self, serial: u64) -> bool {
+        self.undo.iter().rev().any(|e| e.serial == serial)
+    }
+
     pub fn redo_label(&self) -> Option<&str> {
         self.redo.last().map(|e| e.label.as_str())
     }

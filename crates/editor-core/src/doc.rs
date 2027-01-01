@@ -543,8 +543,11 @@ impl DocCore {
     }
 
     /// Run `commands` (the leg, a via at its end) with the route preview's edits as one
-    /// undo step, and end the preview.
-    pub fn commit_route(&mut self, commands: Vec<Command>) -> Result<(), CommandError> {
+    /// undo step, and end the preview. Returns that step's [`History::top_serial`]
+    /// (`None`: nothing changed).
+    ///
+    /// [`History::top_serial`]: crate::history::History::top_serial
+    pub fn commit_route(&mut self, commands: Vec<Command>) -> Result<Option<u64>, CommandError> {
         let group = match self.live_preview().filter(|p| p.applied).map(|p| p.group) {
             Some(g) => g,
             None => new_group(),
@@ -560,9 +563,11 @@ impl DocCore {
             // Nothing of it stays, the preview's pushes included.
             self.retract(group);
         }
+        let history = self.editor.history();
+        let step = history.top_serial().filter(|_| history.open_group() == Some(group));
         self.close_group();
         self.route_preview = None;
-        result
+        result.map(|()| step)
     }
 
     /// A drag's step starts from the board before the drag (its last step is retracted):
