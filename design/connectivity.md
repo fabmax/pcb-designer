@@ -282,8 +282,8 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
   too); the Route and Via tools only check again when their inputs or the route revision
   change (`RouteKey`).
 - **Refused clicks:** a clash refuses the click unless `PcbPlacer::allows_violations`:
-  the "Allow violations" setting, or `force` (set by the app around Shift+L, a second
-  binding of next layer, so the via of a forced L goes through too), or the second click
+  the "Allow violations" setting, or `force` (set by a caller for one click),
+  or the second click
   of a double click where the first was refused (`again`, set by the app from two
   presses within egui's double click delay and distance; the placer only forces when
   `refused` is that same point, so a double click elsewhere never adds a second via on
@@ -447,13 +447,14 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
     `shove::Before`, so one shove pushes for both layers and the first's `Routed` has all
     pushes. A first part that stops short has no second one. Gotcha: snapping and the check
     whether the leg ends on copper are on the other layer then.
-  - Leg start: adds a via at the track's end at once (shoving in Shove mode, one undo
-    step with its pushes) and remembers it (`via_added`: position, layer it came from,
-    `route_revision` after it). The next L, if the track hasn't gone on (same start,
-    same revision: a route preview doesn't count), undoes it first; back on the layer it
-    came from, no via, else one from that layer to the new one (3+ layers). Gotcha: the
-    taken-back via is on the redo stack until the next edit. With Pointer, L with the
-    pointer on the leg's start does this too.
+  - Leg start: armed the same way, the via at the leg's start and all of the leg on the
+    other layer (`Route::start_layer`; `Laid::first` is empty). `router::route_from_via`
+    gives the shove the via as a `shove::Before` of one point. No via where one or a
+    through-hole pad joins the layers already (`joined`). Gotcha: snapping is on the other
+    layer, so the leg's start (maybe an SMD pad) is a snap point of its own.
+  - In every position, with the pointer on the leg's start the via is there, and a click
+    places just that and goes on. L never changes the board itself, so Shift+A, L and Esc
+    work on the ghost at any time until the click.
 - **Width wheel:** Cmd+wheel (Ctrl elsewhere) steps the width
   (`PcbPlacer::step_width`, `width_step`: 0.05 / 0.1 / 0.25 mm below 0.5 / 2 / 10 mm,
   from the rules' minimum) from the width it lays now (the net class's if unset),

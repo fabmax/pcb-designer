@@ -267,7 +267,8 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &DocCore) {
                                  places all. Without a corner: at the pointer"
                             }
                             ViaAt::Start => {
-                                "L puts the via where the track leg starts; the leg goes on on the new layer"
+                                "L puts a via where the leg starts, all of the leg goes on the new layer; the click \
+                                 places both"
                             }
                         };
                         ui.selectable_value(&mut s.via_at, v, v.label()).on_hover_text(format!("{tip} (Shift+A)"));

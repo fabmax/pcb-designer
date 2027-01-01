@@ -318,9 +318,7 @@ impl Action {
             Action::PcbCircle => "Circle tool (PCB)",
             Action::PcbArc => "Arc tool (PCB)",
             Action::PcbPolygon => "Polygon tool (PCB)",
-            Action::PcbNextLayer => {
-                "Next copper layer; adds a via while routing, Shift even where it breaks a rule (PCB)"
-            }
+            Action::PcbNextLayer => "Next copper layer; adds a via while routing (PCB)",
             Action::NextRouteMode => "Next routing mode: highlight collisions, shove, walk around (PCB)",
             Action::NextViaAt => "Next via position while routing: pointer, corner, leg start (PCB)",
             Action::PcbFindPart => "Find a board part to place (PCB)",
@@ -732,7 +730,7 @@ impl Default for Keymap {
             (Action::PcbCircle, vec![S::key(Key::C)]),
             (Action::PcbArc, vec![S::key(Key::A)]),
             (Action::PcbPolygon, vec![S::key(Key::G)]),
-            (Action::PcbNextLayer, vec![S::key(Key::L), S::shift(Key::L)]),
+            (Action::PcbNextLayer, vec![S::key(Key::L)]),
             (Action::NextRouteMode, vec![S::shift(Key::M)]),
             (Action::NextViaAt, vec![S::shift(Key::A)]),
             (Action::PcbFindPart, vec![S::key(Key::P)]),

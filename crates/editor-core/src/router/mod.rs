@@ -121,6 +121,42 @@ pub fn route_through_via(
     (first, Some(second))
 }
 
+/// The leg along `points` on `layers[1]`, laid in `mode`, of a track that comes from
+/// `layers[0]` through a via (diameter, layers) at `points[0]` (`None`: something there
+/// joins them already). Just the via when the leg ends where it starts.
+#[allow(clippy::too_many_arguments)]
+pub fn route_from_via(
+    project: &Project,
+    copper: &BoardConnectivity,
+    mode: RouteMode,
+    layers: [LayerId; 2],
+    width: Coord,
+    net: Option<&str>,
+    points: &[Point],
+    via: Option<(Coord, LayerMask)>,
+) -> Routed {
+    let start = points[0];
+    if points.iter().all(|&p| p == start) {
+        let shoved = match via {
+            // What it can't push is for `check_via` to say.
+            Some((d, mask)) if mode == RouteMode::Shove => {
+                shove_via(project, copper, layers[0], net, start, d, mask).map_err(Some)
+            }
+            _ => Ok(Default::default()),
+        };
+        let reached = shoved.is_ok();
+        let (shoved, blocked) = shoved.map_or_else(|c| (Default::default(), c), |s| (s, None));
+        return Routed { points: vec![start], reached, blocked, shoved };
+    }
+    match via {
+        Some(via) if mode == RouteMode::Shove => {
+            let before = shove::Before { layer: layers[0], path: &points[..1], via };
+            shove_leg(project, copper, layers[1], width, net, points, None, Some(before))
+        }
+        _ => route(project, copper, mode, layers[1], width, net, points, None),
+    }
+}
+
 /// The leg along `points` walked round what can't be pushed (pads, vias, locked tracks,
 /// arcs, keepouts), pushing the tracks in its way aside. Where they can't give way, the
 /// leg stops at the furthest point that works.

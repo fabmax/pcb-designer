@@ -127,8 +127,7 @@ with room: to lay a track tightly along another one in Walk around mode, move th
 along that one. Elsewhere (the board edge, tracks that can't be pushed further) the leg
 stops at the furthest point that works. The marker shows where it ends, the status bar
 says what's in the way, and a click adds the leg up to there. In
-every mode, a double click adds a refused leg or via as drawn anyway (Shift+L for the via
-while routing), and **Allow violations** in the tool settings always does in Highlight
+every mode, a double click adds a refused leg or via as drawn anyway, and **Allow violations** in the tool settings always does in Highlight
 mode; DRC then flags it. To go straight through what's in the way, switch to Highlight
 mode (Shift+M).
 
@@ -151,16 +150,19 @@ pushed: the router treats it like a pad. You can still move it by hand.
 ### Vias and layer changes
 
 **L** while routing switches the layer with a via. **Via at** in the tool settings (or
-**Shift+A** to cycle, also with the via already on the leg) says where:
+**Shift+A** to cycle, also with the via already on the leg) says where. The leg shows the
+via there, and the click places both; L again picks the next layer, or none, and Esc
+removes the via:
 
 - **At the pointer** (the default): the leg being drawn gets a via at its end that follows
-  the pointer (shoving in Shove mode); the click places both and the track goes on on the
-  new layer. L again picks the next layer, or none, and Esc removes the via.
+  the pointer (shoving in Shove mode), and the track goes on on the new layer.
 - **At the corner**: where the two parts of the leg being drawn meet. The part after it runs
-  on the new layer, where the pointer also snaps to copper; the click places both parts and
-  the via. A leg without a corner gets the via at the pointer.
-- **At the start** of the leg being drawn: placed at once; the leg goes on on the new
-  layer, and L again before the track goes on takes the via back.
+  on the new layer, where the pointer also snaps to copper. A leg without a corner gets the via at the pointer.
+- **At the start** of the leg being drawn: all of the leg runs on the new layer. Where a via
+  or through-hole pad joins the layers already, no via is added.
+
+A click with the pointer still on the leg's start places just the via there, and the track
+goes on from it on the new layer.
 
 On boards with inner layers, vias can be blind or buried: From/To layers in the Via tool
 and in a via's properties, and **Via span** (through, or just the two layers) for the vias

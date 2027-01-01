@@ -3,7 +3,7 @@
 
 use editor_core::Command;
 use editor_core::DocCore;
-use editor_core::copper::layer_bit;
+use editor_core::copper::{BoardConnectivity, CopperItem, layer_bit};
 use editor_core::route_check::{Clash, Probe};
 use editor_core::router::{self, RouteMode, Routed};
 use model::*;
@@ -11,7 +11,7 @@ use model::*;
 use super::{Ctx, PcbGhost, PcbSettings, ViaAt, chord_points, snap_to_copper};
 use crate::bend::Posture;
 
-/// A via at the end of the leg being drawn.
+/// A via on the leg being drawn.
 struct ArmedVia {
     to: LayerId,
     span: Option<[LayerId; 2]>,
@@ -20,7 +20,8 @@ struct ArmedVia {
 }
 
 /// The inputs of a clash check of a track leg: route revision, net, layer, width, the
-/// leg's segments, how the leg is laid, the layer its via goes to and the corner that is at.
+/// leg's segments, how the leg is laid, the layer its via goes to and the corner or start that
+/// is at.
 type RouteKey = (u64, Option<String>, LayerId, Coord, Vec<Segment>, RouteMode, Option<LayerId>, Option<Point>);
 
 /// A piece of a leg: from, to, a point on the arc.
@@ -28,9 +29,9 @@ type Segment = (Point, Point, Option<Point>);
 
 /// A leg as it's laid.
 struct Laid {
-    /// On the active layer; the via comes at its end.
+    /// On the active layer; the via comes at its end. Empty with the via at the leg's start.
     first: Vec<Segment>,
-    /// With a via at the leg's corner: the part after it, on the via's other layer.
+    /// With a via at the leg's corner or start: the part after it, on the via's other layer.
     second: Vec<Segment>,
 }
 
@@ -50,11 +51,8 @@ pub(super) struct Route {
     routed: Option<Routed>,
     /// The part after a via at the corner.
     routed_on: Option<Routed>,
-    /// The via the last L added: where, the layer the track came from and the route
-    /// revision after it (taken back by the next L if nothing changed since).
-    via_added: Option<(Point, LayerId, u64)>,
-    /// The layer the via at the end of the leg being drawn goes to (L with
-    /// [`ViaAt::Pointer`] and [`ViaAt::Corner`]): it follows the leg and the click places it.
+    /// The layer the via on the leg being drawn goes to (L): where it is follows the leg
+    /// and [`PcbSettings::via_at`], and the click places it.
     via_to: Option<LayerId>,
 }
 
@@ -78,14 +76,14 @@ impl Route {
     }
 
     /// The layer the via on the leg being drawn goes to (L armed it).
-    pub fn via_to(&self, s: &PcbSettings) -> Option<LayerId> {
-        self.via_to.filter(|_| self.start.is_some() && s.via_at != ViaAt::Start)
+    pub fn via_to(&self) -> Option<LayerId> {
+        self.via_to.filter(|_| self.start.is_some())
     }
 
     /// The corner of the leg to `p` if the armed via goes there, and the layer it goes on
     /// on.
     fn turn(&self, s: &PcbSettings, posture: &Posture, p: Point) -> Option<(Point, LayerId)> {
-        let to = self.via_to(s).filter(|_| s.via_at == ViaAt::Corner)?;
+        let to = self.via_to().filter(|_| s.via_at == ViaAt::Corner)?;
         // Without the arc of rounded corners: the via takes its place.
         match crate::bend::path(self.start?, p, s.corners, posture.second(s.bend))[..] {
             [_, corner, _] => Some((corner, to)),
@@ -93,9 +91,19 @@ impl Route {
         }
     }
 
-    /// The via on the leg being drawn, if L armed one.
-    fn armed_via(&self, s: &PcbSettings, doc: &DocCore) -> Option<ArmedVia> {
-        let to = self.via_to(s)?;
+    /// The layer all of the leg to `p` is on if the armed via goes to its start (also
+    /// with the pointer still there).
+    fn start_layer(&self, s: &PcbSettings, p: Point) -> Option<LayerId> {
+        self.via_to().filter(|_| s.via_at == ViaAt::Start || self.start == Some(p))
+    }
+
+    /// The via on the leg to `p`, if L armed one. None at the leg's start where a via or
+    /// through-hole pad joins both layers already.
+    fn armed_via(&self, s: &PcbSettings, doc: &DocCore, p: Point) -> Option<ArmedVia> {
+        let to = self.via_to()?;
+        if self.start_layer(s, p).is_some() && joined(doc.route_base().1, self.start?, s.layer, to) {
+            return None;
+        }
         let span = s.via_pair.then_some([s.layer, to]).filter(|s| !is_through(s));
         Some(ArmedVia {
             to,
@@ -123,12 +131,16 @@ impl Route {
                 _ => Laid { first: vec![(start, corner, None)], second: vec![(corner, p, None)] },
             };
         }
+        let from_start = self.start_layer(s, p).is_some();
+        if from_start && p == start {
+            return Laid { first: Vec::new(), second: Vec::new() }; // just the via
+        }
         let leg = Self::leg(s, posture, start, p);
-        let first = match &self.routed {
+        let leg = match &self.routed {
             Some(r) if s.route_mode != RouteMode::Highlight && r.points != chord_points(start, &leg) => path(r),
             _ => leg,
         };
-        Laid { first, second: Vec::new() }
+        if from_start { Laid { first: Vec::new(), second: leg } } else { Laid { first: leg, second: Vec::new() } }
     }
 
     /// The cursor at `raw` (grid: `snapped`): on copper within `tol` when snapping to
@@ -141,9 +153,15 @@ impl Route {
         tol: Coord,
         objects: bool,
     ) -> (Point, bool) {
-        let (q, on) = if objects {
-            // After a via at the corner the leg ends on the other layer.
-            let layer = self.turn(ctx.s, ctx.posture, snapped).map_or(ctx.s.layer, |(_, to)| to);
+        // After a via at the corner or the start the leg ends on the other layer.
+        let on_from_start = self.via_to().filter(|_| ctx.s.via_at == ViaAt::Start);
+        let near_start = self.start.filter(|&s| on_from_start.is_some() && (raw - s).length() <= tol as f64);
+        let (q, on) = if let Some(start) = near_start.filter(|_| objects) {
+            // What the leg starts on may not be on that layer: still snap to it.
+            (start, false)
+        } else if objects {
+            let turn = self.turn(ctx.s, ctx.posture, snapped).map(|(_, to)| to);
+            let layer = on_from_start.or(turn).unwrap_or(ctx.s.layer);
             let (q, item) = snap_to_copper(doc, raw, snapped, layer, tol);
             (q, item.is_some())
         } else {
@@ -167,9 +185,10 @@ impl Route {
         let mode = ctx.s.route_mode;
         let width = self.width(ctx.s, doc);
         let turn = self.turn(ctx.s, ctx.posture, p);
-        let via_to = self.via_to(ctx.s);
-        let corner = turn.map(|t| t.0);
-        let key = (doc.route_revision(), self.net.clone(), layer, width, segments, mode, via_to, corner);
+        let via_to = self.via_to();
+        let from_start = self.start_layer(ctx.s, p);
+        let via_pos = turn.map(|t| t.0).or(self.start.filter(|_| from_start.is_some()));
+        let key = (doc.route_revision(), self.net.clone(), layer, width, segments, mode, via_to, via_pos);
         if self.checked.as_ref() == Some(&key) {
             return;
         }
@@ -182,20 +201,24 @@ impl Route {
         let Some(start) = self.start else { return };
         if mode != RouteMode::Highlight {
             let points = chord_points(start, &Self::leg(ctx.s, ctx.posture, start, p));
-            let via = self.armed_via(ctx.s, doc);
             doc.route_copper();
+            let via = self.armed_via(ctx.s, doc, p);
             let (project, copper) = doc.route_base();
             let pushing = via.as_ref().map(|v| (v.diameter, v.layers));
             let net = self.net.as_deref();
             let (routed, on) = match (turn, pushing) {
+                (_, pushing) if let Some(to) = from_start => {
+                    (router::route_from_via(project, copper, mode, [layer, to], width, net, &points, pushing), None)
+                }
                 (Some((corner, to)), Some(via)) => {
                     let (layers, points) = ([layer, to], [start, corner, p]);
                     router::route_through_via(project, copper, mode, layers, width, net, points, via)
                 }
                 _ => (router::route(project, copper, mode, layer, width, net, &points, pushing), None),
             };
-            // The via at where the leg ends: its own rules (what can't be pushed).
-            if let (Some(v), Some(&end)) = (&via, routed.points.last()) {
+            // The via where the leg ends or starts: its own rules (what can't be pushed).
+            let at = if from_start.is_some() { Some(&start) } else { routed.points.last() };
+            if let (Some(v), Some(&end)) = (&via, at) {
                 let shove = mode == RouteMode::Shove;
                 self.clash = router::check_via(project, copper, layer, net, end, v.diameter, v.layers, shove);
             }
@@ -216,133 +239,40 @@ impl Route {
             });
         } else {
             let laid = self.laid(ctx.s, ctx.posture, start, p);
-            let via_at = laid.first.last().map_or(p, |s| s.1);
-            let end = turn.map_or(layer, |(_, to)| to);
+            let via_at = laid.first.last().map_or(start, |s| s.1);
+            let end = from_start.or(turn.map(|(_, to)| to)).unwrap_or(layer);
             let probe = |layer| move |(a, b, mid)| Probe::Track { layer, a, b, mid, width };
             let mut probes: Vec<Probe> = laid.first.into_iter().map(probe(layer)).collect();
             probes.extend(laid.second.into_iter().map(probe(end)));
+            doc.route_copper();
+            if let Some(v) = self.armed_via(ctx.s, doc, p) {
+                probes.push(Probe::Via { pos: via_at, diameter: v.diameter, layers: v.layers });
+            }
             if probes.is_empty() {
                 return;
-            }
-            if let Some(v) = self.armed_via(ctx.s, doc) {
-                probes.push(Probe::Via { pos: via_at, diameter: v.diameter, layers: v.layers });
             }
             self.clash = doc.route_clash(&probes, self.net.as_deref(), &[(layer, start), (end, p)]);
         }
     }
 
-    /// L: the next copper layer `next`, the cursor at `cursor`. While routing, a via joins
-    /// the layers at the current end of the track (through, or just the two layers:
-    /// [`PcbSettings::via_pair`]); with [`ViaAt::Pointer`] and [`ViaAt::Corner`] the
-    /// leg to the pointer is laid first, with the via on it (and the layer stays: returns
-    /// false). The via the last L added goes again if the track hasn't gone on since
-    /// (and the pointer is still on it): back on the layer it came from, the track needs
-    /// none.
-    pub fn next_layer(
-        &mut self,
-        ctx: &mut Ctx,
-        doc: &mut DocCore,
-        cursor: Option<Point>,
-        layers: &[LayerId],
-    ) -> Result<bool, String> {
+    /// L while routing: a via on the leg being drawn (where: [`PcbSettings::via_at`];
+    /// through, or just the two layers: [`PcbSettings::via_pair`]) to the next of `layers`
+    /// after the one it goes to now; back to the leg's own layer: none. The click places
+    /// it, the active layer stays until then. False when no track is being routed.
+    pub fn next_layer(&mut self, ctx: &mut Ctx, doc: &mut DocCore, cursor: Option<Point>, layers: &[LayerId]) -> bool {
+        if self.start.is_none() {
+            return false;
+        }
         let cur = ctx.s.layer;
-        let next_of = |l: LayerId| {
-            let i = layers.iter().position(|&x| x == l).unwrap_or(0);
-            layers[(i + 1) % layers.len().max(1)]
-        };
-        let next = next_of(cur);
-        let pending = self.via_added.take();
-        if ctx.s.via_at != ViaAt::Start
-            && let (Some(start), Some(cursor)) = (self.start, cursor)
-            && cursor != start
-        {
-            // A via on the leg, to the next layer after the one it goes to now;
-            // back to the leg's own layer: none. The click places it.
-            let to = next_of(self.via_to.unwrap_or(cur));
-            self.via_to = (to != cur).then_some(to);
-            self.checked = None;
-            self.update_clash(ctx, doc, Some(cursor));
-            return Ok(false);
-        }
-        self.via_to = None;
-        if let Some(p) = self.start {
-            let mut from = cur;
-            if let Some((at, orig, revision)) = pending
-                && at == p
-                && doc.route_revision() == revision
-            {
-                // Take it back (with what it pushed aside): the track goes on from `orig`.
-                doc.undo();
-                from = orig;
-            }
-            if next != from
-                && let Err(e) = self.add_via(ctx, doc, p, from, next)
-            {
-                ctx.s.layer = from;
-                return Err(e);
-            }
-        }
-        Ok(true)
+        let i = layers.iter().position(|&l| l == self.via_to.unwrap_or(cur)).unwrap_or(0);
+        self.via_to = layers.get((i + 1) % layers.len().max(1)).copied().filter(|&to| to != cur);
+        self.checked = None;
+        self.update_clash(ctx, doc, cursor);
+        true
     }
 
-    /// Join layers `from` and `to` at `p`, the end of the track being routed, with a via
-    /// (unless a via or pad there joins them already).
-    fn add_via(&mut self, ctx: &Ctx, doc: &mut DocCore, p: Point, from: LayerId, to: LayerId) -> Result<(), String> {
-        use editor_core::copper::CopperItem;
-        let (cur, next) = (from, to);
-        // Not needed on a via or a through-hole pad joining both layers already.
-        let both = layer_bit(cur) | layer_bit(next);
-        let joined = doc.current_copper().items.iter().any(|c| {
-            matches!(c.item, CopperItem::Via(_) | CopperItem::Pad { .. })
-                && c.anchors[0] == p
-                && c.layers & both == both
-        });
-        if joined {
-            return Ok(());
-        }
-        let span = ctx.s.via_pair.then_some([cur, next]).filter(|s| !is_through(s));
-        let diameter = via_diameter(doc, self.net.as_deref());
-        let layers = span_mask(doc.project(), span);
-        let add = Command::AddVia { pos: p, diameter: None, drill: None, span };
-        if ctx.s.route_mode == RouteMode::Shove {
-            // The via pushes aside what it can.
-            doc.drop_route_preview();
-            doc.route_copper();
-            let (project, copper) = doc.route_base();
-            let shoved = router::shove_via(project, copper, cur, self.net.as_deref(), p, diameter, layers);
-            let commands = match shoved {
-                Ok(s) => s.commands(project),
-                Err(c) if !ctx.allows_violations() => return Err(format!("No via here: {}", c.message)),
-                Err(_) => Vec::new(),
-            };
-            let group = crate::interaction::new_group();
-            let mut result = Ok(());
-            for c in std::iter::once(add).chain(commands) {
-                if let Err(e) = doc.execute_grouped(c, Some(group)) {
-                    result = Err(e.to_string());
-                    break;
-                }
-            }
-            if result.is_err() {
-                doc.retract(group);
-            }
-            doc.close_group();
-            result?;
-        } else {
-            let via = Probe::Via { pos: p, diameter, layers };
-            if let Some(c) = doc.route_clash(&[via], self.net.as_deref(), &[(cur, p)])
-                && !ctx.allows_violations()
-            {
-                return Err(format!("No via here: {}", c.message));
-            }
-            doc.execute(add).map_err(|e| e.to_string())?;
-        }
-        self.via_added = Some((p, from, doc.route_revision()));
-        Ok(())
-    }
-
-    /// A click at `p`: starts a track, adds a leg (and the via L armed at its end), ends
-    /// on copper or at the same point again. Returns true when the track ended.
+    /// A click at `p`: starts a track, adds a leg (and the via L armed on it; just the via
+    /// at the same point), ends on copper or at the same point again. Returns true when the track ended.
     pub fn click(&mut self, ctx: &mut Ctx, doc: &mut DocCore, p: Point) -> Result<bool, String> {
         let layer = ctx.s.layer;
         let Some(start) = self.start else {
@@ -353,24 +283,25 @@ impl Route {
             self.net = copper.item_at(p, layer).and_then(|c| copper.net_of(c.item)).map(str::to_string);
             return Ok(false);
         };
-        if start == p {
+        let from_start = self.start_layer(ctx.s, p);
+        if start == p && from_start.is_none() {
             self.start = None;
-            self.via_to = None;
             return Ok(true);
         }
         ctx.refuse(&self.clash, p)?;
         let Laid { first, second } = self.laid(ctx.s, ctx.posture, start, p);
-        let Some(&(_, via_at, _)) = first.last() else {
+        if first.is_empty() && second.is_empty() && start != p {
             let why = self.routed.as_ref().and_then(|r| r.blocked.as_ref());
             return Err(why.map_or("No room for a track here".into(), |c| format!("No room: {}", c.message)));
-        };
+        }
+        doc.route_copper();
+        let armed = self.armed_via(ctx.s, doc, p);
+        let via_at = first.last().map_or(start, |s| s.1);
         // Where it ends, and on which layer.
-        let armed = self.armed_via(ctx.s, doc);
-        let (p, layer_to) = match (second.last(), &armed) {
-            (Some(s), Some(v)) => (s.1, v.to),
-            _ => (via_at, layer),
-        };
-        let ends = doc.route_copper().item_at(p, layer_to).is_some();
+        let on = from_start.or(armed.as_ref().filter(|_| !second.is_empty()).map(|v| v.to));
+        let layer_to = on.unwrap_or(layer);
+        let p = second.last().map_or(via_at, |s| s.1);
+        let ends = p != start && doc.route_copper().item_at(p, layer_to).is_some();
         let width = Some(self.width(ctx.s, doc));
         let track = |layer, from, segs: &[Segment]| Command::AddTrack {
             layer,
@@ -378,10 +309,13 @@ impl Route {
             width,
             mids: segs.iter().map(|s| s.2).collect(),
         };
-        // With the via at its end (not on copper: the track ends there) or its corner, and
-        // what all of it pushed (the preview), as one undo step.
-        let mut commands = vec![track(layer, start, &first)];
-        let via = armed.filter(|_| !ends || !second.is_empty());
+        // With the via at its end (not on copper: the track ends there), its corner or its
+        // start, and what all of it pushed (the preview), as one undo step.
+        let mut commands = Vec::new();
+        if !first.is_empty() {
+            commands.push(track(layer, start, &first));
+        }
+        let via = armed.filter(|_| !ends || on.is_some());
         if let Some(v) = &via {
             commands.push(Command::AddVia { pos: via_at, diameter: None, drill: None, span: v.span });
         }
@@ -389,8 +323,8 @@ impl Route {
             commands.push(track(layer_to, via_at, &second));
         }
         doc.commit_route(commands).map_err(|e| e.to_string())?;
-        if let Some(v) = via {
-            ctx.s.layer = v.to;
+        if let Some(to) = on.or(via.map(|v| v.to)) {
+            ctx.s.layer = to;
         }
         self.via_to = None;
         ctx.posture.start();
@@ -414,8 +348,8 @@ impl Route {
 
     /// Escape: the armed via goes, else the track being routed ends. False when there
     /// was neither.
-    pub fn escape(&mut self, s: &PcbSettings) -> bool {
-        if self.via_to(s).is_some() {
+    pub fn escape(&mut self) -> bool {
+        if self.via_to().is_some() {
             self.via_to = None;
             self.checked = None;
             return true; // the via goes, the track goes on
@@ -442,8 +376,10 @@ impl Route {
             let end = first.last().map_or(start, |s| s.1);
             let track = |layer| move |(a, b, mid)| PcbGhost::Track { layer, a, b, mid, width, bad };
             g.extend(first.into_iter().map(track(s.layer)));
-            if let Some(v) = self.armed_via(s, doc) {
-                g.extend(second.into_iter().map(track(v.to)));
+            if let Some(to) = self.via_to() {
+                g.extend(second.into_iter().map(track(to)));
+            }
+            if let Some(v) = self.armed_via(s, doc, p) {
                 g.push(PcbGhost::Via { pos: end, diameter: v.diameter, bad });
             }
         }
@@ -515,6 +451,14 @@ fn tool_span(s: &PcbSettings, doc: &DocCore) -> Option<[LayerId; 2]> {
     let span = s.via_span;
     let on_board = |l: LayerId| doc.project().board.copper_layers().any(|c| c.id == l);
     (span[0] != span[1] && on_board(span[0]) && on_board(span[1]) && !is_through(&span)).then_some(span)
+}
+
+/// A via or pad at `p` joins layers `a` and `b` already.
+fn joined(copper: &BoardConnectivity, p: Point, a: LayerId, b: LayerId) -> bool {
+    let both = layer_bit(a) | layer_bit(b);
+    copper.query(Rect::around(p, 0)).any(|c| {
+        matches!(c.item, CopperItem::Via(_) | CopperItem::Pad { .. }) && c.anchors[0] == p && c.layers & both == both
+    })
 }
 
 /// Spans top to bottom.

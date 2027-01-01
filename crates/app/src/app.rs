@@ -3857,13 +3857,7 @@ impl WindowCtx<'_> {
                 return true;
             }
             Action::PcbNextLayer => {
-                // Shift+L: the via even where it breaks a rule.
-                self.win.pcb.force = self.app.egui_ctx.input(|i| i.modifiers.shift);
-                let r = self.win.pcb.next_layer(&mut self.proj.session.project.doc);
-                self.win.pcb.force = false;
-                if let Err(e) = r {
-                    self.set_status(e);
-                }
+                self.win.pcb.next_layer(&mut self.proj.session.project.doc);
                 return true;
             }
             Action::NextRouteMode => {

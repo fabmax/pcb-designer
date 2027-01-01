@@ -121,7 +121,7 @@ pub enum ViaAt {
     /// The leg's corner: the leg goes on from there to the pointer on the new layer. The
     /// pointer while the leg has no corner.
     Corner,
-    /// The leg's start, at once: the leg goes on on the new layer.
+    /// The leg's start: all of the leg is on the new layer.
     Start,
 }
 
@@ -446,7 +446,7 @@ pub struct PcbPlacer {
     /// [`PcbPlacer::hover`], which snaps to copper and object points only with
     /// [`SnapKeys::objects`]. (The fine grid and Ctrl are in the grid point it gets.)
     pub keys: SnapKeys,
-    /// Add tracks and vias even where they break a rule, this once (Shift+L): set by the
+    /// Add tracks and vias even where they break a rule, this once: set by the
     /// app around the call. DRC flags what it adds.
     pub force: bool,
     /// The click about to come is the second of a double click: it adds what the first
@@ -730,7 +730,7 @@ impl PcbPlacer {
         let (state, ctx) = self.split();
         let handled = match state {
             State::Measure(m) => m.escape(&ctx),
-            State::Route(r) => r.escape(ctx.s),
+            State::Route(r) => r.escape(),
             State::Draw(d) => d.escape(),
             State::Outline(o) => o.escape(),
             State::Area(a) => a.escape(),
@@ -767,9 +767,9 @@ impl PcbPlacer {
         route::track_width(&self.settings, doc, net)
     }
 
-    /// Switch to the next copper layer. While routing, a via joins the layers at the
-    /// current end of the track (see [`route::Route::next_layer`]).
-    pub fn next_layer(&mut self, doc: &mut DocCore) -> Result<(), String> {
+    /// Switch to the next copper layer. While routing, the leg being drawn gets a via to
+    /// it that the click places (see [`route::Route::next_layer`]).
+    pub fn next_layer(&mut self, doc: &mut DocCore) {
         let layers: Vec<LayerId> = doc.project().board.copper_layers().map(|l| l.id).collect();
         let cur = self.settings.layer;
         let i = layers.iter().position(|&l| l == cur).unwrap_or(0);
@@ -777,12 +777,11 @@ impl PcbPlacer {
         let cursor = self.cursor;
         let (state, mut ctx) = self.split();
         if let State::Route(r) = state
-            && !r.next_layer(&mut ctx, doc, cursor, &layers)?
+            && r.next_layer(&mut ctx, doc, cursor, &layers)
         {
-            return Ok(());
+            return;
         }
         self.settings.layer = next;
-        Ok(())
     }
 
     /// A click (or L) adds copper that breaks a rule: always (the setting) or this once
@@ -791,10 +790,10 @@ impl PcbPlacer {
         self.settings.allow_violations || self.force
     }
 
-    /// The layer the via at the end of the leg being drawn goes to (L armed it).
+    /// The layer the via on the leg being drawn goes to (L armed it).
     pub fn via_to(&self) -> Option<LayerId> {
         match &self.state {
-            State::Route(r) => r.via_to(&self.settings),
+            State::Route(r) => r.via_to(),
             _ => None,
         }
     }
@@ -811,7 +810,11 @@ impl PcbPlacer {
         match self.clash() {
             None if let Some(layer) = armed => Hint::new(format!(
                 "Via to {layer} at the leg's {} · click places both · L next layer · Esc removes the via",
-                if self.settings.via_at == ViaAt::Corner { "corner (its end without one)" } else { "end" }
+                match self.settings.via_at {
+                    ViaAt::Pointer => "end",
+                    ViaAt::Corner => "corner (its end without one)",
+                    ViaAt::Start => "start",
+                }
             )),
             None if let Some(c) = short => Hint::warn(format!("Stops short: {} · click adds up to there", c.message)),
             Some(c) if !self.allows_violations() => {
