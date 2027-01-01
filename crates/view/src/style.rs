@@ -74,9 +74,8 @@ pub struct Palette {
     pub warning_marker: Color,
     /// Copper of highlighted nets.
     pub net_highlight: Color,
-    /// Selected tracks and vias keep their own colour, opaque and mixed a little with
-    /// this, inside a rim mixed with it by its alpha (so they stand out of their
-    /// highlighted net, which `net_highlight` tints evenly).
+    /// Selected tracks and vias: their own colour mixed with this by its alpha, more than
+    /// `net_highlight` tints their net (so they stand out of it).
     pub selected_copper: Color,
     /// Simulation values on the schematic: voltage tags, current tags and arrows, and
     /// their background.
@@ -529,15 +528,12 @@ impl Style {
         Background { color: p.background, grid_color: p.grid, axis_color: p.axis, grid, ..Default::default() }
     }
 
-    /// A selected track's or via's colours, from its own: (core, rim). See
+    /// A selected track's or via's colour, from its own: mixed strongly toward
     /// `Palette::selected_copper`.
-    pub fn selected_copper(&self, c: Color) -> (Color, Color) {
+    pub fn selected_copper(&self, c: Color) -> Color {
         let m = self.pal().selected_copper;
-        let mix = |t: f32| {
-            let ch = |i: usize| (c.0[i] as f32 * (1.0 - t) + m.0[i] as f32 * t).round() as u8;
-            Color::rgb(ch(0), ch(1), ch(2))
-        };
         let t = m.0[3] as f32 / 255.0;
-        (mix(t * 0.15), mix(t))
+        let ch = |i: usize| (c.0[i] as f32 * (1.0 - t) + m.0[i] as f32 * t).round() as u8;
+        Color::rgb(ch(0), ch(1), ch(2))
     }
 }

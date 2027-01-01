@@ -73,10 +73,10 @@ router behind the Route tool are in [connectivity.md](connectivity.md).
   instead. A selected (or dragged) field draws its owner in the hover colour and a
   tether line from the owner's origin to the text (`View::draw_overlay`).
 - **Selected tracks and vias** aren't drawn in the accent colour (blue, which reads as
-  the bottom layer) but in their own, opaque and slightly brightened, inside a rim
-  `SELECTED_RIM` wider, mixed strongly toward `selected_copper` (`style::selected_copper`;
-  white in the dark theme, black in the light one, like `net_highlight`). The net
-  highlight tints evenly, so the selection stands out of its net by the rim.
+  the bottom layer) but in their own, opaque and mixed strongly toward
+  `selected_copper` (`style::selected_copper`; white in the dark theme, black in the light
+  one, like `net_highlight`, which tints less: that's how a section stands out of its
+  net). No rim: it made tracks look wider, and hard to align by eye.
 - **Themes:** `style::Palette` (`DARK`, `LIGHT`), baked into scene instances. There is
   no palette "in effect": what draws is given a `style::Style` (a theme's palette with
   the layer colours changed for that theme) and nothing in `view` can read colours

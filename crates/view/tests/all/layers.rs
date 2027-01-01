@@ -50,8 +50,8 @@ fn pads_draw_mask_and_paste() {
     assert_eq!(count(&doc, "Top Paste"), 0, "shrunk to nothing");
 }
 
-/// A selected track keeps its layer's colour (with a rim), not the accent colour, which
-/// would read as another layer's.
+/// A selected track is a shade of its layer's colour, not the accent colour, which would
+/// read as another layer's, and exactly as wide as its copper.
 #[test]
 fn selected_tracks_keep_their_layer_colour() {
     let mut doc = Document::new(demo_project());
@@ -60,11 +60,12 @@ fn selected_tracks_keep_their_layer_colour() {
     it.set_selection(&mut doc.target(ViewId::Board), vec![ObjectId::Track(track)]);
     let scene = &doc.view(ViewId::Board).scene;
     let selection = (0..scene.layer_count() as u16).find(|&i| scene.layer(i).name == "Selection").unwrap();
-    let colors: Vec<_> =
-        scene.instances(selection).iter().filter(|i| i.kind != render::Instance::EMPTY.kind).map(|i| i.color).collect();
+    let drawn: Vec<_> = scene.instances(selection).iter().filter(|i| i.kind != render::Instance::EMPTY.kind).collect();
+    let colors: Vec<_> = drawn.iter().map(|i| i.color).collect();
     let style = view::style::Style::default();
-    let (core, rim) = style.selected_copper(style.board_layer_color(LayerId::TOP_COPPER));
-    assert_eq!(colors, [rim, core]);
+    assert_eq!(colors, [style.selected_copper(style.board_layer_color(LayerId::TOP_COPPER))]);
+    let width = doc.project().board.tracks.get(track).unwrap().width;
+    assert!((drawn[0].r as f64 * 2e6 - width as f64).abs() < 10.0, "no rim: {} for {width}", drawn[0].r);
     assert!(!colors.contains(&style.pal().selection));
 }
 
