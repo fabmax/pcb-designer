@@ -469,7 +469,15 @@ impl Target for ProjectTarget<'_> {
     type Id = ObjectId;
 
     fn hits(&self, p: Point, tol: Coord) -> Vec<ObjectId> {
-        self.views.drawn(self.view).hits(self.core.project(), p, tol)
+        let mut hits = self.views.drawn(self.view).hits(self.core.project(), p, tol);
+        // A zone by its outline or its copper, not where it leaves the board bare.
+        hits.retain(|&id| match id {
+            ObjectId::Zone(z) => {
+                self.grips(id, p, tol) || self.core.copper().fills.iter().any(|f| f.zone == z && f.contains(p))
+            }
+            _ => true,
+        });
+        hits
     }
 
     fn grips(&self, id: ObjectId, p: Point, tol: Coord) -> bool {

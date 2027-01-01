@@ -102,8 +102,14 @@ height of pads are set one by one, so pads of different lengths can get the same
 
 Zones, keepouts and filled board drawings are areas: drag one by its outline to move it.
 Inside an area a click selects it, but a drag draws a selection box, so you can box
-select on top of a zone. The exception: if the area is selected together with other
-objects, a drag from inside it moves them all. A box with Alt takes an area only when it
+select on top of a zone. A zone is only there where its copper is: a click where the fill
+leaves the board bare (or inside a zone that isn't filled) doesn't select it, one on its
+outline always does.
+
+To move an area together with other objects, click its outline with Shift, or start with
+its outline: a drag from inside it then moves them all. An area clicked inside doesn't
+join other objects: it is deselected when you add something with Shift or Cmd, and a
+Shift-click inside it adds nothing. A box with Alt takes an area only when it
 crosses its outline (or encloses it), not when it lies entirely inside it.
 
 Dragging keeps things connected, in the schematic and on the board:

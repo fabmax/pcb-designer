@@ -331,6 +331,94 @@ fn zones_drag_by_their_outline_and_box_from_inside() {
     assert!(t.in_rect(Rect::around(edge, mm(0.2)), true).contains(&id));
 }
 
+/// A 20 mm zone (GND, filled all over: islands stay) with two tracks of no net in it, 4 mm
+/// apart, each in its clearance gap.
+fn zone_board() -> (Document, ObjectId, [ObjectId; 2]) {
+    let mut doc = Document::new(Project::new("T"));
+    let corners = [(0.0, 0.0), (20.0, 0.0), (20.0, 20.0), (0.0, 20.0)].map(|(x, y)| Point::mm(x, y));
+    let mut zone = Zone::new(LayerId::TOP_COPPER, "GND", corners.to_vec());
+    zone.islands = IslandRemoval::Never;
+    let track = |y: f64| Track::straight(LayerId::TOP_COPPER, Point::mm(5.0, y), Point::mm(15.0, y), mm(0.25));
+    let tracks = [track(8.0), track(12.0)];
+    let ids = (ObjectId::Zone(zone.id), [ObjectId::Track(tracks[0].id), ObjectId::Track(tracks[1].id)]);
+    let objects = std::iter::once(Object::Zone(zone)).chain(tracks.map(Object::Track)).collect();
+    doc.execute(Command::Insert { objects }).unwrap();
+    doc.update_connectivity(false);
+    (doc, ids.0, ids.1)
+}
+
+#[test]
+fn zones_are_hit_on_their_copper_and_outline() {
+    let (mut doc, zone, _) = zone_board();
+    let v = ViewId::Board;
+    let tol = mm(0.02);
+    let hit = |doc: &mut Document, x: f64, y: f64| doc.target(v).hit(Point::mm(x, y), tol);
+    assert_eq!(hit(&mut doc, 10.0, 10.0), Some(zone), "on its copper");
+    assert_eq!(hit(&mut doc, 10.0, 0.0), Some(zone), "on its outline");
+    // Beside the track: no copper there.
+    let gap = 8.0 + 0.125 + doc.project().board.rules.clearance as f64 * 1e-6 / 2.0;
+    assert_eq!(hit(&mut doc, 10.0, gap), None);
+    assert_eq!(hit(&mut doc, 25.0, 10.0), None);
+    // Not filled: by its outline only.
+    let ObjectId::Zone(id) = zone else { unreachable!() };
+    let manual = Zone { manual_fill: true, ..doc.project().board.zones.get(id).unwrap().clone() };
+    doc.execute(Command::Update { objects: vec![Object::Zone(manual)] }).unwrap();
+    doc.update_connectivity(false);
+    assert_eq!(hit(&mut doc, 10.0, 10.0), None);
+    assert_eq!(hit(&mut doc, 10.0, 0.0), Some(zone));
+}
+
+#[test]
+fn a_zone_clicked_inside_does_not_join_other_objects() {
+    let (mut doc, zone, tracks) = zone_board();
+    let v = ViewId::Board;
+    let mut it = Interaction::new(mm(0.5));
+    let (inside, edge) = (Point::mm(10.0, 10.0), Point::mm(10.0, 0.0));
+    let on = [Point::mm(10.0, 8.0), Point::mm(10.0, 12.0)];
+    let t = &mut doc.target(v);
+    let shift = |it: &mut Interaction<ObjectId>, t: &mut ProjectTarget, p: Point| {
+        it.pointer(t, &PointerInput { pressed: true, down: true, shift: true, ..input(p) });
+        it.pointer(t, &PointerInput { released: true, shift: true, ..input(p) });
+    };
+    // Clicked by accident, then parts added one by one: it makes way.
+    click(&mut it, t, inside);
+    assert_eq!(it.selection, vec![zone]);
+    shift(&mut it, t, on[0]);
+    assert_eq!(it.selection, vec![tracks[0]]);
+    // In between, too; a double click neither.
+    shift(&mut it, t, inside);
+    assert_eq!(it.selection, vec![tracks[0]]);
+    assert!(it.message.is_some());
+    shift(&mut it, t, inside);
+    it.double_click(t, true);
+    assert_eq!(it.selection, vec![tracks[0]]);
+    shift(&mut it, t, on[1]);
+    assert_eq!(it.selection, tracks);
+    // Or added with a box.
+    click(&mut it, t, inside);
+    assert_eq!(it.selection, vec![zone]);
+    let box_ = |p: Point, pressed: bool, released: bool| PointerInput {
+        pressed,
+        down: !released,
+        released,
+        shift: true,
+        ..input(p)
+    };
+    it.pointer(t, &box_(Point::mm(3.0, 6.0), true, false));
+    it.pointer(t, &box_(Point::mm(17.0, 14.0), false, false));
+    it.pointer(t, &box_(Point::mm(17.0, 14.0), false, true));
+    let (mut got, mut want) = (it.selection.clone(), tracks.to_vec());
+    got.sort();
+    want.sort();
+    assert_eq!(got, want);
+    // By its outline it joins, before or after the others.
+    shift(&mut it, t, edge);
+    assert!(it.selection.contains(&zone) && it.selection.len() == 3);
+    click(&mut it, t, edge);
+    shift(&mut it, t, on[0]);
+    assert_eq!(it.selection, vec![zone, tracks[0]]);
+}
+
 #[test]
 fn unfilled_drawings_are_hit_on_their_line_only() {
     // A polygon board outline (as KiCad imports and the amplifier have) around everything

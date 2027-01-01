@@ -145,6 +145,24 @@ fn main() {
     println!("undo delete all: {:?}", t.elapsed());
     it.key(&mut doc.target(doc.root()), KeyAction::SelectAll);
 
+    // Hovering a zone: is there copper under the pointer?
+    let board = ViewId::Board;
+    let r = doc.view(board).bounds().unwrap();
+    let corners = [r.min, Point::new(r.max.x, r.min.y), r.max, Point::new(r.min.x, r.max.y)];
+    let zone = Zone::new(LayerId::TOP_COPPER, "GND", corners.to_vec());
+    let group = view::interaction::new_group();
+    doc.execute_grouped(editor_core::Command::Insert { objects: vec![Object::Zone(zone)] }, Some(group)).unwrap();
+    doc.fill_zones();
+    doc.update_connectivity(false);
+    let corners: usize = doc.copper().fills.iter().flat_map(|f| &f.shapes).flatten().map(Vec::len).sum();
+    let t = Instant::now();
+    for i in 0..100 {
+        let p = r.min + Point::new(r.width() / 100 * i, r.height() / 100 * i);
+        std::hint::black_box(view::Target::hits(&doc.target(board), p, mm(0.3)));
+    }
+    println!("hit test in a zone with {corners} corners: {:.3} ms each", t.elapsed().as_secs_f64() * 10.0);
+    doc.retract(group);
+
     // Dragging a track far into what's in the way: it goes back to where there's room.
     let r = Rect::union_all(doc.project().board.footprints.iter().map(|f| Rect::from_points(f.pos, f.pos))).unwrap();
     let y = r.min.y - mm(5.0);

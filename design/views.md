@@ -119,7 +119,12 @@ router behind the Route tool are in [connectivity.md](connectivity.md).
 - **Areas** (`view::Area`: zones, keepouts and filled board drawings) are hit on their
   outline like lines, inside (the polygon, minus holes) after everything else, and
   `Target::grips` says a drag from inside doesn't move them: the press then selects only
-  on release, and a drag boxes unless the area is selected with other objects. Unfilled
+  on release, and a drag boxes unless the area is selected with other objects. Zones
+  inside only where their fill is (`ZoneFill::contains`, in `ProjectTarget::hits`, which
+  has the copper; `View::hits` takes the whole outline). An area selected by a click
+  inside (`Interaction::inside`) goes when something joins the selection, and a Shift
+  click inside adds none: on a poured board a click meant for nothing hits the zone, which
+  would then move along with the parts unnoticed. Unfilled
   board drawings (the board outline) are hit on their line only (`view::stroke_dist`,
   shared with the part editors).
 - **Reference and value texts** are dragged only once selected: `Target::drag_handle`

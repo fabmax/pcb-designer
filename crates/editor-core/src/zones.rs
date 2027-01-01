@@ -30,6 +30,30 @@ pub struct ZoneFill {
     pub shapes: Vec<Vec<Vec<Point>>>,
 }
 
+impl ZoneFill {
+    /// Is there copper at `p`? One pass over the corners (a fill can have many thousands),
+    /// quick enough for every pointer move.
+    pub fn contains(&self, p: Point) -> bool {
+        let (px, py) = (p.x as f64, p.y as f64);
+        self.shapes.iter().any(|rings| {
+            // Even-odd over the outline and its holes.
+            let mut inside = false;
+            for ring in rings {
+                let Some(&last) = ring.last() else { continue };
+                let mut a = last;
+                for &b in ring {
+                    if (a.y > p.y) != (b.y > p.y) {
+                        let (ax, ay, bx, by) = (a.x as f64, a.y as f64, b.x as f64, b.y as f64);
+                        inside ^= px < (bx - ax) * (py - ay) / (by - ay) + ax;
+                    }
+                    a = b;
+                }
+            }
+            inside
+        })
+    }
+}
+
 mod min_width;
 
 pub(crate) type Contour = Vec<[f64; 2]>;

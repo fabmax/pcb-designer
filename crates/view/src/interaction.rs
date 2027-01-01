@@ -245,6 +245,9 @@ pub struct Interaction<I> {
     /// Where the last click selected something: clicking there again cycles through
     /// what lies under it.
     last_click: Option<Point>,
+    /// The area (a zone) selected by a click inside it: maybe by accident, so it makes way
+    /// for what is added to the selection. Selected by its outline, it stays.
+    inside: Option<I>,
     /// What the last presses hit, oldest first (at most three): a double or triple click
     /// acts on what its first press hit, though that press may have cycled on.
     presses: Vec<Option<I>>,
@@ -277,6 +280,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
             message: None,
             under: Vec::new(),
             last_click: None,
+            inside: None,
             presses: Vec::new(),
         }
     }
@@ -338,6 +342,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
     /// with the item after it.
     pub fn pick<T: Target<Id = I>>(&mut self, t: &mut T, id: I, at: Point) {
         self.selection = vec![id];
+        self.inside = None;
         self.last_click = Some(at);
         self.refresh(t);
     }
@@ -364,6 +369,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
     /// join `group`; Esc undoes it, paste included.
     pub fn carry<T: Target<Id = I>>(&mut self, t: &mut T, ids: Vec<I>, anchor: Point, pointer: Point, group: u64) {
         self.selection = ids.clone();
+        self.inside = None;
         self.hover = None;
         self.message = None;
         self.state = State::Dragging(Drag {
@@ -391,8 +397,16 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
     }
 
     pub fn set_selection<T: Target<Id = I>>(&mut self, t: &mut T, ids: Vec<I>) {
+        self.inside = self.inside.filter(|&i| ids == [i]);
         self.selection = ids;
         self.refresh(t);
+    }
+
+    /// Something joins the selection: an area selected by a click inside it goes.
+    fn drop_inside(&mut self) {
+        if let Some(i) = self.inside.take() {
+            self.selection.retain(|&s| s != i);
+        }
     }
 
     /// Forget selection and any gesture in progress (e.g. when the target is replaced).
@@ -403,6 +417,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
         self.message = None;
         self.under.clear();
         self.last_click = None;
+        self.inside = None;
         self.presses.clear();
     }
 
@@ -463,6 +478,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                         if !(input.shift || input.command) {
                             self.selection.clear();
                         }
+                        self.drop_inside();
                         self.selection.push(h);
                     }
                     State::Pressed { start: p, start_screen: input.screen, hit, was_selected, next, grip, handle }
@@ -490,14 +506,31 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                     let plain = !(input.shift || input.command);
                     match hit {
                         // Again where the last click was: the next item under it.
-                        Some(_) if plain && next.is_some() => self.selection = next.into_iter().collect(),
+                        Some(_) if plain && next.is_some() => {
+                            self.selection = next.into_iter().collect();
+                            self.inside = next.filter(|&n| !t.grips(n, start, input.tolerance));
+                        }
                         Some(h) if was_selected && input.command => self.selection.retain(|&s| s != h),
-                        Some(h) if was_selected && !input.shift => self.selection = vec![h],
+                        Some(h) if was_selected && !input.shift => {
+                            self.selection = vec![h];
+                            self.inside = hit.filter(|_| !grip);
+                        }
+                        // Shift or Cmd inside an area doesn't add it to other objects, which
+                        // would then take it along.
+                        Some(_) if !was_selected && !grip && !plain && !self.selection.is_empty() => {
+                            // (Nor does a double click.)
+                            if let Some(press) = self.presses.last_mut() {
+                                *press = None;
+                            }
+                            self.message = Some("Click an area's outline to add it to the selection".into());
+                        }
                         Some(h) if !was_selected && (!grip || handle.is_some()) => {
                             if !(input.shift || input.command) {
                                 self.selection.clear();
                             }
+                            self.drop_inside();
                             self.selection.push(h);
+                            self.inside = hit.filter(|_| !grip);
                         }
                         Some(_) => {}
                         None if plain => self.selection.clear(),
@@ -513,6 +546,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                         if !(input.shift || input.command) {
                             self.selection.clear();
                         }
+                        self.drop_inside();
                         self.selection.push(o);
                     }
                     match handle.or(hit) {
@@ -521,13 +555,16 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                         Some(h) if grip || (was_selected && self.selection.len() > 1) => {
                             self.start_drag(t, p - moved, h).map_or(State::Idle, State::Dragging)
                         }
-                        _ => State::Boxing {
-                            start,
-                            current: p,
-                            crossing: input.alt,
-                            add: input.shift || input.command,
-                            found: t.in_rect(Rect::from_points(start, p), input.alt),
-                        },
+                        _ => {
+                            self.drop_inside();
+                            State::Boxing {
+                                start,
+                                current: p,
+                                crossing: input.alt,
+                                add: input.shift || input.command,
+                                found: t.in_rect(Rect::from_points(start, p), input.alt),
+                            }
+                        }
                     }
                 } else {
                     State::Pressed { start, start_screen, hit, was_selected, next, grip, handle }
@@ -754,8 +791,11 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
             _ => return,
         }
         let chain = if connected { t.connected(h) } else { t.chain(h) };
-        if !add {
+        if add {
+            self.drop_inside();
+        } else {
             self.selection.clear();
+            self.inside = self.inside.filter(|&i| chain == [i]);
         }
         for id in chain {
             if !self.selection.contains(&id) {
@@ -782,6 +822,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                 let mut ids = t.all();
                 ids.sort();
                 self.selection = ids;
+                self.inside = None;
             }
             KeyAction::Delete => {
                 if !self.is_dragging() && !self.selection.is_empty() {
