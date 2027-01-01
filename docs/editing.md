@@ -195,7 +195,7 @@ are JSON text on the system clipboard (clips of older versions are refused).
 
 ## Texts
 
-The Text tool (schematic **T**, board **⇧T**) places a free text: click where it goes and
+The Text tool (**T**) places a free text: click where it goes and
 type. Its size, alignment and rotation (R) are in the tool settings; on the board also its
 layer (Top Silkscreen by default; F switches the side) and weight (Bold by default, as thin
 silkscreen doesn't fabricate well). Texts on copper have no net.

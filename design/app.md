@@ -303,7 +303,10 @@ this file is what one window shows and how.
 ## Input
 
 - **Keymap** (`keymap.rs`): actions are global or per context (library, schematic,
-  board); contexts may share keys. `ToolMeasure` (M) and `ToolSelect` are global. The
+  board); contexts may share keys. The same function has the same default key in every
+  editor (tested), and what is used most gets a plain letter. X mirrors, except on the
+  board, where F flips and X routes (`Action::applies`). `/` and `.` also match with Shift
+  held (`matches_typed`): some layouts need it to type them. `ToolMeasure` (M) and `ToolSelect` are global. The
   Gerber tab has no context: `Focus::Gerber` (clicking or opening it) routes M, Select,
   Esc and fit to it (`gerber_action`) and blocks the other view keys. `WindowState::focus`
   (`Project`, `Library(key)`, `Gerber`) picks who takes keys; `active` is the project

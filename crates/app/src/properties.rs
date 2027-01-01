@@ -545,7 +545,9 @@ fn multiple(ui: &mut egui::Ui, project: &Project, ids: &[ObjectId]) -> Option<Ar
         }
     });
     ui.add_space(6.0);
-    ui.label(RichText::new("R rotate · X mirror · F flip · Del delete").color(theme::text_dim()));
+    let board = ids.iter().any(|id| id.kind().is_board());
+    let keys = if board { "R rotate · F flip · Del delete" } else { "R rotate · X mirror · Del delete" };
+    ui.label(RichText::new(keys).color(theme::text_dim()));
     clicked
 }
 

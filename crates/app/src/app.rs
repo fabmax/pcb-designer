@@ -3822,6 +3822,11 @@ impl WindowCtx<'_> {
     fn pcb_action(&mut self, action: Action) -> bool {
         let tool = match action {
             Action::PcbRoute => PcbTool::Route,
+            // On a track being routed: the via goes on it, as with the next layer.
+            Action::PcbVia if self.win.pcb.tool() == PcbTool::Route && self.win.pcb.in_progress() => {
+                self.win.pcb.next_layer(&mut self.proj.session.project.doc);
+                return true;
+            }
             Action::PcbVia => PcbTool::Via,
             Action::ToolStraighten => PcbTool::Straighten,
             Action::PcbOutline => PcbTool::Outline,

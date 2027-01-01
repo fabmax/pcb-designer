@@ -303,7 +303,7 @@ impl Action {
             Action::RoundCorners => "Round track corners",
             Action::MoveToSheet => "Move to sheet…",
             Action::PcbRoute => "Route tool (PCB)",
-            Action::PcbVia => "Via tool (PCB)",
+            Action::PcbVia => "Via tool; adds a via while routing (PCB)",
             Action::PcbOutline => "Board outline tool (PCB)",
             Action::PcbZone => "Copper zone tool (PCB)",
             Action::FillZones => "Fill zones, or clear fills that don't update by themselves (PCB)",
@@ -450,7 +450,7 @@ impl Action {
         }
     }
 
-    /// The only context the action works in (`None`: everywhere).
+    /// The only context the action works in (`None`: everywhere, or see [`Self::applies`]).
     pub fn context(self) -> Option<Context> {
         match self {
             Action::ToolPin
@@ -477,7 +477,8 @@ impl Action {
             | Action::SchProbe
             | Action::SchFindPart
             | Action::MoveToSheet => Some(Context::Schematic),
-            Action::PcbRoute
+            Action::Flip
+            | Action::PcbRoute
             | Action::PcbVia
             | Action::PcbOutline
             | Action::PcbZone
@@ -509,15 +510,16 @@ impl Action {
     }
 
     fn applies(self, context: Context) -> bool {
-        self.context().is_none_or(|c| c == context)
+        match self {
+            // The board flips instead: the key is free there.
+            Action::Mirror => context != Context::Board,
+            _ => self.context().is_none_or(|c| c == context),
+        }
     }
 
     /// Could both actions be triggered in the same context?
     fn overlaps(self, other: Action) -> bool {
-        match (self.context(), other.context()) {
-            (Some(a), Some(b)) => a == b,
-            _ => true,
-        }
+        [Context::Library, Context::Schematic, Context::Board].iter().any(|&c| self.applies(c) && other.applies(c))
     }
 
     /// Still triggers while a text field has keyboard focus.
@@ -573,6 +575,13 @@ impl Shortcut {
     /// Exact match: extra modifiers prevent a match (so Cmd+Z doesn't fire on Cmd+Shift+Z).
     pub fn matches(&self, key: Key, m: Modifiers) -> bool {
         key == self.key && m.command == self.command && m.shift == self.shift && m.alt == self.alt
+    }
+
+    /// Like [`Self::matches`], for a punctuation key that takes Shift to type on some
+    /// keyboard layouts (`/` on a German one, `.` on a French one): the Shift held for the
+    /// character doesn't count.
+    fn matches_typed(&self, key: Key, m: Modifiers) -> bool {
+        matches!(key, Key::Slash | Key::Period) && m.shift && self.matches(key, Modifiers { shift: false, ..m })
     }
 
     /// The event egui makes of pressing it. The clipboard shortcuts become the clipboard
@@ -665,6 +674,7 @@ pub struct Keymap {
 impl Default for Keymap {
     fn default() -> Self {
         use Shortcut as S;
+        // The same function has the same key in every editor.
         let bindings = [
             (Action::New, vec![S::cmd(Key::N)]),
             (Action::NewWindow, vec![S::cmd_shift(Key::N)]),
@@ -687,53 +697,53 @@ impl Default for Keymap {
             (Action::Flip, vec![S::key(Key::F)]),
             (Action::Delete, vec![S::key(Key::Delete), S::key(Key::Backspace)]),
             (Action::Cancel, vec![S::key(Key::Escape)]),
-            (Action::FitView, vec![S::key(Key::V), S::key(Key::Home)]),
+            (Action::FitView, vec![S::key(Key::H), S::key(Key::Home)]),
             (Action::ToggleCrosshair, vec![S::shift(Key::X)]),
             (Action::ToolSelect, vec![S::key(Key::S)]),
             (Action::ToolPin, vec![S::key(Key::P)]),
-            (Action::ToolLine, vec![S::key(Key::L)]),
-            (Action::ToolRect, vec![S::key(Key::B)]),
+            (Action::ToolLine, vec![S::key(Key::D)]),
+            (Action::ToolRect, vec![S::shift(Key::B)]),
             (Action::ToolCircle, vec![S::key(Key::C)]),
-            (Action::ToolArc, vec![S::key(Key::A)]),
+            (Action::ToolArc, vec![S::shift(Key::C)]),
             (Action::ToolPolygon, vec![S::key(Key::G)]),
             (Action::ToolText, vec![S::key(Key::T)]),
             (Action::ToolMeasure, vec![S::key(Key::M)]),
             (Action::ToolStraighten, vec![S::shift(Key::S)]),
             (Action::SchWire, vec![S::key(Key::W)]),
             (Action::SchBus, vec![S::key(Key::B)]),
-            (Action::SchBusEntry, vec![S::key(Key::E)]),
+            (Action::SchBusEntry, vec![S::key(Key::Z)]),
             (Action::SchLabel, vec![S::key(Key::L)]),
             (Action::SchText, vec![S::key(Key::T)]),
             (Action::SchLine, vec![S::key(Key::D)]),
             (Action::SchRect, vec![S::shift(Key::B)]),
             (Action::SchCircle, vec![S::key(Key::C)]),
-            (Action::SchArc, vec![S::key(Key::A)]),
+            (Action::SchArc, vec![S::shift(Key::C)]),
             (Action::SchPolygon, vec![S::key(Key::G)]),
-            (Action::SchPower, vec![S::cmd(Key::P)]),
-            (Action::SchFindPart, vec![S::key(Key::P)]),
+            (Action::SchPower, vec![S::key(Key::P)]),
+            (Action::SchFindPart, vec![S::key(Key::A)]),
             (Action::SchJunction, vec![S::key(Key::J)]),
             (Action::SchNoConnect, vec![S::key(Key::Q)]),
             (Action::SchPowerFlag, vec![S::shift(Key::P)]),
             (Action::SchProbe, vec![S::key(Key::O)]),
             (Action::Posture, vec![S::key(Key::Slash)]),
             (Action::NextCorners, vec![S::shift(Key::Space)]),
-            (Action::PcbRoute, vec![S::key(Key::T)]),
-            (Action::PcbVia, vec![S::shift(Key::V)]),
+            (Action::PcbRoute, vec![S::key(Key::X)]),
+            (Action::PcbVia, vec![S::key(Key::V)]),
             (Action::PcbOutline, vec![S::key(Key::O)]),
             (Action::PcbZone, vec![S::key(Key::Z)]),
             (Action::FillZones, vec![S::shift(Key::Z)]),
             (Action::PcbKeepout, vec![S::key(Key::K)]),
             (Action::MeasureClearance, vec![S::key(Key::E)]),
-            (Action::PcbText, vec![S::shift(Key::T)]),
+            (Action::PcbText, vec![S::key(Key::T)]),
             (Action::PcbLine, vec![S::key(Key::D)]),
-            (Action::PcbRect, vec![S::key(Key::B)]),
+            (Action::PcbRect, vec![S::shift(Key::B)]),
             (Action::PcbCircle, vec![S::key(Key::C)]),
-            (Action::PcbArc, vec![S::key(Key::A)]),
+            (Action::PcbArc, vec![S::shift(Key::C)]),
             (Action::PcbPolygon, vec![S::key(Key::G)]),
             (Action::PcbNextLayer, vec![S::key(Key::L)]),
             (Action::NextRouteMode, vec![S::shift(Key::M)]),
             (Action::NextViaAt, vec![S::shift(Key::A)]),
-            (Action::PcbFindPart, vec![S::key(Key::P)]),
+            (Action::PcbFindPart, vec![S::key(Key::A)]),
             (Action::Settings, vec![S::cmd(Key::Comma)]),
             (Action::PanelProject, vec![S::cmd(Key::Num1)]),
             (Action::PanelMessages, vec![S::cmd(Key::Num3)]),
@@ -782,10 +792,11 @@ impl Keymap {
 
     /// The action bound to `key` + `modifiers` in `context`, if any.
     pub fn lookup(&self, key: Key, modifiers: Modifiers, context: Context) -> Option<Action> {
-        self.bindings
-            .iter()
-            .find(|(a, s)| a.applies(context) && s.iter().any(|s| s.matches(key, modifiers)))
-            .map(|(a, _)| *a)
+        let find = |matches: fn(&Shortcut, Key, Modifiers) -> bool| {
+            let mut bound = self.bindings.iter().filter(|(a, _)| a.applies(context));
+            bound.find(|(_, s)| s.iter().any(|s| matches(s, key, modifiers))).map(|(a, _)| *a)
+        };
+        find(Shortcut::matches).or_else(|| find(Shortcut::matches_typed))
     }
 
     /// Shortcuts bound to more than one action of the same context.
@@ -908,13 +919,16 @@ mod tests {
     #[test]
     fn contexts_share_keys() {
         let map = Keymap::default();
-        assert_eq!(map.lookup(Key::L, Modifiers::NONE, Context::Library), Some(Action::ToolLine));
+        assert_eq!(map.lookup(Key::P, Modifiers::NONE, Context::Schematic), Some(Action::SchPower));
         assert_eq!(map.lookup(Key::L, Modifiers::NONE, Context::Schematic), Some(Action::SchLabel));
         assert_eq!(map.lookup(Key::L, Modifiers::NONE, Context::Board), Some(Action::PcbNextLayer));
-        assert_eq!(map.lookup(Key::P, Modifiers::NONE, Context::Schematic), Some(Action::SchFindPart));
-        assert_eq!(map.lookup(Key::P, Modifiers::NONE, Context::Board), Some(Action::PcbFindPart));
+        assert_eq!(map.lookup(Key::X, Modifiers::NONE, Context::Board), Some(Action::PcbRoute));
+        for c in [Context::Library, Context::Schematic] {
+            assert_eq!(map.lookup(Key::X, Modifiers::NONE, c), Some(Action::Mirror));
+            assert_eq!(map.lookup(Key::F, Modifiers::NONE, c), None, "flips on the board only");
+        }
+        assert_eq!(map.lookup(Key::F, Modifiers::NONE, Context::Board), Some(Action::Flip));
         assert_eq!(map.lookup(Key::P, Modifiers::NONE, Context::Library), Some(Action::ToolPin));
-        assert_eq!(map.lookup(Key::P, Modifiers::COMMAND, Context::Schematic), Some(Action::SchPower));
         assert_eq!(map.lookup(Key::R, Modifiers::SHIFT, Context::Board), Some(Action::Rotate45));
         assert_eq!(map.lookup(Key::M, Modifiers::SHIFT, Context::Board), Some(Action::NextRouteMode));
         // Same context: a conflict.
@@ -923,6 +937,41 @@ mod tests {
         // A global action clashes with every context.
         let map = Keymap::from_json(r#"{"rotate": ["W"]}"#).unwrap();
         assert_eq!(map.conflicts()[0].1, vec![Action::Rotate, Action::SchWire]);
+    }
+
+    #[test]
+    fn the_same_function_has_the_same_key_in_every_editor() {
+        let map = Keymap::default();
+        for same in [
+            &[Action::ToolLine, Action::SchLine, Action::PcbLine][..],
+            &[Action::ToolRect, Action::SchRect, Action::PcbRect],
+            &[Action::ToolCircle, Action::SchCircle, Action::PcbCircle],
+            &[Action::ToolArc, Action::SchArc, Action::PcbArc],
+            &[Action::ToolPolygon, Action::SchPolygon, Action::PcbPolygon],
+            &[Action::ToolText, Action::SchText, Action::PcbText],
+            &[Action::SchFindPart, Action::PcbFindPart],
+        ] {
+            for a in same {
+                assert_eq!(map.shortcuts(*a), map.shortcuts(same[0]), "{a:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn punctuation_typed_with_shift_still_matches() {
+        let map = Keymap::default();
+        for c in [Context::Library, Context::Schematic, Context::Board] {
+            for m in [Modifiers::NONE, Modifiers::SHIFT] {
+                assert_eq!(map.lookup(Key::Slash, m, c), Some(Action::Posture));
+            }
+        }
+        let cmd_shift = Modifiers::COMMAND | Modifiers::SHIFT;
+        assert_eq!(map.lookup(Key::Period, cmd_shift, Context::Board), Some(Action::StopSimulation));
+        // A binding with Shift of its own comes first; letters stay exact.
+        let map = Keymap::from_json(r#"{"rotate": ["Shift+Slash"]}"#).unwrap();
+        assert_eq!(map.lookup(Key::Slash, Modifiers::SHIFT, Context::Board), Some(Action::Rotate));
+        assert_eq!(map.lookup(Key::Slash, Modifiers::NONE, Context::Board), Some(Action::Posture));
+        assert_eq!(map.lookup(Key::G, Modifiers::SHIFT, Context::Board), None);
     }
 
     #[test]

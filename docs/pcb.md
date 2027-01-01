@@ -27,15 +27,15 @@ Pad names and net names fade and hide with their pads.
 | Tool | Key |
 | --- | --- |
 | Select | S |
-| Find and place a part ([Parts panel](libraries.md#the-parts-panel)) | P |
-| Route | T |
-| Via | ⇧V |
+| Find and place a part ([Parts panel](libraries.md#the-parts-panel)) | A |
+| Route | X |
+| Via | V |
 | Board outline | O |
 | Zone | Z |
 | Fill zones, clear fills | ⇧Z |
 | Keepout | K |
-| Text | ⇧T |
-| Draw: line, rectangle, circle, arc, polygon | D, B, C, A, G |
+| Text | T |
+| Draw: line, rectangle, circle, arc, polygon | D, ⇧B, C, ⇧C, G |
 | Image | – |
 | Measure, clearance | M, E |
 
@@ -72,7 +72,7 @@ dark) shows as a crossed box, and DRC reports it.
 ## Board parts
 
 Board parts (mounting holes, logos, fiducials) have no symbol. **Place on board** in the
-Project panel (or P and the Parts panel) places them on the PCB, where R rotates and F
+Project panel (or A and the Parts panel) places them on the PCB, where R rotates and F
 flips the side; Delete removes them there. Their pads have no net, so copper of a net
 touching one is a short. See [Libraries](libraries.md#board-parts).
 
@@ -151,7 +151,7 @@ pushed: the router treats it like a pad. You can still move it by hand.
 
 ### Vias and layer changes
 
-**L** while routing switches the layer with a via. **Via at** in the tool settings (or
+**V** or **L** while routing switches the layer with a via. **Via at** in the tool settings (or
 **Shift+A** to cycle, also with the via already on the leg) says where. The leg shows the
 via there, and the click places both; L again picks the next layer, or none, and Esc
 removes the via:

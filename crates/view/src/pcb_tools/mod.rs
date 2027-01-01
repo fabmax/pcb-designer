@@ -86,7 +86,7 @@ impl PcbTool {
         match self {
             PcbTool::Select => "Click/box to select · drag to move · R rotate · F flip side · Del delete",
             PcbTool::Route => {
-                "Click a pad to start · click corners · ends on copper · L next layer (adds a via) · / corner · Shift+Space style · Shift+M mode · Shift+A via at · Esc done"
+                "Click a pad to start · click corners · ends on copper · V or L via to the next layer · / corner · Shift+Space style · Shift+M mode · Shift+A via at · Esc done"
             }
             PcbTool::Via => "Click to place a via · Esc done",
             PcbTool::Straighten => {

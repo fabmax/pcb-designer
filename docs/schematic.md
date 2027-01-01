@@ -8,14 +8,14 @@ sync runs one way, schematic → board (see [PCB](pcb.md)).
 | Tool | Key |
 | --- | --- |
 | Select | S |
-| Find and place a part ([Parts panel](libraries.md#the-parts-panel)) | P |
+| Find and place a part ([Parts panel](libraries.md#the-parts-panel)) | A |
 | Wire | W |
-| Bus, bus entry | B, E |
-| Power port | ⌘P |
+| Bus, bus entry | B, Z |
+| Power port | P |
 | Labels and flags: label, no-connect flag, power flag | L, Q, ⇧P |
 | Junction | J |
 | Text | T |
-| Draw: line, rectangle, circle, arc, polygon | D, ⇧B, C, A, G |
+| Draw: line, rectangle, circle, arc, polygon | D, ⇧B, C, ⇧C, G |
 | Image ([Images](#images)) | – |
 | Probe ([Simulation](simulation.md)) | O |
 
@@ -98,7 +98,7 @@ field wraps in the panel; only its line breaks start new lines in the frame.
   to the grid only, Shift to the fine grid ([Snapping](editing.md#snapping)).
 - **Labels:** local labels connect on their sheet only (nets are named `/Sheet/NAME`),
   global and power labels everywhere.
-- **Power ports** (Power tool, ⌘P) show the usual power symbols: pick the glyph
+- **Power ports** (Power tool, P) show the usual power symbols: pick the glyph
   (bar, arrow, circle, ground bar, ground, signal ground, chassis, protective earth) in
   Properties (while the tool is active or the port selected), or leave it on Auto, which goes by the name: GND,
   AGND, … get a ground bar, EARTH the ground bars, CHASSIS and PE theirs, and supplies
@@ -121,7 +121,7 @@ target.
 
 ## Components
 
-- Place parts from the [Parts panel](libraries.md#the-parts-panel) (**P**).
+- Place parts from the [Parts panel](libraries.md#the-parts-panel) (**A**).
 - **Parts with several units** (a 74HC00's four gates and its power unit) are placed a
   unit per click. Stopped early, right-click a placed unit → **Place remaining units** to
   place the others, one per click; the tool returns to select after the last. Units not

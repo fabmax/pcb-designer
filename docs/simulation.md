@@ -94,7 +94,7 @@ the simulation has run, the tab says so and has a **Run** button.
 - AC shows the magnitude in dB and, dashed on the right axis, the phase. Volts, amperes and
   watts each get an axis (a third one on the far right).
 - Wheel zooms x around the pointer (Shift+wheel: y), middle or right drag pans, left drag
-  zooms into a box, double-click or **V** fits. Axis labels switch to finer units (µs, ns,
+  zooms into a box, double-click or **H** fits. Axis labels switch to finer units (µs, ns,
   mV, …) as you zoom in.
 - Click places cursor A, Shift+click cursor B (drag them to move; Esc, or right-click →
   **Clear cursors**, removes them). The table under the plot shows each trace's value at

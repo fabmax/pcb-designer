@@ -104,7 +104,7 @@ library or category row to open or close it.
   copying it into the Project Library first. Or drag it onto the schematic (board parts
   onto the board): it is placed where you drop it. Either way the Place tool stays on
   for more copies (Esc ends it); a drag let go anywhere else places nothing.
-- **P** on the schematic or the board opens the panel with the search field focused:
+- **A** on the schematic or the board opens the panel with the search field focused:
   type, ↓, Enter, then click on the canvas. Esc clears the search, a second Esc goes back
   to the canvas.
 - Its context menu also opens a part in its library or copies it to the Project Library.
@@ -181,8 +181,8 @@ It stays with copies and can't be edited, as the sources ask; parts you make hav
 Symbols and footprints open in their own editor tabs; parts in a form (units, pins to pads
 per footprint variant, fields, category, simulation model).
 
-The symbol and footprint editors draw lines (**L**), rectangles (**B**), circles (**C**),
-arcs (**A**: click the centre, the start, then the end follows the pointer; **/** goes
+The symbol and footprint editors draw lines (**D**), rectangles (**⇧B**), circles (**C**),
+arcs (**⇧C**: click the centre, the start, then the end follows the pointer; **/** goes
 round the other way) and polygons (**G**: click the corners, close on the first or last
 one), plus pins or pads (**P**) and texts (**T**). R rotates by 90°; in the footprint
 editor Shift+R rotates by 45°, and a pad's **Rotation** takes any angle (symbols stay at
