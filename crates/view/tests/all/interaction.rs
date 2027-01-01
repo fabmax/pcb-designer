@@ -787,3 +787,143 @@ fn a_dragged_track_snaps_to_where_the_section_next_to_it_is_gone() {
     assert_eq!(dragged(0.5, alt), (4, Point::mm(9.0, 0.0), Point::mm(14.0, 5.0)));
     assert_eq!(dragged(0.52, SnapKeys { free: true, ..none }).0, 4);
 }
+
+/// Nested Zs (diagonal, horizontal, diagonal) 0.5 mm apart, 0.25 mm wide: the outermost
+/// one's horizontal section, along y = 10, is dragged by `by` and let go.
+fn drag_over_nested(by: &[Point], keys: SnapKeys, more: Vec<Object>) -> (Document, Track, Option<String>) {
+    let mut doc = Document::new(Project::new("T"));
+    let z = |x: f64, y: f64, w: f64| {
+        let points = [(x - 8.0, y + 8.0), (x, y), (x + w, y), (x + w + 20.0, y - 20.0)].map(|(x, y)| Point::mm(x, y));
+        points.windows(2).map(|w| Track::straight(LayerId::TOP_COPPER, w[0], w[1], mm(0.25))).collect::<Vec<_>>()
+    };
+    let outer = z(0.0, 10.0, 9.0);
+    let id = outer[1].id;
+    // The first one 3 mm below it, its diagonals off to the lower left.
+    let inner = [z(2.0, 7.0, 6.0), z(1.5, 6.5, 6.0), z(1.0, 6.0, 6.0)].concat();
+    doc.execute(Command::Insert { objects: [outer, inner].concat().into_iter().map(Object::Track).collect() }).unwrap();
+    doc.execute(Command::Insert { objects: more }).unwrap();
+    let before = doc.project().clone();
+    let mut it = Interaction::new(mm(0.5));
+    it.keys = keys;
+    let from = Point::mm(4.0, 10.0);
+    let t = &mut doc.target(ViewId::Board);
+    press(&mut it, t, from);
+    for &d in by {
+        drag(&mut it, t, from + d);
+    }
+    let last = from + *by.last().unwrap();
+    release(&mut it, t, last);
+    let track = doc.project().board.tracks.get(id).unwrap().clone();
+    if track.a.y != mm(10.0) {
+        doc.undo();
+        assert_eq!(doc.project().board, before.board, "one undo step");
+        doc.redo();
+    }
+    (doc, track, it.message)
+}
+
+#[test]
+fn a_dragged_track_stops_at_the_clearance_to_its_neighbours() {
+    let none = SnapKeys::default();
+    let clearance = Project::new("T").board.rules.clearance;
+    let closest = mm(7.0) + mm(0.25) + clearance;
+    let down = |y: f64| Point::mm(0.0, -y);
+    // Onto the first neighbour, between two, past all of them: beside the first one.
+    for y in [2.9, 3.0, 3.3, 3.5, 4.0, 6.0, 12.0] {
+        let (mut doc, t, message) = drag_over_nested(&[down(1.0), down(y)], none, Vec::new());
+        assert_eq!((t.a.y, t.b.y), (closest, closest), "{y}");
+        assert_eq!(message, None);
+        assert!(copper_clashes(&mut doc).is_empty(), "{y}");
+    }
+    // Where there's room: the grid, also after having been stopped.
+    for by in [&[down(2.0)][..], &[down(8.0), down(2.1)]] {
+        assert_eq!(drag_over_nested(by, none, Vec::new()).1.a.y, mm(8.0));
+    }
+    assert_eq!(drag_over_nested(&[down(8.0), down(0.0)], none, Vec::new()).1.a.y, mm(10.0));
+    // Alt (on the grid) and Ctrl drag across them.
+    let alt = SnapKeys { grid_only: true, ..none };
+    assert_eq!(drag_over_nested(&[down(4.1)], alt, Vec::new()).1.a.y, mm(6.0));
+    let ctrl = SnapKeys { free: true, ..none };
+    assert_eq!(drag_over_nested(&[down(4.1)], ctrl, Vec::new()).1.a.y, mm(5.9));
+}
+
+#[test]
+fn pressing_alt_drags_on_with_the_pointer_still() {
+    let (mut doc, before, middle) = shove_board(false);
+    doc.parts().1.drag_shove = false;
+    let mut it = Interaction::new(mm(0.5));
+    let t = &mut doc.target(ViewId::Board);
+    press(&mut it, t, Point::mm(10.0, 3.0));
+    let y = |t: &ProjectTarget| t.core.project().board.tracks.get(middle).unwrap().a.y;
+    let at = Point::mm(10.0, 0.0);
+    drag(&mut it, t, at); // starts the drag
+    drag(&mut it, t, at);
+    let stopped = y(t);
+    assert!(stopped > mm(0.25));
+    it.keys.grid_only = true;
+    drag(&mut it, t, at);
+    assert_eq!(y(t), 0);
+    it.keys.grid_only = false;
+    drag(&mut it, t, at);
+    assert_eq!(y(t), stopped);
+    it.key(t, KeyAction::Escape);
+    assert_eq!(doc.project().board.tracks.iter().cloned().collect::<Vec<_>>(), before);
+}
+
+#[test]
+fn a_dragged_track_goes_past_what_it_can_get_round() {
+    let none = SnapKeys::default();
+    let clearance = Project::new("T").board.rules.clearance;
+    let via = Via {
+        id: Id::new(),
+        pos: Point::mm(4.0, 12.0),
+        diameter: mm(0.6),
+        drill: mm(0.3),
+        from: LayerId::TOP_COPPER,
+        to: LayerId::BOTTOM_COPPER,
+        locked: false,
+    };
+    let up = |y: f64| drag_over_nested(&[Point::mm(0.0, y)], none, vec![Object::Via(via.clone())]).1.a.y;
+    let room = mm(0.3) + mm(0.125) + clearance;
+    assert_eq!(up(1.0), mm(11.0));
+    assert_eq!(up(2.0), mm(12.0) - room, "beside it");
+    assert_eq!(up(3.0), mm(13.0), "on the other side there's room again");
+}
+
+#[test]
+fn a_track_too_close_already_can_be_dragged_away() {
+    let mut doc = Document::new(Project::new("T"));
+    let track = |y: f64| Track::straight(LayerId::TOP_COPPER, Point::mm(0.0, y), Point::mm(10.0, y), mm(0.25));
+    let (wall, other) = (track(0.0), track(0.3));
+    let id = other.id;
+    doc.execute(Command::Insert { objects: vec![Object::Track(wall), Object::Track(other)] }).unwrap();
+    let mut to = |y: f64| {
+        let mut it = Interaction::new(mm(0.1));
+        let t = &mut doc.target(ViewId::Board);
+        press(&mut it, t, Point::mm(5.0, 0.4));
+        drag(&mut it, t, Point::mm(5.0, 3.0)); // starts the drag
+        drag(&mut it, t, Point::mm(5.0, 0.4 + y));
+        let at = t.core.project().board.tracks.get(id).unwrap().a.y;
+        it.key(t, KeyAction::Escape);
+        at
+    };
+    assert_eq!(to(0.1), mm(0.4), "further away, if still too close");
+    assert_eq!(to(-0.1), mm(0.3), "no closer");
+}
+
+#[test]
+fn dragging_again_at_the_clearance_gets_no_closer() {
+    let (mut doc, _, middle) = shove_board(false);
+    doc.parts().1.drag_shove = false;
+    let mut from = mm(3.0);
+    for _ in 0..3 {
+        let mut it = Interaction::new(mm(0.5));
+        let t = &mut doc.target(ViewId::Board);
+        press(&mut it, t, Point::new(mm(10.0), from));
+        drag(&mut it, t, Point::mm(10.0, -2.0));
+        release(&mut it, t, Point::mm(10.0, -2.0));
+        from = doc.project().board.tracks.get(middle).unwrap().a.y;
+        assert_eq!(from, mm(0.25) + doc.project().board.rules.clearance);
+        assert!(copper_clashes(&mut doc).is_empty());
+    }
+}

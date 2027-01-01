@@ -565,11 +565,9 @@ impl DocCore {
         result
     }
 
-    /// Move board `ids` by `delta` as a step of the drag with undo group `group`, pushing
-    /// aside the copper in the way of the tracks and vias moved. `Err`: something can't
-    /// give way (the step is taken back).
-    pub fn move_shoving(&mut self, ids: Vec<ObjectId>, delta: Point, group: u64) -> Result<(), String> {
-        // Each step starts from the board before the drag (the last step is retracted).
+    /// A drag's step starts from the board before the drag (its last step is retracted):
+    /// keep that board's connectivity.
+    fn start_drag_step(&mut self, group: u64) {
         if self.drag_base.as_ref().is_none_or(|b| b.0 != group) {
             let base = self.current_copper().clone();
             self.drag_base = Some((group, base));
@@ -577,6 +575,23 @@ impl DocCore {
         if self.route_preview.is_some() {
             self.drop_route_preview();
         }
+    }
+
+    /// How far towards `offset` the drag with undo group `group` may move the straight
+    /// track `id` for it and the tracks following it to keep the clearance: `offset` if
+    /// there's room, else back to the closest place before it with room. Call it with the
+    /// drag's last step retracted; it changes nothing.
+    pub fn clear_offset(&mut self, id: Id, offset: Point, group: u64) -> Point {
+        self.start_drag_step(group);
+        let base = &self.drag_base.as_ref().expect("set above").1;
+        self.editor.clear_offset(base, id, offset)
+    }
+
+    /// Move board `ids` by `delta` as a step of the drag with undo group `group`, pushing
+    /// aside the copper in the way of the tracks and vias moved. `Err`: something can't
+    /// give way (the step is taken back).
+    pub fn move_shoving(&mut self, ids: Vec<ObjectId>, delta: Point, group: u64) -> Result<(), String> {
+        self.start_drag_step(group);
         if let Some(why) = &self.read_only {
             return Err(why.clone());
         }

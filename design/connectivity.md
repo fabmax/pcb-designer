@@ -419,6 +419,17 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
   from the start, so it stays valid and pushes spring back), the pushes in the same
   group. A failed shove retracts the step and errs; `Interaction::drag_to` then replays
   the last offset that worked and keeps the message (the drag stops at the obstacle).
+- **Drag to the clearance** (`track_band::clear_offset`, through `DocCore::clear_offset`):
+  dragging a single straight track, not in Shove mode and without Alt or Ctrl. Where the
+  track or the ones following it would break a rule at the offset asked for, it goes back
+  towards the start to the first place where none does: tries every 0.1 mm (counted from
+  the start, so the result doesn't depend on the pointer), then bisects to the nanometre.
+  So it stops before parallel neighbours, but hops over a via. Each try is the real move
+  (`plan` once, `apply` in a transaction rolled back) checked with `route_check` against
+  the board from before the drag (`drag_base`). Something too close at the start already
+  only must not get closer. Gotcha: the dragged track gets no nanometre of rounding there,
+  or each drag would creep below the clearance. About 9 ms a step at worst on the 10k
+  stress board (`edit_bench`).
 - **Route tool and zones:** a leg ending, or a track starting, inside a zone isn't on
   copper: the tool asks `BoardConnectivity::item_at` (`at` without zones) whether the
   track ends there, which net it takes and whether to show the target. The Zone tool
@@ -514,6 +525,7 @@ Things decided to do later. Remove an entry when it's done; add what a change de
 - Track drags: a 45° fix-up where a joining track is added (two segments instead of one
   at any angle), also when the dragged track itself shrinks to nothing between its
   neighbours; tees of other tracks onto a moved track's inside don't follow.
+- Drag to the clearance for arcs, vias, footprints and several tracks at once.
 - A move that detaches (KiCad's M versus G): drags always keep connections today.
 - Copper graphics inside footprints (from KiCad custom pads) counting as connections.
 - Incremental or background zone refill (only zones near the change).

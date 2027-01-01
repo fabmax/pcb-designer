@@ -118,7 +118,11 @@ Dragging keeps things connected, in the schematic and on the board:
   A neighbour that gets too short disappears, and comes back when the drag needs it again.
   The drag snaps to where it is gone once it would be shorter than half a grid step (hold
   Alt for the grid only, Ctrl for no snapping).
-  Tracks in the way are pushed aside ([Drag with shove](pcb.md#drag-with-shove)).
+- A dragged track segment doesn't go across other nets' tracks, pads and vias: where there's
+  no room at the pointer, it stays at the clearance before them. Past something it can get
+  round (a via), it goes on where there's room again. Hold Alt or Ctrl to drag it across
+  anyway. In the Route tool's Shove mode, tracks in the way are pushed aside instead
+  ([Drag with shove](pcb.md#drag-with-shove)).
 - Wires a drag leaves end to end in a straight line become one, and a wire dropped onto
   another one's middle splits it.
 - Esc cancels a drag.

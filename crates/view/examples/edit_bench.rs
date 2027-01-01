@@ -145,6 +145,29 @@ fn main() {
     println!("undo delete all: {:?}", t.elapsed());
     it.key(&mut doc.target(doc.root()), KeyAction::SelectAll);
 
+    // Dragging a track far into what's in the way: it goes back to where there's room.
+    let r = Rect::union_all(doc.project().board.footprints.iter().map(|f| Rect::from_points(f.pos, f.pos))).unwrap();
+    let y = r.min.y - mm(5.0);
+    let track = Track::straight(LayerId::TOP_COPPER, Point::new(r.min.x, y), Point::new(r.max.x, y), mm(0.25));
+    doc.execute(editor_core::Command::Insert { objects: vec![Object::Track(track.clone())] }).unwrap();
+    doc.update_connectivity(false);
+    let mut it_t = Interaction::new(mm(0.5));
+    let from = Point::new(r.center().x, y);
+    it_t.pointer(&mut doc.target(ViewId::Board), &input(from, true, true, false));
+    let mut times = Vec::new();
+    for i in 1..=60 {
+        let p = from + Point::mm(0.0, i as f64);
+        let t = Instant::now();
+        it_t.pointer(&mut doc.target(ViewId::Board), &input(p, false, true, false));
+        doc.update_connectivity(true);
+        times.push(t.elapsed().as_secs_f64() * 1e3);
+    }
+    println!("drag a track into the parts: first frames {:.1?} ms", &times[..3]);
+    times.sort_by(f64::total_cmp);
+    println!("  p50 {:.3} ms  p95 {:.3} ms  max {:.3} ms", times[30], times[57], times[59]);
+    it_t.key(&mut doc.target(ViewId::Board), KeyAction::Escape);
+    doc.update_connectivity(false);
+
     // Editing the Project Library: each drag step in the symbol / footprint editor is a
     // project command that redraws the parts using it (here: every capacitor).
     let cap = doc.project().library.parts.get(model::builtin::PART_CAPACITOR).unwrap().clone();

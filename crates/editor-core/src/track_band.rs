@@ -21,7 +21,10 @@ use std::collections::{HashMap, HashSet};
 use model::*;
 
 use crate::CommandError;
-use crate::copper::{Geo, LayerMask, footprint_copper, layer_bit, via_geo, via_layers};
+use crate::copper::{
+    BoardConnectivity, Copper, CopperItem, Geo, LayerMask, footprint_copper, layer_bit, via_geo, via_layers,
+};
+use crate::route_check::{Probe, check_board, check_copper};
 use crate::segment_tidy::pads_near;
 use crate::transaction::Transaction;
 
@@ -32,6 +35,7 @@ fn cell(p: Point) -> (Coord, Coord) {
     (p.x.div_euclid(CELL), p.y.div_euclid(CELL))
 }
 
+#[derive(Clone)]
 pub(crate) struct BoardPlan {
     /// Unmoved tracks with ends on moved copper: (track, end `a` moves, end `b` moves,
     /// the neighbour the far end slides along).
@@ -313,6 +317,89 @@ pub fn drag_stops(p: &Project, id: Id) -> Vec<DragStop> {
         }
     }
     stops
+}
+
+/// How far apart the offsets tried are where a dragged track has to go back (nm).
+const BACK_STEP: i64 = 100_000;
+
+/// Most offsets tried (a longer drag takes larger steps).
+const BACK_TRIES: i64 = 400;
+
+/// The offset of a drag of the straight track `id` to `offset`: that if the track and the
+/// ones following it keep clear of other nets' copper, keepouts, holes and the board edge
+/// there, else going back towards the start the first place where they do, as close as the
+/// clearance lets them. What is too close at the start already may stay so, but not get
+/// closer. `copper` is the board before the drag, as `project` is (unchanged afterwards).
+pub(crate) fn clear_offset(project: &mut Project, copper: &BoardConnectivity, id: Id, offset: Point) -> Point {
+    let Some(tr) = project.board.tracks.get(id).filter(|t| t.mid.is_none()).cloned() else { return offset };
+    let plan = plan(project, &[ObjectId::Track(id)], &Transform::new(offset, Angle::ZERO, false));
+    let item = CopperItem::Track(id);
+    let net = copper.net_of(item);
+    let island = copper.get(item).map(|c| c.island);
+    let clearances = copper.clearances(&project.board.rules);
+    let area = crate::zones::board_area(&project.board);
+
+    let mut clear = |by: Point| {
+        let mut tx = Transaction::new(project);
+        let moved = Track { a: tr.a + by, b: tr.b + by, ..tr.clone() };
+        let t = Transform::new(by, Angle::ZERO, false);
+        let done = tx.replace(Object::Track(moved)).and_then(|()| apply(&mut tx, plan.clone(), &t));
+        // The tracks it changes, as they were and as they are then.
+        let (mut seen, mut before, mut after) = (HashSet::new(), Vec::new(), Vec::new());
+        for c in tx.changes() {
+            let ObjectId::Track(id) = c.id else { continue };
+            if seen.insert(id) {
+                before.extend(
+                    c.before_object().and_then(|o| if let Object::Track(t) = o { Some(probe(t)) } else { None }),
+                );
+                after.extend(tx.project().board.tracks.get(id).map(probe));
+            }
+        }
+        let own: Vec<Geo> = tx.project().board.tracks.get(id).map(|t| probe(t).geo()).into_iter().collect();
+        tx.rollback();
+        if done.is_err() {
+            return true; // the move itself says what's wrong
+        }
+        let geos = |probes: &[Probe]| probes.iter().map(Probe::geo).collect::<Vec<_>>();
+        let (old, new) = (geos(&before), geos(&after));
+        let gap = |geos: &[Geo], c: &Copper| geos.iter().map(|g| c.geo.distance(g)).fold(f64::INFINITY, f64::min);
+        // The dragged track gets no closer at all, or each drag would take it a nanometre
+        // below the clearance; the others' ends are rounded to whole nanometres.
+        let no_closer = |c: &Copper| {
+            let was = gap(&old, c);
+            Some(c.island) == island || (gap(&own, c) >= was - 1e-3 && gap(&new, c) >= was - 1.0)
+        };
+        check_copper(project, copper, &clearances, &after, net, &[], &no_closer).is_none()
+            && (check_board(project, copper, area.as_deref(), &after, net).is_none()
+                || check_board(project, copper, area.as_deref(), &before, net).is_some())
+    };
+    if clear(offset) {
+        return offset;
+    }
+    // Places on the way, by whole nanometres on the longer axis (a 45° offset stays one).
+    let length = offset.x.abs().max(offset.y.abs());
+    let at = |i: i64| {
+        let part = |v: Coord| (v as i128 * i as i128 / length as i128) as Coord;
+        Point::new(part(offset.x), part(offset.y))
+    };
+    // Steps counted from the start, so the same places are tried wherever the pointer is.
+    let step = BACK_STEP.max(length / BACK_TRIES);
+    let mut blocked = length;
+    let mut k = (length - 1) / step;
+    while k > 0 && !clear(at(k * step)) {
+        blocked = k * step;
+        k -= 1;
+    }
+    let mut free = k * step;
+    while blocked - free > 1 {
+        let mid = (free + blocked) / 2;
+        if clear(at(mid)) { free = mid } else { blocked = mid }
+    }
+    at(free)
+}
+
+fn probe(t: &Track) -> Probe {
+    Probe::Track { layer: t.layer, a: t.a, b: t.b, mid: t.mid, width: t.width }
 }
 
 /// The part of `v` across `dir`. For a 45° `dir` a line through the result is exactly the

@@ -32,7 +32,7 @@ pub struct ZoneFill {
 
 mod min_width;
 
-type Contour = Vec<[f64; 2]>;
+pub(crate) type Contour = Vec<[f64; 2]>;
 
 fn pt(p: Point) -> [f64; 2] {
     [p.x as f64, p.y as f64]

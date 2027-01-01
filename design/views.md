@@ -154,7 +154,10 @@ router behind the Route tool are in [connectivity.md](connectivity.md).
   steps) moves only across itself. `Target::drag_stops` (tracks; `track_band::drag_stops`,
   once at the drag's start) are offsets where a neighbouring section is gone:
   `drag_offset` takes one when the section would be shorter than half a grid step, at the
-  pointer or at the grid position, unless the pointer is closer to the start. `Target::chain` + `Interaction::double_click`: wire
+  pointer or at the grid position, unless the pointer is closer to the start. `Target::clear_offset` then takes it
+  back to where there's room (`design/connectivity.md`, "Drag to the clearance");
+  `Drag::asked` is the offset before that, so a still pointer costs nothing and pressing
+  Alt counts as a change. `Target::chain` + `Interaction::double_click`: wire
   and track chains (`query::wire_chain` / `track_chain`); `Target::connected` +
   `triple_click`: the same carried on through branches, tees and (wires) junctions,
   still stopping at pins, bus entries, sheet pins, pads and vias (`connected_wires` /

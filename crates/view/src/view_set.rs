@@ -628,6 +628,14 @@ impl Target for ProjectTarget<'_> {
         }
     }
 
+    fn clear_offset(&mut self, ids: &[ObjectId], offset: Point, group: u64) -> Point {
+        match ids {
+            // (Shoving pushes what's in the way aside.)
+            [ObjectId::Track(i)] if !self.views.drag_shove => self.core.clear_offset(*i, offset, group),
+            _ => offset,
+        }
+    }
+
     fn highlight(&mut self, selection: &[ObjectId], hover: Option<ObjectId>) {
         self.views.view_mut(self.core, self.view).set_highlight(self.core.project(), selection, hover);
     }

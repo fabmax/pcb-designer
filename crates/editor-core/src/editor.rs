@@ -100,6 +100,17 @@ impl Editor {
         })
     }
 
+    /// How far towards `offset` a drag may move track `id` (see
+    /// [`track_band::clear_offset`](crate::track_band)); changes nothing.
+    pub(crate) fn clear_offset(
+        &mut self,
+        copper: &crate::copper::BoardConnectivity,
+        id: model::Id,
+        offset: model::Point,
+    ) -> model::Point {
+        crate::track_band::clear_offset(&mut self.project, copper, id, offset)
+    }
+
     /// Run several commands as one transaction and one undo step: if one fails, nothing
     /// changes (the history neither: no undo or redo step comes or goes). Each step makes
     /// its command from the project as the earlier ones left it (a command naming a sheet

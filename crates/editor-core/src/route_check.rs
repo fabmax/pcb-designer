@@ -4,7 +4,13 @@
 
 use model::*;
 
-use crate::copper::{BoardConnectivity, Copper, CopperItem, Geo, LayerMask, RegionIndex, layer_bit, track_geo};
+use crate::copper::{
+    BoardConnectivity, Clearances, Copper, CopperItem, Geo, LayerMask, RegionIndex, layer_bit, track_geo,
+};
+
+fn mm(v: f64) -> String {
+    format!("{:.3} mm", v * 1e-6)
+}
 
 /// Copper the route or via tool would add.
 #[derive(Clone, Debug, PartialEq)]
@@ -14,7 +20,7 @@ pub enum Probe {
 }
 
 impl Probe {
-    fn geo(&self) -> Geo {
+    pub(crate) fn geo(&self) -> Geo {
         match *self {
             Probe::Track { layer, a, b, mid, width } => {
                 let mut t = Track::straight(layer, a, b, width);
@@ -63,8 +69,25 @@ pub fn check_with(
     ends: &[(LayerId, Point)],
     skip: &dyn Fn(&Copper) -> bool,
 ) -> Option<Clash> {
+    let clear = copper.clearances(&project.board.rules);
+    check_copper(project, copper, &clear, probes, net, ends, skip).or_else(|| {
+        let area = crate::zones::board_area(&project.board);
+        check_board(project, copper, area.as_deref(), probes, net)
+    })
+}
+
+/// [`check_with`], the copper only (`clear`: [`BoardConnectivity::clearances`], for many
+/// checks in a row).
+pub(crate) fn check_copper(
+    project: &Project,
+    copper: &BoardConnectivity,
+    clear: &Clearances,
+    probes: &[Probe],
+    net: Option<&str>,
+    ends: &[(LayerId, Point)],
+    skip: &dyn Fn(&Copper) -> bool,
+) -> Option<Clash> {
     let board = &project.board;
-    let clear = copper.clearances(&board.rules);
     let net_rules = board.rules.for_net(net);
     let net = net.and_then(|n| copper.net_index(n));
     // Islands the route connects to: at its start (and at its end if the net isn't
@@ -77,7 +100,6 @@ pub fn check_with(
         .filter(|c| c.item.connects())
         .map(|c| c.island)
         .collect();
-    let mm = |v: f64| format!("{:.3} mm", v * 1e-6);
     let geos: Vec<(Geo, &Probe)> = probes.iter().map(|p| (p.geo(), p)).collect();
 
     for (geo, probe) in &geos {
@@ -117,9 +139,24 @@ pub fn check_with(
         }
     }
 
+    None
+}
+
+/// [`check_with`], all but the copper: non-plated holes, keepouts and the board edge
+/// (`area`: [`crate::zones::board_area`]).
+pub(crate) fn check_board(
+    project: &Project,
+    copper: &BoardConnectivity,
+    area: Option<&[crate::zones::Contour]>,
+    probes: &[Probe],
+    net: Option<&str>,
+) -> Option<Clash> {
+    let board = &project.board;
+    let geos: Vec<(Geo, &Probe)> = probes.iter().map(|p| (p.geo(), p)).collect();
+
     // Non-plated holes (mounting holes, alignment pegs, mechanical slots) have no copper
     // in `BoardConnectivity::items`, but pass through every copper layer.
-    let hole_clearance = net_rules.clearance.max(clear.default);
+    let hole_clearance = board.rules.for_net(net).clearance.max(board.rules.clearance);
     for hole in copper.npth_holes.iter().map(|h| &h.geo) {
         let reach = hole.bounds().grow(hole_clearance);
         for (geo, _) in &geos {
@@ -153,7 +190,7 @@ pub fn check_with(
         }
     }
 
-    if let Some(area) = crate::zones::board_area(board) {
+    if let Some(area) = area {
         let rings: Vec<Vec<Point>> = area
             .iter()
             .map(|c| c.iter().map(|p| Point::new(p[0].round() as Coord, p[1].round() as Coord)).collect())

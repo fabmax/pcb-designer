@@ -137,6 +137,12 @@ pub trait Target {
     fn drag_stops(&self, _ids: &[Self::Id]) -> Vec<DragStop> {
         Vec::new()
     }
+    /// How far towards `offset` a drag of `ids` along its axis goes: less where they would
+    /// come too close to something. Asked with the drag's last step (in undo group `group`)
+    /// taken back.
+    fn clear_offset(&mut self, _ids: &[Self::Id], offset: Point, _group: u64) -> Point {
+        offset
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -181,6 +187,9 @@ struct Drag<I> {
     anchor: Point,
     /// Total offset applied so far.
     moved: Point,
+    /// The offset last asked for, and whether it kept clear of things: `moved` is less
+    /// where there was no room (see [`Target::clear_offset`]).
+    asked: (Point, bool),
     /// Rotation applied so far (about `anchor`, before the offset).
     angle: Angle,
     /// Direction a single segment is constrained to (see [`Target::drag_axis`]).
@@ -362,6 +371,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
             start: pointer,
             anchor,
             moved: Point::ZERO,
+            asked: (Point::ZERO, false),
             angle: Angle::ZERO,
             axis: None,
             stops: Vec::new(),
@@ -583,6 +593,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
             start,
             anchor,
             moved: Point::ZERO,
+            asked: (Point::ZERO, false),
             angle: Angle::ZERO,
             axis,
             stops,
@@ -643,9 +654,12 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
 
     fn drag_to<T: Target<Id = I>>(&mut self, t: &mut T, drag: &mut Drag<I>, p: Point) {
         let target = self.drag_offset(drag, p);
-        if target == drag.moved {
+        // Alt and Ctrl drag across what's in the way.
+        let asked = (target, drag.axis.is_some() && self.keys.objects());
+        if if drag.carry { target == drag.moved } else { asked == drag.asked } {
             return;
         }
+        drag.asked = asked;
         if drag.carry {
             // A carried paste moves by steps: its undo group holds the paste itself.
             let step = target - drag.moved;
@@ -669,6 +683,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
             // went, keeping the message.
             let message = self.message.take();
             drag.moved = last;
+            drag.asked.0 = last; // tried again, and said again, while the pointer stays
             self.replay(t, drag);
             self.message = message;
         }
@@ -681,6 +696,9 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
         if drag.executed {
             t.retract(drag.group);
             drag.executed = false;
+        }
+        if drag.asked.1 && drag.angle == Angle::ZERO && drag.moved != Point::ZERO {
+            drag.moved = t.clear_offset(&drag.ids, drag.moved, drag.group);
         }
         let mut edits = Vec::new();
         if drag.angle != Angle::ZERO {
