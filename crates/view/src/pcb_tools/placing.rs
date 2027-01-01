@@ -7,6 +7,7 @@ use model::*;
 
 use super::{Ctx, PcbGhost, PcbSettings};
 use crate::drawing::{Draw, Drawing, Style};
+use crate::step_back;
 
 /// A new text at `p` as the settings say (empty).
 fn new_text(s: &PcbSettings, p: Point) -> Text {
@@ -60,7 +61,9 @@ impl Drawer {
         let done = !self.drawing.in_progress() && (shape.is_some() || was);
         if let Some(shape) = shape {
             let g = BoardGraphic { id: Id::new(), layer: ctx.s.line_layer, shape };
-            doc.execute(Command::Insert { objects: vec![Object::BoardGraphic(g)] }).map_err(|e| e.to_string())?;
+            let insert = Command::Insert { objects: vec![Object::BoardGraphic(g)] };
+            let (_, undo) = step_back::execute(doc, insert).map_err(|e| e.to_string())?;
+            self.drawing.added(undo);
         }
         Ok(done)
     }

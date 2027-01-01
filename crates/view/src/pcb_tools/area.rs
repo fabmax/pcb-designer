@@ -82,6 +82,15 @@ impl Area {
         true
     }
 
+    /// Backspace: take back the last corner. False when there is none.
+    pub fn step_back(&mut self) -> bool {
+        let had = self.corners.pop().is_some();
+        if self.corners.is_empty() {
+            self.cut_into = None;
+        }
+        had
+    }
+
     /// The zone or keepout the cutout being drawn cuts into.
     pub fn cut_into(&self) -> Option<ObjectId> {
         self.cut_into.filter(|_| self.in_progress())

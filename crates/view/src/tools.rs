@@ -5,6 +5,7 @@ use model::*;
 
 use crate::drawing::{Draw, Drawing, Style};
 use crate::item::{Content, Elem, Ghost, Item, ItemView, update_item};
+use crate::step_back;
 use editor_core::DocCore;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -238,6 +239,14 @@ impl Placer {
         }
     }
 
+    /// Backspace: take back the last point of the shape being drawn, of a line chain with
+    /// its line. False when nothing is being drawn.
+    pub fn step_back(&mut self, doc: &mut DocCore, view: &mut ItemView) -> Result<bool, String> {
+        let stepped = self.drawing.step_back(doc)?;
+        view.sync(doc);
+        Ok(stepped)
+    }
+
     /// Where the next click goes (snapped: a pin or pad being placed, a drawing's next
     /// point), for the position readout; `None` for the Select tool.
     pub fn position(&self) -> Option<Point> {
@@ -284,7 +293,12 @@ impl Placer {
                 let draw = self.tool.draw().expect("a drawing tool");
                 let style = self.style(item);
                 match self.drawing.click(draw, p, &style)? {
-                    Some(shape) => Some(add(doc, item, Ghost::Shape(shape), layer)?),
+                    Some(shape) => {
+                        let before = doc.editor().history().top_serial();
+                        let elem = add(doc, item, Ghost::Shape(shape), layer)?;
+                        self.drawing.added(step_back::added(doc, before));
+                        Some(elem)
+                    }
                     None => None,
                 }
             }

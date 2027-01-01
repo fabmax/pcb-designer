@@ -86,3 +86,23 @@ fn pad_arrays_are_one_undo_step() {
     lib.doc.undo();
     assert_eq!(pads(&lib).len(), 1);
 }
+
+#[test]
+fn backspace_takes_back_the_last_point() {
+    let (mut lib, mut view, fp) = footprint_doc();
+    let count = |lib: &LibraryDoc| lib.library().footprints.get(fp).unwrap().graphics.len();
+    let before = count(&lib);
+    let mut placer = Placer::default();
+    placer.set_tool(Tool::Line, view.content());
+    for x in [0.0, 1.0, 2.0] {
+        placer.click(&mut lib.doc, &mut view, Point::mm(x, 0.0)).unwrap();
+    }
+    assert_eq!(count(&lib), before + 2);
+    assert_eq!(placer.step_back(&mut lib.doc, &mut view), Ok(true));
+    assert_eq!(count(&lib), before + 1);
+    placer.click(&mut lib.doc, &mut view, Point::mm(1.0, 3.0)).unwrap();
+    let Shape::Line { a, b, .. } = last_graphic(&lib, fp) else { panic!("a line") };
+    assert_eq!((a, b), (Point::mm(1.0, 0.0), Point::mm(1.0, 3.0)));
+    placer.set_tool(Tool::Polygon, view.content());
+    assert_eq!(placer.step_back(&mut lib.doc, &mut view), Ok(false));
+}

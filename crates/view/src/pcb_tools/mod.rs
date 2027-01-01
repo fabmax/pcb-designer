@@ -86,19 +86,21 @@ impl PcbTool {
         match self {
             PcbTool::Select => "Click/box to select · drag to move · R rotate · F flip side · Del delete",
             PcbTool::Route => {
-                "Click a pad to start · click corners · ends on copper · V or L via to the next layer · Backspace takes a leg back · / corner · Shift+Space style · Shift+M mode · Shift+A via at · Esc done"
+                "Click a pad to start · click corners · ends on copper · V or L via to the next layer · Backspace one section back · / corner · Shift+Space style · Shift+M mode · Shift+A via at · Esc done"
             }
             PcbTool::Via => "Click to place a via · Esc done",
             PcbTool::Straighten => {
                 "Click a track to tidy up · drag a box for several (Alt: touching), then Enter · Esc done"
             }
             PcbTool::Outline => "Click two corners of the board outline · Esc done",
-            PcbTool::Zone => "Click the zone's corners · click the first or last corner again to close · Esc cancels",
+            PcbTool::Zone => {
+                "Click the zone's corners · click the first or last corner again to close · Backspace one back · Esc cancels"
+            }
             PcbTool::Keepout => {
-                "Click the keepout's corners · click the first or last corner again to close · Esc cancels"
+                "Click the keepout's corners · click the first or last corner again to close · Backspace one back · Esc cancels"
             }
             PcbTool::Cutout => {
-                "Start inside a zone or keepout · click the cutout's corners · click the first or last corner again to cut · Esc cancels"
+                "Start inside a zone or keepout · click the cutout's corners · click the first or last corner again to cut · Backspace one back · Esc cancels"
             }
             PcbTool::Measure => crate::measure::HINT,
             PcbTool::Text => {
@@ -795,13 +797,17 @@ impl PcbPlacer {
         self.settings.layer = to;
     }
 
-    /// Take back the last step of the track being routed (see
-    /// [`route::Route::step_back`]). False when none is.
+    /// Backspace: take back the last section of the track being routed (see
+    /// [`route::Route::step_back`]), or the last corner or line of what is being drawn.
+    /// False when nothing is.
     pub fn step_back(&mut self, doc: &mut DocCore) -> Result<bool, String> {
         let cursor = self.cursor;
         let (state, mut ctx) = self.split();
         match state {
             State::Route(r) => r.step_back(&mut ctx, doc, cursor),
+            State::Draw(d) => d.drawing.step_back(doc),
+            State::Area(a) => Ok(a.step_back()),
+            State::Outline(o) => Ok(o.escape()),
             _ => Ok(false),
         }
     }

@@ -80,9 +80,8 @@ touching one is a short. See [Libraries](libraries.md#board-parts).
 ## Routing
 
 The Route tool draws tracks leg by leg like wires (see
-[Drawing wires and tracks](editing.md#drawing-wires-and-tracks)). **Backspace** (or
-Delete) takes back the last leg, with its via and what it pushed aside, and you go on
-from there; again for the leg before it, up to the track's start. **⌘+mouse wheel**
+[Drawing wires and tracks](editing.md#drawing-wires-and-tracks)). **Backspace**
+goes back corner by corner, with the vias and what the track pushed aside. **⌘+mouse wheel**
 (Ctrl+wheel on Windows and Linux) changes its track width, also in the middle of a track:
 the leg being drawn follows at once, and a note by the pointer shows the new width. The
 steps are 0.05 mm below 0.5 mm, 0.1 mm up to 2 mm and 0.25 mm above, from the board's

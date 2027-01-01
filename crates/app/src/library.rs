@@ -1052,6 +1052,11 @@ impl ItemEditor<'_> {
         Ok(())
     }
 
+    /// Backspace while drawing: see [`view::tools::Placer::step_back`].
+    pub fn step_back(&mut self) -> Result<bool, String> {
+        self.tab.placer.step_back(&mut self.lib.doc, &mut self.tab.view)
+    }
+
     /// Delete: the polygon corner under the pointer, if any. `None`: no corner there.
     pub fn delete_hovered_corner(&mut self) -> Option<Result<(), String>> {
         let Open::Item(item) = self.tab.open else { return None };

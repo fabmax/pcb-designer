@@ -9,6 +9,7 @@ use model::*;
 
 use crate::bend::{self, Bend, Corners, Posture};
 use crate::drawing::{Draw, Drawing, Style};
+use crate::step_back;
 use crate::straighten_tool::StraightenTool;
 use crate::tools::{LineStyle, increment_name};
 use crate::view::View;
@@ -88,10 +89,10 @@ impl SchTool {
         match self {
             SchTool::Select => "Click/box to select · drag to move (wires follow) · R rotate · X mirror · Del delete",
             SchTool::Wire => {
-                "Click to start · click corners · ends on a pin or wire · / corner direction · Shift+Space style · Esc done"
+                "Click to start · click corners · ends on a pin or wire · / corner direction · Shift+Space style · Backspace one section back · Esc done"
             }
             SchTool::Bus => {
-                "Click to start · click corners · ends on a bus · / corner direction · Shift+Space style · Esc done (asks for a name)"
+                "Click to start · click corners · ends on a bus · / corner direction · Shift+Space style · Backspace one section back · Esc done (asks for a name)"
             }
             SchTool::BusEntry => "Click on a bus to place an entry · R rotate · X mirror · Esc done",
             SchTool::Straighten => {
@@ -380,6 +381,16 @@ pub struct Placed {
     pub text: Option<crate::text_edit::NewText>,
 }
 
+/// A click of the wire or bus being drawn: what it added.
+#[derive(Clone, Debug)]
+struct Leg {
+    points: Vec<Point>,
+    /// Its undo step.
+    undo: Option<u64>,
+    /// How many objects [`SchPlacer::chain`] had before.
+    chain: usize,
+}
+
 /// Active schematic tool and its in-progress state.
 #[derive(Clone, Debug)]
 pub struct SchPlacer {
@@ -395,6 +406,8 @@ pub struct SchPlacer {
     start: Option<Point>,
     /// Wires or bus wires of the chain being drawn.
     chain: Vec<ObjectId>,
+    /// Its clicks so far, for Backspace.
+    legs: Vec<Leg>,
     /// Objects of finished chains and placed entries, for [`SchPlacer::take_prompt`].
     finished: Vec<ObjectId>,
     cursor: Option<Point>,
@@ -422,6 +435,7 @@ impl Default for SchPlacer {
             new_sheet: None,
             start: None,
             chain: Vec::new(),
+            legs: Vec::new(),
             finished: Vec::new(),
             cursor: None,
             on_target: false,
@@ -725,7 +739,7 @@ impl SchPlacer {
         let mut placed = Placed::default();
         let command = match self.tool {
             SchTool::Select | SchTool::Probe | SchTool::Straighten => return Ok(placed),
-            SchTool::Wire => {
+            SchTool::Wire | SchTool::Bus => {
                 let Some(start) = self.start else {
                     self.start = Some(p);
                     self.posture.start();
@@ -737,30 +751,15 @@ impl SchPlacer {
                     placed.finished = true;
                     return Ok(placed);
                 }
-                let ends = connects_now(doc, sheet, p);
-                let points = self.leg(start, p);
-                self.start = if ends { None } else { Some(p) };
-                self.posture.start();
-                placed.finished = ends;
-                Command::AddWire { sheet: Some(sheet), points }
-            }
-            SchTool::Bus => {
-                let Some(start) = self.start else {
-                    self.start = Some(p);
-                    self.posture.start();
-                    return Ok(placed);
+                placed.finished = match self.tool {
+                    SchTool::Bus => on_bus(doc.project(), sheet, p),
+                    _ => connects_now(doc, sheet, p),
                 };
-                if start == p {
+                placed.objects = self.add_leg(doc, self.leg(start, p))?;
+                if placed.finished {
                     self.end_chain();
-                    placed.finished = true;
-                    return Ok(placed);
                 }
-                let ends = on_bus(doc.project(), sheet, p);
-                let points = self.leg(start, p);
-                self.start = if ends { None } else { Some(p) };
-                self.posture.start();
-                placed.finished = ends;
-                Command::AddBus { sheet: Some(sheet), points }
+                return Ok(placed);
             }
             SchTool::Draw(d) => {
                 let (style, was) = (self.style(), self.drawing.in_progress());
@@ -847,16 +846,10 @@ impl SchPlacer {
                 }
             }
         };
-        let changes = doc.execute(command).map_err(|e| e.to_string())?;
+        let (changes, undo) = step_back::execute(doc, command).map_err(|e| e.to_string())?;
         placed.objects = changes.changes.iter().filter(|c| c.is_insert()).map(|c| c.id).collect();
         match self.tool {
-            SchTool::Wire | SchTool::Bus => {
-                self.chain
-                    .extend(placed.objects.iter().filter(|id| matches!(id, ObjectId::Wire(_) | ObjectId::BusWire(_))));
-                if placed.finished {
-                    self.end_chain();
-                }
-            }
+            SchTool::Draw(_) => self.drawing.added(undo),
             SchTool::BusEntry => self.finished.extend(placed.objects.iter().copied()),
             SchTool::Label => self.settings.label = increment_name(&self.settings.label),
             SchTool::Place => self.advance_unit(doc.project(), &placed.objects),
@@ -869,7 +862,53 @@ impl SchPlacer {
     /// Stop drawing the current chain; its wires are checked by [`Self::take_prompt`].
     fn end_chain(&mut self) {
         self.start = None;
+        self.legs.clear();
         self.finished.append(&mut self.chain);
+    }
+
+    /// Backspace: take back the last section of the wire or bus being drawn (its start
+    /// when none is left), or the last point of a drawing. False when nothing is being
+    /// drawn; refused when something else was edited since the click.
+    pub fn step_back(&mut self, doc: &mut DocCore) -> Result<bool, String> {
+        if self.drawing.in_progress() {
+            return self.drawing.step_back(doc);
+        }
+        if self.start.is_none() {
+            return Ok(false);
+        }
+        let Some(leg) = self.legs.last() else {
+            self.end_chain();
+            return Ok(true);
+        };
+        let undone = step_back::take_back(doc, leg.undo)?;
+        let Some(Leg { mut points, chain, .. }) = self.legs.pop() else { return Ok(true) };
+        self.chain.truncate(chain);
+        self.start = points.first().copied();
+        self.posture.start();
+        points.pop();
+        if undone && points.len() > 1 {
+            // The leg again, up to its last corner.
+            self.add_leg(doc, points)?;
+        }
+        Ok(true)
+    }
+
+    /// Add a leg of the wire or bus being drawn; it goes on from its end. Returns the
+    /// objects created.
+    fn add_leg(&mut self, doc: &mut DocCore, points: Vec<Point>) -> Result<Vec<ObjectId>, String> {
+        let sheet = Some(self.sheet_in(doc.project()));
+        let command = match self.tool {
+            SchTool::Bus => Command::AddBus { sheet, points: points.clone() },
+            _ => Command::AddWire { sheet, points: points.clone() },
+        };
+        let (changes, undo) = step_back::execute(doc, command).map_err(|e| e.to_string())?;
+        let objects: Vec<ObjectId> = changes.changes.iter().filter(|c| c.is_insert()).map(|c| c.id).collect();
+        self.start = points.last().copied();
+        self.posture.start();
+        self.legs.push(Leg { points, undo, chain: self.chain.len() });
+        let wires = objects.iter().filter(|id| matches!(id, ObjectId::Wire(_) | ObjectId::BusWire(_)));
+        self.chain.extend(wires);
+        Ok(objects)
     }
 
     /// A label to ask for after a chain or entry was finished: the name of a new bus that

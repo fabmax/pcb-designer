@@ -525,3 +525,56 @@ fn local_labels_stay_above_their_wire() {
     assert!(up.max.x <= dot && up.max.y > mm(3.0), "{up:?}");
     assert!(down.max.x <= dot && down.min.y < mm(-3.0), "{down:?}");
 }
+
+#[test]
+fn backspace_takes_back_wires_and_buses_section_by_section() {
+    for tool in [SchTool::Wire, SchTool::Bus] {
+        let mut doc = Document::new(Project::new("T"));
+        let ends = |doc: &Document| -> Vec<(Point, Point)> {
+            let s = &doc.project().schematic;
+            let wires = s.wires.iter().map(|w| (w.a, w.b));
+            wires.chain(s.bus_wires.iter().map(|w| (w.a, w.b))).collect()
+        };
+        let mut t = SchPlacer::default();
+        t.set_tool(tool);
+        t.settings.corners = view::bend::Corners::Deg90;
+        t.settings.bend = view::bend::Bend::First;
+        let p = |x: f64, y: f64| Point::mm(x * 2.54, y * 2.54);
+        assert_eq!(t.step_back(&mut doc), Ok(false));
+        t.click(&mut doc, p(0.0, 0.0)).unwrap();
+        t.click(&mut doc, p(4.0, 3.0)).unwrap();
+        t.click(&mut doc, p(8.0, 3.0)).unwrap();
+        assert_eq!(ends(&doc).len(), 3);
+        // The straight leg at once, the one with the corner in two steps.
+        assert_eq!(t.step_back(&mut doc), Ok(true));
+        assert_eq!(ends(&doc), vec![(p(0.0, 0.0), p(4.0, 0.0)), (p(4.0, 0.0), p(4.0, 3.0))]);
+        assert_eq!(t.step_back(&mut doc), Ok(true));
+        assert_eq!(ends(&doc), vec![(p(0.0, 0.0), p(4.0, 0.0))]);
+        // On from the corner, straight ahead: one wire, and back again.
+        t.click(&mut doc, p(9.0, 0.0)).unwrap();
+        assert_eq!(ends(&doc).len(), 1);
+        assert_eq!(t.step_back(&mut doc), Ok(true));
+        assert_eq!(ends(&doc), vec![(p(0.0, 0.0), p(4.0, 0.0))]);
+        assert_eq!(t.step_back(&mut doc), Ok(true));
+        assert!(ends(&doc).is_empty() && t.in_progress());
+        assert_eq!(t.step_back(&mut doc), Ok(true));
+        assert!(!t.in_progress());
+        assert!(t.take_prompt(&mut doc, mm(1.27)).is_none(), "no bus to name");
+        assert!(doc.undo().is_none());
+    }
+}
+
+#[test]
+fn backspace_takes_back_sheet_drawings() {
+    let mut doc = Document::new(Project::new("T"));
+    let mut t = SchPlacer::default();
+    t.set_tool(SchTool::Draw(Draw::Line));
+    for x in [0.0, 5.0, 10.0] {
+        t.click(&mut doc, Point::mm(x, 0.0)).unwrap();
+    }
+    assert_eq!(t.step_back(&mut doc), Ok(true));
+    assert_eq!(doc.project().schematic.graphics.len(), 1);
+    t.click(&mut doc, Point::mm(5.0, 5.0)).unwrap();
+    let last = doc.project().schematic.graphics.iter().last().unwrap();
+    assert!(matches!(last.shape, Shape::Line { a, b, .. } if (a, b) == (Point::mm(5.0, 0.0), Point::mm(5.0, 5.0))));
+}

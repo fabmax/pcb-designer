@@ -41,6 +41,13 @@ Corner styles (tool settings, or Shift+Space to cycle): 90°, 45° and free angl
 and buses; 45°, 90°, arc 45° and arc 90° for tracks (the arc styles round the corner as
 widely as the legs allow).
 
+**Backspace** (or Delete) takes back what you drew last, and you go on from there: first
+the part after the leg's corner, then the part before it, then the leg before that, up to
+the start. A leg that Route led round something else than its corner goes at once. The
+drawing tools work the same: Backspace takes back the last corner of a zone, keepout,
+cutout or polygon, and the last line of a line chain. If something else was edited since
+(by an agent, say), undo that first.
+
 Routing has more to it (design rules, vias, push and shove): see
 [PCB](pcb.md#routing).
 

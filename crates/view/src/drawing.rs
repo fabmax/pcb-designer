@@ -2,8 +2,10 @@
 //! editors: line chains, rectangles, circles, arcs and polygons, with the shape being
 //! drawn as a ghost under the pointer.
 
+use editor_core::DocCore;
 use model::*;
 
+use crate::step_back::take_back;
 use crate::tools::LineStyle;
 
 /// What a drawing tool draws.
@@ -37,13 +39,15 @@ impl Draw {
     /// Usage, for the status bar.
     pub fn hint(self) -> &'static str {
         match self {
-            Draw::Line => "Click points · click the last point again or Esc to finish",
+            Draw::Line => "Click points · click the last point again or Esc to finish · Backspace one back",
             Draw::Rect => "Click two corners",
             Draw::Circle => "Click center, then a point on the circle",
             Draw::Arc => {
                 "Click the centre, the start, then the end (the arc follows the pointer) · / other way · Esc cancel"
             }
-            Draw::Polygon => "Click the corners · click the first or last corner again to close · Esc cancel",
+            Draw::Polygon => {
+                "Click the corners · click the first or last corner again to close · Backspace one back · Esc cancel"
+            }
         }
     }
 
@@ -79,6 +83,8 @@ pub struct Drawing {
     /// Line chains: the last point; rectangle corner, circle centre, arc centre and start,
     /// polygon corners.
     points: Vec<Point>,
+    /// The lines of the chain so far: where each started and its undo step.
+    lines: Vec<(Point, Option<u64>)>,
     cursor: Option<Point>,
     /// The arc's sweep so far (degrees, counterclockwise positive), following the pointer
     /// around the centre.
@@ -94,6 +100,27 @@ impl Drawing {
     /// Drop the shape being drawn.
     pub fn clear(&mut self) {
         self.points.clear();
+        self.lines.clear();
+    }
+
+    /// The shape the last click finished was added as undo step `undo` (for
+    /// [`Self::step_back`] through a line chain).
+    pub fn added(&mut self, undo: Option<u64>) {
+        if let Some(line) = self.lines.last_mut() {
+            line.1 = undo;
+        }
+    }
+
+    /// Backspace: take back the last point, of a line chain with its line. False when
+    /// nothing is being drawn.
+    pub fn step_back(&mut self, doc: &mut DocCore) -> Result<bool, String> {
+        if let Some(&(start, undo)) = self.lines.last() {
+            take_back(doc, undo)?;
+            self.lines.pop();
+            self.points = vec![start];
+            return Ok(true);
+        }
+        Ok(self.points.pop().is_some())
     }
 
     /// Track the (snapped) pointer; an arc follows its turn around the centre.
@@ -131,11 +158,12 @@ impl Drawing {
         Ok(match draw {
             Draw::Line => match self.points.last() {
                 Some(&prev) if prev == p => {
-                    self.points.clear();
+                    self.clear();
                     None
                 }
                 Some(&prev) => {
                     self.points = vec![p];
+                    self.lines.push((prev, None));
                     Some(style.line.line(prev, p, width))
                 }
                 None => {

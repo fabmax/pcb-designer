@@ -10,8 +10,10 @@ use model::*;
 
 use super::{Ctx, PcbGhost, PcbSettings, ViaAt, chord_points, snap_to_copper};
 use crate::bend::Posture;
+use crate::step_back::take_back;
 
 /// A via on the leg being drawn.
+#[derive(Clone, Debug)]
 struct ArmedVia {
     to: LayerId,
     span: Option<[LayerId; 2]>,
@@ -28,6 +30,7 @@ type RouteKey = (u64, Option<String>, LayerId, Coord, Vec<Segment>, RouteMode, O
 type Segment = (Point, Point, Option<Point>);
 
 /// A leg as it's laid.
+#[derive(Clone, Debug)]
 struct Laid {
     /// On the active layer; the via comes at its end. Empty with the via at the leg's start.
     first: Vec<Segment>,
@@ -35,13 +38,115 @@ struct Laid {
     second: Vec<Segment>,
 }
 
-/// A click that added to the track being routed: what it was before.
+/// What a click adds to the track being routed.
 #[derive(Clone, Debug)]
-struct Step {
+struct Leg {
     start: Point,
+    /// The net and the active layer before the click.
     net: Option<String>,
     layer: LayerId,
-    /// The undo step it made (`None`: it only changed the layer).
+    /// The layer the track goes on on.
+    to: LayerId,
+    width: Coord,
+    mode: RouteMode,
+    laid: Laid,
+    /// Where the leg asked for turns (a rounded corner: where its arc starts).
+    corner: Option<Point>,
+    /// The via between [`Laid::first`] and [`Laid::second`].
+    via: Option<ArmedVia>,
+}
+
+impl Leg {
+    fn end(&self) -> Point {
+        self.laid.second.last().or(self.laid.first.last()).map_or(self.start, |s| s.1)
+    }
+
+    fn commands(&self) -> Vec<Command> {
+        let track = |layer, from, segs: &[Segment]| Command::AddTrack {
+            layer,
+            points: std::iter::once(from).chain(segs.iter().map(|s| s.1)).collect(),
+            width: Some(self.width),
+            mids: segs.iter().map(|s| s.2).collect(),
+        };
+        let Laid { first, second } = &self.laid;
+        let via_at = first.last().map_or(self.start, |s| s.1);
+        let mut commands = Vec::new();
+        if !first.is_empty() {
+            commands.push(track(self.layer, self.start, first));
+        }
+        if let Some(v) = &self.via {
+            commands.push(Command::AddVia { pos: via_at, diameter: None, drill: None, span: v.span });
+        }
+        if !second.is_empty() {
+            commands.push(track(self.to, via_at, second));
+        }
+        commands
+    }
+
+    /// Up to its corner, with a via that's not after it. `None`: it goes as a whole, as it
+    /// has no corner (any more) or the router led it round that. (Not piece by piece: the
+    /// router's way round something has many small ones.)
+    fn shorter(&self) -> Option<Leg> {
+        let mut leg = self.clone();
+        let corner = leg.corner.take()?;
+        let Laid { first, second } = &mut leg.laid;
+        let at = |part: &[Segment]| part.iter().position(|s| s.1 == corner).map(|i| i + 1);
+        if second.is_empty() {
+            let n = at(first).filter(|&n| n < first.len() || leg.via.is_some())?;
+            first.truncate(n);
+            leg.via = None;
+            leg.to = leg.layer;
+        } else if let Some(n) = at(second) {
+            second.truncate(n);
+        } else if first.last()?.1 == corner {
+            second.clear();
+        } else {
+            return None;
+        }
+        Some(leg)
+    }
+
+    /// Lay a shortened leg again on the board without it. In Shove mode the router pushes
+    /// anew (for less). Returns its undo step; `None` when it doesn't fit.
+    fn lay_again(&mut self, doc: &mut DocCore) -> Option<u64> {
+        if self.mode == RouteMode::Shove {
+            let from_via = self.laid.first.is_empty();
+            let part = if from_via { &mut self.laid.second } else { &mut self.laid.first };
+            let points = chord_points(self.start, part);
+            doc.route_copper();
+            let (project, copper) = doc.route_base();
+            let via = self.via.as_ref().map(|v| (v.diameter, v.layers));
+            let (net, mode, width) = (self.net.as_deref(), self.mode, self.width);
+            let routed = if from_via {
+                router::route_from_via(project, copper, mode, [self.layer, self.to], width, net, &points, via)
+            } else {
+                router::route(project, copper, mode, self.layer, width, net, &points, via)
+            };
+            if !routed.reached {
+                return None;
+            }
+            if routed.points != points {
+                *part = sections(&routed);
+            }
+            let pushes = routed.shoved.commands(project);
+            if !pushes.is_empty() {
+                doc.set_route_preview(pushes).ok()?;
+            }
+        }
+        doc.commit_route(self.commands()).ok()?
+    }
+}
+
+/// The router's path, section by section.
+fn sections(r: &Routed) -> Vec<Segment> {
+    r.points.windows(2).map(|w| (w[0], w[1], None)).collect()
+}
+
+/// A click of the track being routed: what it added, and its undo step (`None`: it only
+/// changed the layer).
+#[derive(Clone, Debug)]
+struct Step {
+    leg: Leg,
     undo: Option<u64>,
 }
 
@@ -134,11 +239,10 @@ impl Route {
     /// What the leg to `p` adds: the router's path (straight segments; the leg's own
     /// when the router left it as it was), else the leg.
     fn laid(&self, s: &PcbSettings, posture: &Posture, start: Point, p: Point) -> Laid {
-        let path = |r: &Routed| r.points.windows(2).map(|w| (w[0], w[1], None)).collect::<Vec<_>>();
         if let Some((corner, _)) = self.turn(s, posture, p) {
             return match &self.routed {
                 Some(r) if s.route_mode != RouteMode::Highlight => {
-                    Laid { first: path(r), second: self.routed_on.as_ref().map(path).unwrap_or_default() }
+                    Laid { first: sections(r), second: self.routed_on.as_ref().map(sections).unwrap_or_default() }
                 }
                 _ => Laid { first: vec![(start, corner, None)], second: vec![(corner, p, None)] },
             };
@@ -149,7 +253,7 @@ impl Route {
         }
         let leg = Self::leg(s, posture, start, p);
         let leg = match &self.routed {
-            Some(r) if s.route_mode != RouteMode::Highlight && r.points != chord_points(start, &leg) => path(r),
+            Some(r) if s.route_mode != RouteMode::Highlight && r.points != chord_points(start, &leg) => sections(r),
             _ => leg,
         };
         if from_start { Laid { first: Vec::new(), second: leg } } else { Laid { first: leg, second: Vec::new() } }
@@ -281,28 +385,28 @@ impl Route {
         true
     }
 
-    /// Backspace while routing takes back the last step: the armed via, else the last
-    /// click with what it added and pushed, else the track's start. False when no track
-    /// is being routed; refused when something else was edited since the click.
+    /// Backspace while routing takes back the last thing: the armed via, else the last
+    /// leg up to its corner, then the rest of it (with its via and pushes), else the track's start. False when no
+    /// track is being routed; refused when something else was edited since the click.
     pub fn step_back(&mut self, ctx: &mut Ctx, doc: &mut DocCore, cursor: Option<Point>) -> Result<bool, String> {
         if self.start.is_none() {
             return Ok(false);
         }
         if self.via_to.take().is_none() {
-            if let Some(serial) = self.steps.last().and_then(|s| s.undo) {
-                doc.drop_route_preview();
-                let history = doc.editor().history();
-                if history.top_serial() == Some(serial) {
-                    doc.undo();
-                } else if history.is_done(serial) {
-                    return Err("Something else was edited since this leg: undo that first".into());
-                } // else it was undone already
-            }
+            let undo = self.steps.last().and_then(|s| s.undo);
+            let undone = take_back(doc, undo)?;
             match self.steps.pop() {
-                Some(step) => {
-                    self.start = Some(step.start);
-                    self.net = step.net;
-                    ctx.s.layer = step.layer;
+                Some(Step { leg, .. }) => {
+                    self.start = Some(leg.start);
+                    self.net = leg.net.clone();
+                    ctx.s.layer = leg.layer;
+                    // The leg again, up to its last corner.
+                    if undone
+                        && let Some(mut leg) = leg.shorter()
+                        && let Some(undo) = leg.lay_again(doc)
+                    {
+                        self.go_on_from(ctx, doc, leg, Some(undo));
+                    }
                 }
                 None => {
                     self.start = None;
@@ -346,33 +450,20 @@ impl Route {
         // Where it ends, and on which layer.
         let on = from_start.or(armed.as_ref().filter(|_| !second.is_empty()).map(|v| v.to));
         let layer_to = on.unwrap_or(layer);
-        let p = second.last().map_or(via_at, |s| s.1);
+        let (p_asked, p) = (p, second.last().map_or(via_at, |s| s.1));
         let ends = p != start && doc.route_copper().item_at(p, layer_to).is_some();
-        let width = Some(self.width(ctx.s, doc));
-        let track = |layer, from, segs: &[Segment]| Command::AddTrack {
-            layer,
-            points: std::iter::once(from).chain(segs.iter().map(|s| s.1)).collect(),
-            width,
-            mids: segs.iter().map(|s| s.2).collect(),
-        };
         // With the via at its end (not on copper: the track ends there), its corner or its
         // start, and what all of it pushed (the preview), as one undo step.
-        let mut commands = Vec::new();
-        if !first.is_empty() {
-            commands.push(track(layer, start, &first));
-        }
         let via = armed.filter(|_| !ends || on.is_some());
-        if let Some(v) = &via {
-            commands.push(Command::AddVia { pos: via_at, diameter: None, drill: None, span: v.span });
-        }
-        if !second.is_empty() {
-            commands.push(track(layer_to, via_at, &second));
-        }
-        let undo = doc.commit_route(commands).map_err(|e| e.to_string())?;
-        self.steps.push(Step { start, net: self.net.clone(), layer, undo });
-        if let Some(to) = on.or(via.map(|v| v.to)) {
-            ctx.s.layer = to;
-        }
+        let to = on.or(via.as_ref().map(|v| v.to)).unwrap_or(layer);
+        let (net, width, mode) = (self.net.clone(), self.width(ctx.s, doc), ctx.s.route_mode);
+        let asked = Self::leg(ctx.s, ctx.posture, start, p_asked);
+        let corner = match self.turn(ctx.s, ctx.posture, p_asked) {
+            Some((corner, _)) => Some(corner),
+            None => asked.first().filter(|s| asked.len() > 1 && s.2.is_none()).map(|s| s.1),
+        };
+        let leg = Leg { start, net, layer, to, width, mode, laid: Laid { first, second }, corner, via };
+        let undo = doc.commit_route(leg.commands()).map_err(|e| e.to_string())?;
         self.via_to = None;
         ctx.posture.start();
         self.clash = None;
@@ -380,17 +471,27 @@ impl Route {
         self.routed = None;
         self.routed_on = None;
         if ends {
+            ctx.s.layer = to;
             self.start = None;
             self.net = None;
+            self.steps.clear();
         } else {
-            self.start = Some(p);
-            if self.net.is_none() {
-                // Started in free space: the net is known once connected.
-                let copper = doc.current_copper();
-                self.net = copper.item_at(p, layer_to).and_then(|c| copper.net_of(c.item)).map(str::to_string);
-            }
+            self.go_on_from(ctx, doc, leg, undo);
         }
         Ok(ends)
+    }
+
+    /// The track goes on from the end of `leg`, which was added as undo step `undo`.
+    fn go_on_from(&mut self, ctx: &mut Ctx, doc: &mut DocCore, leg: Leg, undo: Option<u64>) {
+        let end = leg.end();
+        ctx.s.layer = leg.to;
+        self.start = Some(end);
+        if self.net.is_none() {
+            // Started in free space: the net is known once connected.
+            let copper = doc.current_copper();
+            self.net = copper.item_at(end, leg.to).and_then(|c| copper.net_of(c.item)).map(str::to_string);
+        }
+        self.steps.push(Step { leg, undo });
     }
 
     /// Escape: the armed via goes, else the track being routed ends. False when there

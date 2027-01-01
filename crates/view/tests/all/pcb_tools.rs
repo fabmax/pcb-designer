@@ -1215,3 +1215,140 @@ fn the_layer_keys_go_to_a_layer_or_arm_a_via_to_it() {
     t.go_to_layer(&mut doc, top);
     assert_eq!(t.via_to(), None, "the leg's own layer takes the via back");
 }
+
+fn hover_click(t: &mut PcbPlacer, doc: &mut Document, x: f64, y: f64) {
+    let p = Point::mm(x, y);
+    t.hover(doc, Some((p, p)), mm(0.0));
+    assert!(!t.click(doc).unwrap(), "goes on");
+}
+
+/// The tracks as (layer, ends in order), sorted; and the vias.
+fn routed(doc: &Document) -> (Vec<(LayerId, Point, Point)>, Vec<Point>) {
+    let b = &doc.project().board;
+    let key = |p: &Point| (p.x, p.y);
+    let ends = |t: &Track| if key(&t.a) <= key(&t.b) { (t.layer, t.a, t.b) } else { (t.layer, t.b, t.a) };
+    let mut tracks: Vec<_> = b.tracks.iter().map(ends).collect();
+    tracks.sort_by_key(|t| (key(&t.1), key(&t.2)));
+    (tracks, b.vias.iter().map(|v| v.pos).collect())
+}
+
+#[test]
+fn backspace_takes_back_a_leg_with_a_corner_in_two_steps() {
+    use view::pcb_tools::{RouteMode, ViaAt};
+    let (top, bottom) = (LayerId::TOP_COPPER, LayerId::BOTTOM_COPPER);
+    let (a, corner, b) = (Point::mm(0.0, 0.0), Point::mm(6.0, 0.0), Point::mm(10.0, 4.0));
+    for mode in [RouteMode::Shove, RouteMode::Walkaround, RouteMode::Highlight] {
+        // Without a via, then with one at each position.
+        for via_at in [None, Some(ViaAt::Pointer), Some(ViaAt::Corner), Some(ViaAt::Start)] {
+            let mut doc = Document::new(Project::new("T"));
+            let mut t = PcbPlacer::default();
+            t.set_tool(PcbTool::Route);
+            t.settings.route_mode = mode;
+            t.settings.bend = view::bend::Bend::First;
+            hover_click(&mut t, &mut doc, 0.0, 0.0);
+            if let Some(at) = via_at {
+                t.settings.via_at = at;
+                t.go_to_layer(&mut doc, bottom);
+            }
+            hover_click(&mut t, &mut doc, 10.0, 4.0);
+            let why = format!("{mode:?} {via_at:?}");
+            let (l1, l2, vias) = match via_at {
+                None => (top, top, vec![]),
+                Some(ViaAt::Pointer) => (top, top, vec![b]),
+                Some(ViaAt::Corner) => (top, bottom, vec![corner]),
+                Some(ViaAt::Start) => (bottom, bottom, vec![a]),
+            };
+            assert_eq!(routed(&doc), (vec![(l1, a, corner), (l2, corner, b)], vias.clone()), "{why}");
+            // The section after the corner: a via at the end goes with it, the others stay.
+            assert_eq!(t.step_back(&mut doc), Ok(true));
+            let vias = if via_at == Some(ViaAt::Pointer) { vec![] } else { vias };
+            let layer = if vias.is_empty() { top } else { bottom };
+            assert_eq!(routed(&doc), (vec![(l1, a, corner)], vias), "{why}");
+            assert_eq!(t.settings.layer, layer, "{why}");
+            assert_eq!(leg_ghosts(&t, &doc).0.first().map(|g| (g.0, g.1)), Some((layer, corner)), "{why}");
+            // The rest, back on the first layer.
+            assert_eq!(t.step_back(&mut doc), Ok(true));
+            assert_eq!((routed(&doc), t.settings.layer), ((vec![], vec![]), top), "{why}");
+            assert!(t.in_progress());
+            assert_eq!(t.step_back(&mut doc), Ok(true));
+            assert!(!t.in_progress());
+            // One undo step a click: nothing of it is left to undo.
+            assert!(doc.undo().is_none(), "{why}");
+        }
+    }
+}
+
+#[test]
+fn backspace_to_the_corner_lets_pushed_tracks_spring_back() {
+    use view::pcb_tools::RouteMode;
+    let mut doc = Document::new(Project::new("T"));
+    // Only the second section runs into it.
+    let wall = Track::straight(LayerId::TOP_COPPER, Point::mm(2.0, 5.5), Point::mm(20.0, 5.5), mm(0.25));
+    doc.execute(Command::Insert { objects: vec![Object::Track(wall.clone())] }).unwrap();
+    let mut t = PcbPlacer::default();
+    t.set_tool(PcbTool::Route);
+    t.settings.route_mode = RouteMode::Shove;
+    t.settings.corners = view::bend::Corners::Deg90;
+    t.settings.bend = view::bend::Bend::First;
+    hover_click(&mut t, &mut doc, 0.0, 0.0);
+    hover_click(&mut t, &mut doc, 10.0, 5.2);
+    assert_ne!(doc.project().board.tracks.get(wall.id), Some(&wall), "pushed");
+    assert_eq!(t.step_back(&mut doc), Ok(true));
+    doc.drop_route_preview();
+    let top = LayerId::TOP_COPPER;
+    let expected = vec![(top, Point::mm(0.0, 0.0), Point::mm(10.0, 0.0)), (top, wall.a, wall.b)];
+    assert_eq!(routed(&doc).0, expected);
+}
+
+#[test]
+fn backspace_takes_a_rounded_corner_with_the_section_after_it() {
+    let mut doc = Document::new(Project::new("T"));
+    let mut t = PcbPlacer::default();
+    t.set_tool(PcbTool::Route);
+    t.settings.corners = view::bend::Corners::Arc90;
+    hover_click(&mut t, &mut doc, 0.0, 0.0);
+    hover_click(&mut t, &mut doc, 10.0, 4.0);
+    assert!(doc.project().board.tracks.iter().any(|t| t.mid.is_some()));
+    assert_eq!(t.step_back(&mut doc), Ok(true));
+    assert!(doc.project().board.tracks.iter().all(|t| t.mid.is_none()));
+    assert!(doc.project().board.tracks.len() <= 1);
+}
+
+#[test]
+fn backspace_takes_back_corners_of_areas_and_points_of_drawings() {
+    let mut doc = Document::new(Project::new("T"));
+    for tool in [PcbTool::Keepout, PcbTool::Draw(Draw::Polygon)] {
+        let mut t = PcbPlacer::default();
+        t.set_tool(tool);
+        assert_eq!(t.step_back(&mut doc), Ok(false));
+        for (x, y) in [(0.0, 0.0), (10.0, 0.0), (20.0, 20.0)] {
+            hover_click(&mut t, &mut doc, x, y);
+        }
+        assert_eq!(t.step_back(&mut doc), Ok(true));
+        hover_click(&mut t, &mut doc, 10.0, 10.0);
+        let p = Point::mm(0.0, 0.0);
+        t.hover(&mut doc, Some((p, p)), mm(0.0));
+        assert!(t.click(&mut doc).unwrap(), "closed");
+    }
+    let corners = vec![Point::mm(0.0, 0.0), Point::mm(10.0, 0.0), Point::mm(10.0, 10.0)];
+    let board = &doc.project().board;
+    assert_eq!(board.keepouts.iter().next().unwrap().outline, corners);
+    let drawn = board.graphics.iter().next().unwrap();
+    assert!(matches!(&drawn.shape, Shape::Polygon { points, .. } if *points == corners));
+
+    // A line chain: with the line that led there.
+    let mut doc = Document::new(Project::new("T"));
+    let mut t = PcbPlacer::default();
+    t.set_tool(PcbTool::Draw(Draw::Line));
+    for (x, lines) in [(0.0, 0), (5.0, 1), (9.0, 2)] {
+        hover_click(&mut t, &mut doc, x, x);
+        assert_eq!(doc.project().board.graphics.len(), lines);
+    }
+    for lines in [1, 0] {
+        assert_eq!(t.step_back(&mut doc), Ok(true));
+        assert_eq!(doc.project().board.graphics.len(), lines);
+        assert!(t.in_progress());
+    }
+    assert_eq!(t.step_back(&mut doc), Ok(true));
+    assert_eq!((t.in_progress(), t.step_back(&mut doc)), (false, Ok(false)));
+}

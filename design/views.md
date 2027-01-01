@@ -224,6 +224,11 @@ router behind the Route tool are in [connectivity.md](connectivity.md).
   by the library `Placer` (`Tool::draw`), `SchTool::Draw(Draw)` and `PcbTool::Draw(Draw)`.
   `/` flips the arc being drawn (the app calls `flip_arc` and `toggle_posture`, each a
   no-op for the other tool).
+- **Backspace while drawing** (`step_back.rs`, each placer's `step_back`; the app's
+  `Action::Delete` asks the tool first): a click that changed the document remembers its
+  undo step's serial, and `take_back` undoes exactly that one. It refuses when another
+  edit came after it (an agent's), and does nothing when ⌘Z took it back already (then
+  only the start moves). A wire, bus or track leg with a corner is laid again up to it.
 - **Schematic tools** (`sch_tools`): wire, bus, bus entry, label, power, junction, no
   connect, drawings (`SchGraphic`s added with `Command::Insert`, snapping to the grid),
   sheet (places a new sheet's symbol with one `AddSheet`), place.

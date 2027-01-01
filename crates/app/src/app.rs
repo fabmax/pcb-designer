@@ -3776,6 +3776,10 @@ impl WindowCtx<'_> {
                 return true;
             }
             _ if !self.win.sch.is_placing() => return false,
+            Action::Delete => {
+                let stepped = self.win.sch.step_back(&mut self.proj.session.project.doc);
+                return self.stepped_back(stepped);
+            }
             Action::Rotate => {
                 self.win.sch.rotate();
                 return true;
@@ -3816,6 +3820,14 @@ impl WindowCtx<'_> {
             .get(ViewId::Board)
             .it
             .refresh(&mut self.win.views.target(&mut self.proj.session.project.doc, ViewId::Board));
+    }
+
+    /// What a tool's `step_back` did, as whether Backspace is handled.
+    fn stepped_back(&mut self, stepped: Result<bool, String>) -> bool {
+        stepped.unwrap_or_else(|e| {
+            self.set_status(e);
+            true
+        })
     }
 
     /// Board tool shortcuts. Returns true if handled.
@@ -3878,12 +3890,10 @@ impl WindowCtx<'_> {
                 self.set_status(format!("Other layers: {label}"));
                 return true;
             }
-            // On a track being routed: its last leg, not the selection.
-            Action::Delete if self.win.pcb.tool() == PcbTool::Route && self.win.pcb.in_progress() => {
-                if let Err(e) = self.win.pcb.step_back(&mut self.proj.session.project.doc) {
-                    self.set_status(e);
-                }
-                return true;
+            // Of what is being routed or drawn: its last section, not the selection.
+            Action::Delete => {
+                let stepped = self.win.pcb.step_back(&mut self.proj.session.project.doc);
+                return self.stepped_back(stepped);
             }
             Action::NextRouteMode => {
                 let s = &mut self.win.pcb.settings;
@@ -4528,9 +4538,13 @@ impl WindowCtx<'_> {
             Action::Rotate => key_msg(&mut l, KeyAction::Rotate),
             Action::Rotate45 => key_msg(&mut l, KeyAction::Rotate45),
             Action::Mirror | Action::Flip => key_msg(&mut l, KeyAction::Mirror),
-            Action::Delete => match l.delete_hovered_corner() {
-                Some(r) => r.err(),
-                None => key_msg(&mut l, KeyAction::Delete),
+            Action::Delete => match l.step_back() {
+                Ok(true) => None,
+                Err(e) => Some(e),
+                Ok(false) => match l.delete_hovered_corner() {
+                    Some(r) => r.err(),
+                    None => key_msg(&mut l, KeyAction::Delete),
+                },
             },
             Action::ConvertToPolygon => l.convert_to_polygon().err(),
             Action::CreateArray => {

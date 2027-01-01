@@ -41,6 +41,7 @@ pub mod project_libs;
 pub mod props;
 pub mod sch_tools;
 pub mod sim_overlay;
+pub mod step_back;
 pub mod straighten_tool;
 pub mod style;
 pub mod text_edit;
