@@ -65,14 +65,25 @@ pub struct Canvas {
 #[derive(Clone, Copy, Debug)]
 struct Pan {
     last: egui::Pos2,
-    /// The pointer was moved from `.0` to `.1`.
-    warp: Option<(egui::Pos2, egui::Pos2)>,
+    warp: Option<Warp>,
 }
 
-/// Cursor warps that didn't take in a row (Wayland can't warp); at [`WARP_TRIES`],
-/// pans stop warping.
-static WARP_FAILS: AtomicU64 = AtomicU64::new(0);
-const WARP_TRIES: u64 = 3;
+/// The cursor was put from `from` to `to`, but no pointer position from there has come in yet.
+#[derive(Clone, Copy, Debug)]
+struct Warp {
+    from: egui::Pos2,
+    to: egui::Pos2,
+    /// When (egui's time), and how many tries that makes in a row.
+    at: f64,
+    tries: u32,
+}
+
+/// How long a cursor warp may take to show (seconds): until then, positions on the old side
+/// are moves from before it that were still queued.
+const WARP_WAIT: f64 = 0.5;
+/// A pan drag gives up wrapping after this many warps in a row that never showed (Wayland
+/// can't warp). The next drag tries again.
+const WARP_TRIES: u32 = 3;
 /// A pan drag wraps the cursor around once it is this close (points) to the canvas edge.
 const WRAP_MARGIN: f32 = 3.0;
 
@@ -94,6 +105,30 @@ fn wrap_point(rect: egui::Rect, pos: egui::Pos2) -> Option<egui::Pos2> {
         }
     };
     Some(egui::pos2(wrap(pos.x, inner.min.x, inner.max.x), wrap(pos.y, inner.min.y, inner.max.y)))
+}
+
+impl Pan {
+    /// The pointer is at `pos` in a pan over `rect`: how far that pans, and where to put
+    /// the cursor if it is to wrap around now.
+    fn step(&mut self, pos: egui::Pos2, rect: egui::Rect, now: f64) -> (egui::Vec2, Option<egui::Pos2>) {
+        let last = std::mem::replace(&mut self.last, pos);
+        let mut delta = pos - last;
+        let mut tries = 0;
+        if let Some(w) = self.warp {
+            // A jump there from the old side, not the hand moving across.
+            let across = last.distance(w.to) > w.from.distance(w.to) / 2.0;
+            if across && pos.distance(w.to) < pos.distance(last) {
+                // Arrived: the movement since is from where the cursor was put.
+                delta = pos - w.to;
+            } else if now - w.at < WARP_WAIT || w.tries >= WARP_TRIES {
+                return (delta, None);
+            } else {
+                tries = w.tries;
+            }
+        }
+        self.warp = wrap_point(rect, pos).map(|to| Warp { from: pos, to, at: now, tries: tries + 1 });
+        (delta, self.warp.map(|w| w.to))
+    }
 }
 
 /// How long a [`Canvas::flash`] note stays.
@@ -241,30 +276,13 @@ impl Canvas {
     /// Pan by the pointer's movement. At the canvas edge the cursor wraps around to the
     /// other side (as in KiCad), so a drag pans any distance.
     fn pan_drag(&mut self, ui: &egui::Ui, response: &egui::Response, rect: egui::Rect) {
-        let Some(pos) = ui.input(|i| i.pointer.latest_pos()) else { return };
+        let (pos, now) = ui.input(|i| (i.pointer.latest_pos(), i.time));
+        let Some(pos) = pos else { return };
         let pan = self.pan.get_or_insert(Pan { last: pos - response.drag_delta(), warp: None });
-        let mut delta = pos - pan.last;
-        if let Some((from, to)) = pan.warp {
-            if pos == from {
-                // No pointer event since the warp: nothing moved.
-                return;
-            }
-            if pos.distance(to) < pos.distance(from) {
-                // Arrived: the movement since is from where the cursor was put.
-                delta = pos - to;
-                WARP_FAILS.store(0, Ordering::Relaxed);
-            } else {
-                WARP_FAILS.fetch_add(1, Ordering::Relaxed);
-            }
-            pan.warp = None;
-        }
+        let (delta, warp) = pan.step(pos, rect, now);
         self.camera.pan_pixels([delta.x as f64, delta.y as f64]);
-        pan.last = pos;
-        if WARP_FAILS.load(Ordering::Relaxed) < WARP_TRIES
-            && let Some(to) = wrap_point(rect, pos)
-        {
+        if let Some(to) = warp {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::CursorPosition(to));
-            pan.warp = Some((pos, to));
         }
     }
 
@@ -849,6 +867,46 @@ mod tests {
         let to = wrap_point(rect, egui::pos2(-5000.0, 200.0)).unwrap();
         assert!(rect.shrink(WRAP_MARGIN).contains(to));
         assert_eq!(wrap_point(rect, to), None);
+    }
+
+    #[test]
+    fn a_pan_keeps_wrapping_while_old_moves_come_in() {
+        let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(400.0, 300.0));
+        let at = |x: f32| egui::pos2(x, 100.0);
+        let mut pan = Pan { last: at(390.0), warp: None };
+        let (mut now, mut panned) = (0.0, 0.0);
+        let mut step = |pan: &mut Pan, x: f32, dt: f64| {
+            now += dt;
+            let (delta, warp) = pan.step(at(x), rect, now);
+            panned += delta.x;
+            (panned, warp.map(|p| p.x))
+        };
+        // Many rounds: each time a few moves at the old edge are still queued.
+        for round in 0..10 {
+            let start = round as f32 * 30.0;
+            let (_, to) = step(&mut pan, 398.0, 0.01);
+            let to = to.expect("wraps");
+            assert!(to < 10.0);
+            for x in [399.0, 400.0, 401.0, 402.0] {
+                assert_eq!(step(&mut pan, x, 0.01).1, None, "waits for the warp");
+            }
+            // From 390 to 402, then 18 from where the cursor was put.
+            assert_eq!(step(&mut pan, to + 18.0, 0.01), (start + 30.0, None));
+            pan.last = at(390.0);
+        }
+    }
+
+    #[test]
+    fn a_cursor_that_cannot_wrap_is_tried_again_by_the_next_pan() {
+        let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(400.0, 300.0));
+        let at = |x: f32| egui::pos2(x, 100.0);
+        let tries = |pan: &mut Pan| (0..100).filter(|&i| pan.step(at(399.0), rect, i as f64 * 0.1).1.is_some()).count();
+        let mut pan = Pan { last: at(390.0), warp: None };
+        assert_eq!(tries(&mut pan), WARP_TRIES as usize);
+        // Then moving across by hand pans as far as the pointer goes.
+        let panned: f32 = (0..39).map(|i| pan.step(at(389.0 - 10.0 * i as f32), rect, 20.0).0.x).sum();
+        assert_eq!(panned, 9.0 - 399.0);
+        assert_eq!(tries(&mut Pan { last: at(390.0), warp: None }), WARP_TRIES as usize);
     }
 
     #[test]

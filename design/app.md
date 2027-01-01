@@ -100,10 +100,13 @@ this file is what one window shows and how.
   - **Endless pan** (`Canvas::pan_drag`): middle/right drag pans by the pointer's own
     movement, not egui's `drag_delta`. Within `WRAP_MARGIN` of the edge it warps the
     cursor across (`ViewportCommand::CursorPosition`, `wrap_point`). Gotcha: the warp's
-    arrival is detected by position (macOS sends no event, Windows does): positions are
-    stale until one closer to the target than to the old point arrives. One that stays
-    near the old point is a failed warp; after `WARP_TRIES` in a row (Wayland can't warp)
-    pans stop warping. Scripts can't test it: the warp moves the real cursor.
+    arrival is detected by position (macOS sends no event, Windows does): a position
+    closer to the target than to the last one, which was still on the old side. Others until then are moves queued from
+    before the warp (several frames' worth with a fast mouse): they pan, but don't count
+    as a failure. Only after `WARP_WAIT` the warp is tried again, `WARP_TRIES` times
+    (Wayland can't warp); the next drag starts anew, never a switch for the whole run.
+    `Pan::step` is pure and tested; scripts can't test the rest: the warp moves the real
+    cursor.
   - **Crosshair** (View → Crosshair, Shift+X, `Settings::crosshair`): drawn by
     `Canvas::ui` with egui at the raw pointer while hovered, under the overlays. The
     switch is a global (`canvas::set_crosshair`, set each frame) so every `Canvas::ui`
