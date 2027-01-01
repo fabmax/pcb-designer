@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use web_time::{Duration, Instant};
 
+use crate::track_end::TrackEnd;
 use model::io::{FileError, load_project, save_project};
 use model::{Check, Exclusion, Id, LayerId, ObjectId, Point, Project, Simulation, Zone};
 
@@ -585,17 +586,18 @@ impl DocCore {
     /// How far towards `offset` the drag with undo group `group` may move the straight
     /// track `id` for it and the tracks following it to keep the clearance: `offset` if
     /// there's room, else back to the closest place before it with room. Call it with the
-    /// drag's last step retracted; it changes nothing.
-    pub fn clear_offset(&mut self, id: Id, offset: Point, group: u64) -> Point {
+    /// drag's last step retracted; it changes nothing. With `end`, the drag moves only that
+    /// loose end of the track.
+    pub fn clear_offset(&mut self, id: Id, end: Option<&TrackEnd>, offset: Point, group: u64) -> Point {
         self.start_drag_step(group);
         let base = &self.drag_base.as_ref().expect("set above").1;
-        self.editor.clear_offset(base, id, offset)
+        self.editor.clear_offset(base, id, end, offset)
     }
 
-    /// Move board `ids` by `delta` as a step of the drag with undo group `group`, pushing
-    /// aside the copper in the way of the tracks and vias moved. `Err`: something can't
-    /// give way (the step is taken back).
-    pub fn move_shoving(&mut self, ids: Vec<ObjectId>, delta: Point, group: u64) -> Result<(), String> {
+    /// Run `command` (a move of board objects, a track made longer) as a step of the drag
+    /// with undo group `group`, pushing aside the copper in the way of the tracks and vias
+    /// it changes. `Err`: something can't give way (the step is taken back).
+    pub fn drag_shoving(&mut self, command: Command, group: u64) -> Result<(), String> {
         self.start_drag_step(group);
         if let Some(why) = &self.read_only {
             return Err(why.clone());
@@ -603,14 +605,13 @@ impl DocCore {
         // The move and its pushes are one transaction: wires and tracks are tidied after
         // the pushes (tidied before, a track dragged onto another would merge with it).
         let base = &self.drag_base.as_ref().expect("set above").1;
-        let result = self.editor.execute_then(
-            Command::Move { ids, delta, keep_connected: true },
-            Some(group),
-            |project, moved| match crate::router::shove_moved(project, base, moved) {
-                Ok(s) => Ok(s.commands(project)),
-                Err(c) => Err(CommandError::Invalid(format!("Can't push aside: {}", c.message))),
-            },
-        );
+        let result =
+            self.editor.execute_then(command, Some(group), |project, moved| {
+                match crate::router::shove_moved(project, base, moved) {
+                    Ok(s) => Ok(s.commands(project)),
+                    Err(c) => Err(CommandError::Invalid(format!("Can't push aside: {}", c.message))),
+                }
+            });
         match result {
             Ok(changes) => {
                 self.changed(changes);

@@ -3,6 +3,7 @@
 //! flip, delete.
 
 use editor_core::track_band::DragStop;
+use editor_core::track_end::TrackEnd;
 use model::*;
 
 /// Pointer state for one frame, in world coordinates.
@@ -139,9 +140,23 @@ pub trait Target {
     }
     /// How far towards `offset` a drag of `ids` along its axis goes: less where they would
     /// come too close to something. Asked with the drag's last step (in undo group `group`)
-    /// taken back.
-    fn clear_offset(&mut self, _ids: &[Self::Id], offset: Point, _group: u64) -> Point {
+    /// taken back. With `end`, the drag moves only that end.
+    fn clear_offset(&mut self, _ids: &[Self::Id], _end: Option<&TrackEnd>, offset: Point, _group: u64) -> Point {
         offset
+    }
+    /// The loose end of `id` (a hit within `tol`) at `p`: a drag from there moves only it,
+    /// along the track.
+    fn loose_end(&self, _id: Self::Id, _p: Point, _tol: Coord) -> Option<TrackEnd> {
+        None
+    }
+    /// Offsets a drag of the loose `end` of `id` snaps to.
+    fn end_stops(&self, _id: Self::Id, _end: &TrackEnd) -> Vec<DragStop> {
+        Vec::new()
+    }
+    /// Move the loose `end` of `id` by `by` (up to its other end: then it's gone), as part
+    /// of undo group `group`.
+    fn stretch(&mut self, _id: Self::Id, _end: &TrackEnd, _by: Point, _group: u64) -> Result<(), String> {
+        Ok(())
     }
 }
 
@@ -165,6 +180,8 @@ enum State<I> {
         /// What a drag from here moves instead of `hit`, which isn't selected (see
         /// [`Target::drag_handle`]); a click selects `hit` on release.
         handle: Option<I>,
+        /// A drag from here moves only this loose end of `hit`.
+        end: Option<TrackEnd>,
     },
     Dragging(Drag<I>),
     Boxing {
@@ -196,6 +213,8 @@ struct Drag<I> {
     axis: Option<Point>,
     /// Offsets along it to snap to (see [`Target::drag_stops`]).
     stops: Vec<DragStop>,
+    /// Only this loose end of the (single) object moves, `axis` being across it.
+    end: Option<TrackEnd>,
     group: u64,
     /// Something was executed in `group` (and can be undone on cancel).
     executed: bool,
@@ -229,6 +248,8 @@ impl SnapKeys {
 pub struct Interaction<I> {
     pub selection: Vec<I>,
     pub hover: Option<I>,
+    /// The loose end of the hovered track a drag from here would move.
+    hover_end: Option<TrackEnd>,
     /// Snap grid in nm (0 disables snapping).
     pub grid: Coord,
     /// The secondary grid in nm, used while Shift is held ([`SnapKeys::fine`]).
@@ -272,6 +293,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
         Interaction {
             selection: Vec::new(),
             hover: None,
+            hover_end: None,
             grid,
             fine: grid,
             snap: true,
@@ -318,6 +340,17 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
         match &self.state {
             State::Dragging(d) => Some(d.anchor + d.moved),
             _ => None,
+        }
+    }
+
+    /// The loose track end under the pointer, or the one pressed or being dragged (where
+    /// it is now), which a drag moves along the track.
+    pub fn loose_end(&self) -> Option<TrackEnd> {
+        match &self.state {
+            State::Idle => self.hover.and(self.hover_end),
+            State::Pressed { end, .. } => *end,
+            State::Dragging(d) => d.end.map(|e| TrackEnd { at: e.at + d.moved, ..e }),
+            State::Boxing { .. } => None,
         }
     }
 
@@ -381,6 +414,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
             angle: Angle::ZERO,
             axis: None,
             stops: Vec::new(),
+            end: None,
             group,
             executed: true,
             carry: true,
@@ -457,6 +491,14 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                     _ => None,
                 };
                 self.hover = held.or(self.under.first().copied());
+                // With other objects selected too, a drag moves them all.
+                self.hover_end = self
+                    .hover
+                    .filter(|h| {
+                        let others = self.selection.iter().any(|s| s != h);
+                        !others || !(input.shift || input.command || self.selection.contains(h))
+                    })
+                    .and_then(|h| t.loose_end(h, p, input.tolerance));
                 if input.pressed {
                     let hit = self.hover;
                     if self.presses.len() == 3 {
@@ -481,7 +523,16 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                         self.drop_inside();
                         self.selection.push(h);
                     }
-                    State::Pressed { start: p, start_screen: input.screen, hit, was_selected, next, grip, handle }
+                    State::Pressed {
+                        start: p,
+                        start_screen: input.screen,
+                        hit,
+                        was_selected,
+                        next,
+                        grip,
+                        handle,
+                        end: self.hover_end,
+                    }
                 } else {
                     State::Idle
                 }
@@ -491,7 +542,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                 self.under.clear();
                 State::Idle
             }
-            (State::Pressed { start, start_screen, hit, was_selected, next, grip, handle }, p) => {
+            (State::Pressed { start, start_screen, hit, was_selected, next, grip, handle, end }, p) => {
                 let p = p.unwrap_or(start);
                 // How far the hand moved, in world units: on screen when known.
                 let moved = match (start_screen, input.screen) {
@@ -553,7 +604,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                         // Grabbed where the pointer is now, less the hand's motion: if the
                         // view moved meanwhile, the object doesn't jump with it.
                         Some(h) if grip || (was_selected && self.selection.len() > 1) => {
-                            self.start_drag(t, p - moved, h).map_or(State::Idle, State::Dragging)
+                            self.start_drag(t, p - moved, h, end).map_or(State::Idle, State::Dragging)
                         }
                         _ => {
                             self.drop_inside();
@@ -567,7 +618,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                         }
                     }
                 } else {
-                    State::Pressed { start, start_screen, hit, was_selected, next, grip, handle }
+                    State::Pressed { start, start_screen, hit, was_selected, next, grip, handle, end }
                 }
             }
             (State::Dragging(mut drag), p) => {
@@ -616,15 +667,28 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
         self.refresh(t);
     }
 
-    fn start_drag<T: Target<Id = I>>(&mut self, t: &T, start: Point, grabbed: I) -> Option<Drag<I>> {
+    fn start_drag<T: Target<Id = I>>(
+        &mut self,
+        t: &T,
+        start: Point,
+        grabbed: I,
+        end: Option<TrackEnd>,
+    ) -> Option<Drag<I>> {
         let ids: Vec<I> = self.selection.iter().copied().filter(|&id| t.anchor(id).is_some()).collect();
         if ids.is_empty() {
             self.message = Some("Nothing movable selected (locked items stay in place)".into());
             return None;
         }
-        let anchor = t.anchor(grabbed).unwrap_or(start);
-        let axis = t.drag_axis(&ids);
-        let stops = if axis.is_some() { t.drag_stops(&ids) } else { Vec::new() };
+        let (mut anchor, mut axis) = (t.anchor(grabbed).unwrap_or(start), t.drag_axis(&ids));
+        let stops = match (&end, axis) {
+            (Some(e), Some(along)) => {
+                anchor = e.at;
+                axis = Some(Point::new(-along.y, along.x));
+                t.end_stops(grabbed, e)
+            }
+            (None, Some(_)) => t.drag_stops(&ids),
+            (_, None) => Vec::new(),
+        };
         Some(Drag {
             ids,
             start,
@@ -634,6 +698,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
             angle: Angle::ZERO,
             axis,
             stops,
+            end,
             group: new_group(),
             executed: false,
             carry: false,
@@ -691,6 +756,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
 
     fn drag_to<T: Target<Id = I>>(&mut self, t: &mut T, drag: &mut Drag<I>, p: Point) {
         let target = self.drag_offset(drag, p);
+        let target = drag.end.map_or(target, |e| e.limit(target));
         // Alt and Ctrl drag across what's in the way.
         let asked = (target, drag.axis.is_some() && self.keys.objects());
         if if drag.carry { target == drag.moved } else { asked == drag.asked } {
@@ -735,7 +801,26 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
             drag.executed = false;
         }
         if drag.asked.1 && drag.angle == Angle::ZERO && drag.moved != Point::ZERO {
-            drag.moved = t.clear_offset(&drag.ids, drag.moved, drag.group);
+            drag.moved = t.clear_offset(&drag.ids, drag.end.as_ref(), drag.moved, drag.group);
+        }
+        if let Some(end) = &drag.end {
+            if drag.moved == Point::ZERO {
+                return true;
+            }
+            return match t.stretch(drag.ids[0], end, drag.moved, drag.group) {
+                Ok(()) => {
+                    drag.executed = true;
+                    // Drawn back to nothing, it was dropped from the selection.
+                    if self.selection.is_empty() {
+                        self.selection = drag.ids.clone();
+                    }
+                    true
+                }
+                Err(e) => {
+                    self.message = Some(e);
+                    false
+                }
+            };
         }
         let mut edits = Vec::new();
         if drag.angle != Angle::ZERO {
@@ -833,6 +918,9 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
             KeyAction::Rotate | KeyAction::Rotate45 => {
                 let angle = if action == KeyAction::Rotate { Angle::DEG90 } else { Angle::deg(45.0) };
                 if let State::Dragging(drag) = &mut self.state {
+                    if drag.end.is_some() {
+                        return; // a loose end only moves along its track
+                    }
                     if drag.carry {
                         let center = drag.anchor + drag.moved;
                         let edit = Edit::Carry(Box::new(Edit::Rotate { ids: drag.ids.clone(), center, angle }));

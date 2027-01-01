@@ -601,6 +601,33 @@ pub fn show_grips<T>(ui: &egui::Ui, canvas: &Canvas, clip: egui::Rect, out: &vie
     }
 }
 
+/// A loose track end a drag moves along its track: a cursor along it and, before the
+/// drag, a handle.
+pub fn show_loose_end(
+    ui: &egui::Ui,
+    canvas: &Canvas,
+    clip: egui::Rect,
+    end: &editor_core::track_end::TrackEnd,
+    handle: bool,
+) {
+    use egui::CursorIcon;
+    let d = end.far - end.at;
+    let (w, h) = (d.x.abs(), d.y.abs());
+    ui.ctx().set_cursor_icon(if w > 2 * h {
+        CursorIcon::ResizeHorizontal
+    } else if h > 2 * w {
+        CursorIcon::ResizeVertical
+    } else if (d.x > 0) == (d.y > 0) {
+        CursorIcon::ResizeNeSw
+    } else {
+        CursorIcon::ResizeNwSe
+    });
+    if handle {
+        let grip = view::handles::Grip::LineEnd(0);
+        draw_handles(ui, canvas, clip, &[view::handles::Handle { grip, pos: end.at }], Some(grip));
+    }
+}
+
 /// Live preview of the Straighten tool: proposed new paths in accent blue with corner
 /// dots, and dangling stubs / redundant bypass loops to delete in dashed warning red
 /// with an `×` mark.

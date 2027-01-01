@@ -106,9 +106,10 @@ impl Editor {
         &mut self,
         copper: &crate::copper::BoardConnectivity,
         id: model::Id,
+        end: Option<&crate::track_end::TrackEnd>,
         offset: model::Point,
     ) -> model::Point {
-        crate::track_band::clear_offset(&mut self.project, copper, id, offset)
+        crate::track_band::clear_offset(&mut self.project, copper, id, end, offset)
     }
 
     /// Run several commands as one transaction and one undo step: if one fails, nothing

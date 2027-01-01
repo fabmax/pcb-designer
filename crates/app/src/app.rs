@@ -7479,7 +7479,11 @@ impl<'a> TreeBehavior<'a> {
                     ui.close();
                 }
             });
-            if pane.it.is_dragging() {
+            let end =
+                pane.it.loose_end().filter(|_| pane.it.is_dragging() || (response.hovered() && !on_edit && !on_grip));
+            if let Some(end) = end {
+                canvas::show_loose_end(ui, &pane.canvas, response.rect, &end, !pane.it.is_dragging());
+            } else if pane.it.is_dragging() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             } else if pane.it.hover.is_some() && response.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

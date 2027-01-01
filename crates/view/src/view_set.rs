@@ -4,6 +4,7 @@
 use web_time::{Duration, Instant};
 
 use editor_core::track_band::{DragStop, drag_stops};
+use editor_core::track_end::{TrackEnd, end_stops, loose_end};
 use editor_core::{Command, DocCore};
 use model::{Component, Coord, Id, LayerId, ObjectId, ObjectKind, Point, Rect};
 
@@ -523,7 +524,7 @@ impl Target for ProjectTarget<'_> {
         match edit {
             Edit::Move { ids, delta } => match group {
                 Some(g) if keep && self.view.kind() == ViewKind::Board && self.views.drag_shove && shoves(&ids) => {
-                    let r = self.core.move_shoving(ids, delta, g);
+                    let r = self.core.drag_shoving(Command::Move { ids, delta, keep_connected: keep }, g);
                     self.views.sync(self.core);
                     r?
                 }
@@ -636,10 +637,39 @@ impl Target for ProjectTarget<'_> {
         }
     }
 
-    fn clear_offset(&mut self, ids: &[ObjectId], offset: Point, group: u64) -> Point {
+    fn loose_end(&self, id: ObjectId, p: Point, tol: Coord) -> Option<TrackEnd> {
+        let ObjectId::Track(t) = id else { return None };
+        // Twice the tolerance: a thin track's end is a small target.
+        loose_end(self.core.project(), self.core.copper(), t, p, 2 * tol)
+    }
+
+    fn end_stops(&self, id: ObjectId, end: &TrackEnd) -> Vec<DragStop> {
+        match id {
+            ObjectId::Track(t) => end_stops(self.core.project(), self.core.copper(), t, end),
+            _ => Vec::new(),
+        }
+    }
+
+    fn stretch(&mut self, id: ObjectId, end: &TrackEnd, by: Point, group: u64) -> Result<(), String> {
+        let ObjectId::Track(t) = id else { return Ok(()) };
+        let Some(track) = self.core.project().board.tracks.get(t) else { return Ok(()) };
+        let track = end.moved(track, by);
+        if track.a == track.b {
+            return self.run(Command::Delete { ids: vec![id] }, Some(group));
+        }
+        let command = Command::Update { objects: vec![model::Object::Track(track)] };
+        if !self.views.drag_shove {
+            return self.run(command, Some(group));
+        }
+        let r = self.core.drag_shoving(command, group);
+        self.views.sync(self.core);
+        r
+    }
+
+    fn clear_offset(&mut self, ids: &[ObjectId], end: Option<&TrackEnd>, offset: Point, group: u64) -> Point {
         match ids {
             // (Shoving pushes what's in the way aside.)
-            [ObjectId::Track(i)] if !self.views.drag_shove => self.core.clear_offset(*i, offset, group),
+            [ObjectId::Track(i)] if !self.views.drag_shove => self.core.clear_offset(*i, end, offset, group),
             _ => offset,
         }
     }

@@ -143,7 +143,7 @@ and cutouts). The board edge has a distance of its own, **Edge clearance** in Bo
 In Shove mode, dragging tracks and vias (only those, no footprints) with the Select tool
 pushes other nets' tracks and vias out of the way the same way, and they spring back as the
 drag retreats; a drag that can't push further stops at the obstacle. In the other modes, a
-dragged track segment stops at the clearance to what's in its way (Alt or Ctrl drags it
+dragged track segment or loose end stops at the clearance to what's in its way (Alt or Ctrl drags it
 across).
 
 ### Locked tracks and vias

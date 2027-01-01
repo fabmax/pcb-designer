@@ -26,6 +26,7 @@ use crate::copper::{
 };
 use crate::route_check::{Probe, check_board, check_copper};
 use crate::segment_tidy::pads_near;
+use crate::track_end::TrackEnd;
 use crate::transaction::Transaction;
 
 /// Grid cell size for indexing track ends (1 mm).
@@ -330,7 +331,14 @@ const BACK_TRIES: i64 = 400;
 /// there, else going back towards the start the first place where they do, as close as the
 /// clearance lets them. What is too close at the start already may stay so, but not get
 /// closer. `copper` is the board before the drag, as `project` is (unchanged afterwards).
-pub(crate) fn clear_offset(project: &mut Project, copper: &BoardConnectivity, id: Id, offset: Point) -> Point {
+/// With `end`, only that loose end of the track moves, and nothing follows it.
+pub(crate) fn clear_offset(
+    project: &mut Project,
+    copper: &BoardConnectivity,
+    id: Id,
+    end: Option<&TrackEnd>,
+    offset: Point,
+) -> Point {
     let Some(tr) = project.board.tracks.get(id).filter(|t| t.mid.is_none()).cloned() else { return offset };
     let plan = plan(project, &[ObjectId::Track(id)], &Transform::new(offset, Angle::ZERO, false));
     let item = CopperItem::Track(id);
@@ -341,9 +349,14 @@ pub(crate) fn clear_offset(project: &mut Project, copper: &BoardConnectivity, id
 
     let mut clear = |by: Point| {
         let mut tx = Transaction::new(project);
-        let moved = Track { a: tr.a + by, b: tr.b + by, ..tr.clone() };
-        let t = Transform::new(by, Angle::ZERO, false);
-        let done = tx.replace(Object::Track(moved)).and_then(|()| apply(&mut tx, plan.clone(), &t));
+        let done = match end {
+            Some(end) => tx.replace(Object::Track(end.moved(&tr, by))),
+            None => {
+                let moved = Track { a: tr.a + by, b: tr.b + by, ..tr.clone() };
+                let t = Transform::new(by, Angle::ZERO, false);
+                tx.replace(Object::Track(moved)).and_then(|()| apply(&mut tx, plan.clone(), &t))
+            }
+        };
         // The tracks it changes, as they were and as they are then.
         let (mut seen, mut before, mut after) = (HashSet::new(), Vec::new(), Vec::new());
         for c in tx.changes() {

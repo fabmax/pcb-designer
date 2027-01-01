@@ -31,4 +31,5 @@ mod sim_overlay;
 mod straighten;
 mod text_edit;
 mod theme;
+mod track_ends;
 mod view_set;

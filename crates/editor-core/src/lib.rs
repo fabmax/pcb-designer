@@ -29,6 +29,7 @@ pub mod straighten;
 mod sync;
 pub mod thin;
 pub mod track_band;
+pub mod track_end;
 pub mod transaction;
 mod union_find;
 pub mod zones;

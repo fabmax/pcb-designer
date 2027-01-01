@@ -162,7 +162,11 @@ router behind the Route tool are in [connectivity.md](connectivity.md).
   pointer or at the grid position, unless the pointer is closer to the start. `Target::clear_offset` then takes it
   back to where there's room (`design/connectivity.md`, "Drag to the clearance");
   `Drag::asked` is the offset before that, so a still pointer costs nothing and pressing
-  Alt counts as a change. `Target::chain` + `Interaction::double_click`: wire
+  Alt counts as a change. A drag from a loose track end (`Target::loose_end`, looked up
+  while hovering; `Interaction::loose_end` tells the app to show the handle and cursor)
+  moves only that end: the same drag with the axis turned across the track (`Drag::end`,
+  `Target::end_stops`, `Target::stretch`), not when other objects are selected along with
+  the track. `Target::chain` + `Interaction::double_click`: wire
   and track chains (`query::wire_chain` / `track_chain`); `Target::connected` +
   `triple_click`: the same carried on through branches, tees and (wires) junctions,
   still stopping at pins, bus entries, sheet pins, pads and vias (`connected_wires` /

@@ -131,7 +131,11 @@ Dragging keeps things connected, in the schematic and on the board:
   A neighbour that gets too short disappears, and comes back when the drag needs it again.
   The drag snaps to where it is gone once it would be shorter than half a grid step (hold
   Alt for the grid only, Ctrl for no snapping).
-- A dragged track segment doesn't go across other nets' tracks, pads and vias: where there's
+- A loose track end (nothing attached to it) can be dragged along its track, which makes the
+  track longer or shorter: a handle shows at the end when the pointer is on it. It snaps to
+  the grid and to copper of its net on its way, and drawn back to its other end, the track
+  disappears.
+- A dragged track segment or end doesn't go across other nets' tracks, pads and vias: where there's
   no room at the pointer, it stays at the clearance before them. Past something it can get
   round (a via), it goes on where there's room again. Hold Alt or Ctrl to drag it across
   anyway. In the Route tool's Shove mode, tracks in the way are pushed aside instead

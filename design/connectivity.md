@@ -412,7 +412,7 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
   the pushed chains.
 - **Drag with shove:** `ViewSet::drag_shove` (per window: the app sets it each frame from
   that window's Route tool mode, Shove only) makes a board drag of tracks and vias only
-  (`ProjectTarget::edit`, `Move` in an undo group) run `DocCore::move_shoving`: the
+  (`ProjectTarget::edit`, `Move` in an undo group) run `DocCore::drag_shoving`: the
   `Move`, then `router::shove_moved` with the tracks and vias the move changed (its
   ChangeSet, so the band's neighbours push too) as the head, against the connectivity
   from before the drag (`drag_base`, cloned once per drag group: each step is a replay
@@ -430,6 +430,13 @@ check, and the router with the Route tool that drives it (`view::pcb_tools`).
   only must not get closer. Gotcha: the dragged track gets no nanometre of rounding there,
   or each drag would creep below the clearance. About 9 ms a step at worst on the 10k
   stress board (`edit_bench`).
+- **Loose track ends** (`track_end.rs`): `loose_end` finds the end of a straight track at the
+  pointer that touches no pad, via or track of its island (a zone doesn't count: unlike in
+  DRC, an end in a pour can be dragged); on short tracks only the outer third, so the middle
+  still drags across. The drag (`Target::stretch`) is an `Update` of the track, or its
+  `Delete` at the other end (`TrackEnd::limit`), replayed from the start like every drag.
+  Clearance (`clear_offset` with the end) and Shove (`drag_shoving`) work as for a whole
+  track. `end_stops`: the other end, and copper of the net on the track's line.
 - **Route tool and zones:** a leg ending, or a track starting, inside a zone isn't on
   copper: the tool asks `BoardConnectivity::item_at` (`at` without zones) whether the
   track ends there, which net it takes and whether to show the target. The Zone tool
@@ -531,6 +538,7 @@ Things decided to do later. Remove an entry when it's done; add what a change de
 - Track drags: a 45° fix-up where a joining track is added (two segments instead of one
   at any angle), also when the dragged track itself shrinks to nothing between its
   neighbours; tees of other tracks onto a moved track's inside don't follow.
+- Loose ends: dragging on past the track's other end into the section before it, and arcs.
 - Drag to the clearance for arcs, vias, footprints and several tracks at once.
 - A move that detaches (KiCad's M versus G): drags always keep connections today.
 - Copper graphics inside footprints (from KiCad custom pads) counting as connections.
