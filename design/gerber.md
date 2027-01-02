@@ -89,6 +89,21 @@
   The viewer skips files whose kind isn't an image (the job file). The app's Gerber tab (`Tab::Gerber`, not a
   `ViewId`: it has no document) uses its own `Canvas`; MCP `screenshot` target
   `gerber` (optional `layers`) renders the same view offscreen.
+- **Finished board** (`GerberView::board` in `view::board3d` → `render::BoardScene`, drawn
+  by `render::board3d`, see [rendering.md](rendering.md)): made from the files alone.
+  - Outline: the strokes' centre lines chained by their ends (0.05 mm apart still meets),
+    nested loops even-odd; without a closed loop, everything's extent. Holes are cut into
+    the surfaces per side. A hole crossing the edge (castellation) is cut from the outline,
+    its walls plated. Clear polarity is resolved here (other tools' files use it).
+  - A hole is open on a side when a mask opening covers its centre, it is wider than
+    `TENTED`, or there is no mask file; else the mask covers it (a dimple, and a cap seen
+    from the other side). Blind vias end at their layer's height (`Plated,1,2,Blind`).
+  - Mask files' shapes are openings whatever polarity they state.
+  - Thickness and colours: `job::read_stackup`. `board3d::look` has the materials. The
+    tab's Colours menu changes only the pane's copy.
+  - Tab: `GerberPane::solid` picks board or layers, `app/src/board3d_ui.rs` is the board's
+    canvas. `render_board --board3d YAW,ELEVATION[,ZOOM] --files DIR` renders any folder
+    (checked with KiCad's demo boards exported by `kicad-cli`).
 - **Outputs in the tree** (`app/src/outputs.rs`): Outputs › Gerber › files and
   Outputs › Assembly › files. Image files open in the Gerber tab; the job file and the
   CSVs are `NodeId::DataFile` and open in the system's app. Outputs › Schematic PDF
@@ -97,3 +112,8 @@
   when the project folder changes, after an export and when the window regains focus
   (no file watching). "Outdated" compares the manifest's hash with `design_hash`,
   recomputed once per document revision and never while an interaction is running.
+
+## Later
+
+- Finished board: components (3D models), solder paste, inner copper shining through,
+  measuring on it.

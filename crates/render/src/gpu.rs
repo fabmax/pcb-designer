@@ -105,6 +105,8 @@ struct LayerUniform {
 
 /// Shared pipelines. One per wgpu device and target format.
 pub struct Renderer {
+    shader: wgpu::ShaderModule,
+    prim_layout: wgpu::PipelineLayout,
     prim_pipeline: wgpu::RenderPipeline,
     grid_pipeline: wgpu::RenderPipeline,
     bind_group_layout: wgpu::BindGroupLayout,
@@ -154,46 +156,12 @@ impl Renderer {
             immediate_size: 0,
         });
 
-        let target = [Some(wgpu::ColorTargetState {
+        let target = wgpu::ColorTargetState {
             format,
             blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
             write_mask: wgpu::ColorWrites::ALL,
-        })];
-
-        let instance_attrs = wgpu::vertex_attr_array![
-            0 => Float32x2,
-            1 => Float32x2,
-            2 => Float32,
-            3 => Float32,
-            4 => Uint32,
-            5 => Unorm8x4,
-        ];
-
-        let prim_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("canvas primitives"),
-            layout: Some(&prim_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_prim"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: size_of::<Instance>() as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &instance_attrs,
-                })],
-            },
-            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_prim"),
-                compilation_options: Default::default(),
-                targets: &target,
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        };
+        let prim_pipeline = prim_pipeline(device, &shader, &prim_layout, target);
 
         let grid_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("canvas grid"),
@@ -217,8 +185,56 @@ impl Renderer {
             cache: None,
         });
 
-        Self { prim_pipeline, grid_pipeline, bind_group_layout, layer_bind_group_layout }
+        Self { shader, prim_layout, prim_pipeline, grid_pipeline, bind_group_layout, layer_bind_group_layout }
     }
+
+    /// A pipeline that draws a scene's primitives into another kind of `target`
+    /// ([`GpuScene::draw_layer`]).
+    pub(crate) fn primitives(&self, device: &wgpu::Device, target: wgpu::ColorTargetState) -> wgpu::RenderPipeline {
+        prim_pipeline(device, &self.shader, &self.prim_layout, target)
+    }
+}
+
+fn prim_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    target: wgpu::ColorTargetState,
+) -> wgpu::RenderPipeline {
+    let instance_attrs = wgpu::vertex_attr_array![
+        0 => Float32x2,
+        1 => Float32x2,
+        2 => Float32,
+        3 => Float32,
+        4 => Uint32,
+        5 => Unorm8x4,
+    ];
+
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("canvas primitives"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_prim"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: size_of::<Instance>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &instance_attrs,
+            })],
+        },
+        primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_prim"),
+            compilation_options: Default::default(),
+            targets: &[Some(target)],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 struct GpuLayer {
@@ -391,6 +407,19 @@ impl GpuScene {
                 pass.draw(0..4, 0..layer.len as u32);
             }
         }
+    }
+
+    /// Draw one layer with `pipeline` (of [`Renderer::primitives`]), without background.
+    /// [`Self::set_layers`] listed all layers in their order.
+    pub(crate) fn draw_layer(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline, layer: u16) {
+        let Some(GpuLayer { buffer: Some(buffer), len: len @ 1.., .. }) = self.layers.get(layer as usize) else {
+            return;
+        };
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_bind_group(1, &self.layer_bind_group, &[layer as u32 * self.layer_stride]);
+        pass.set_vertex_buffer(0, buffer.slice(0..(len * size_of::<Instance>()) as u64));
+        pass.draw(0..4, 0..*len as u32);
     }
 }
 

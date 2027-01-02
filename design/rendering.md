@@ -48,3 +48,19 @@
   `InstanceFlags::DEBUG`: with it (debug builds) the Vulkan loader's
   `vkSetDebugUtilsObjectNameEXT` segfaults when threads create devices at once (parallel
   tests on Linux CI, Mesa lavapipe); `renderers_are_made_in_parallel` catches it there.
+
+## The finished board (`board3d`, `orbit`)
+
+- Surfaces, edge walls and hole barrels are triangles; everything flat on a surface is a
+  texture (`Map`): copper, mask opening, silkscreen and covered holes in R, G, B and A, drawn
+  by the canvas shader with max blending. Only the visible part of the side seen is drawn,
+  at 1.5 texels per pixel (at most 4096²), and again only when the camera leaves it
+  (`Region::serves`): sharp at every zoom, and turning mostly reuses it.
+- `fs_surface` takes the relief from the map's steps (35 µm copper, 20 µm mask) over a
+  radius of at least a pixel; exposed metal only from the copper, else the mask's step shows
+  on pads. The studio (soft boxes) is procedural and fixed to the camera.
+- The picture has its own 4× multisampled target with depth (egui's pass has none), made in
+  the callback's `prepare` and copied in `paint`; unchanged uniforms skip it. The shader tone
+  maps itself, so samples resolve without bright fringes. The backdrop isn't tone mapped.
+- `OrbitCamera` has no pole: past 90° the board leans the other way. `flipped` keeps the
+  lean (elevation − 180°), so the other side is lit the same.

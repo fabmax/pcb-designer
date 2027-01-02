@@ -54,6 +54,8 @@ pub struct GerberView {
     pub errors: Vec<(String, String)>,
     /// The manifest, if the folder has one.
     pub manifest: Option<Manifest>,
+    /// Thickness and colours from the job file (the defaults without one).
+    pub stackup: model::Stackup,
     index: RTree<Hit>,
     /// What it is drawn in (the PCB editor's style).
     style: Style,
@@ -96,6 +98,13 @@ fn rank(file: &GerberFile) -> u32 {
         Some(LayerId::OUTLINE) => 95,
         _ => 96,
     }
+}
+
+/// The stack-up in the folder's job file.
+fn job_stackup(dir: &Path) -> model::Stackup {
+    let files = model::fs::list_dir(dir).unwrap_or_default();
+    let job = files.iter().find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("gbrjob")));
+    job.and_then(|p| model::fs::read_to_string(p).ok()).map(|t| gerber::job::read_stackup(&t)).unwrap_or_default()
 }
 
 impl GerberView {
@@ -162,6 +171,7 @@ impl GerberView {
             scene: Scene::new(),
             files,
             errors,
+            stackup: job_stackup(dir),
             manifest,
             index: RTree::new(),
             style: style.clone(),
@@ -213,7 +223,7 @@ impl GerberView {
     }
 
     /// The area mask layers cover: the outline file's extent, else everything's.
-    fn board_area(&self) -> Option<Rect> {
+    pub(crate) fn board_area(&self) -> Option<Rect> {
         let outline = self.files.iter().find(|f| f.layer == Some(LayerId::OUTLINE)).and_then(|f| f.image.bounds());
         outline.or_else(|| Rect::union_all(self.files.iter().filter_map(|f| f.image.bounds())))
     }
@@ -266,13 +276,34 @@ impl GerberView {
             .find_map(|o| o.flash)
     }
 
+    /// Does a shape of `layer`'s files cover `p` (a mask: is it open there)?
+    pub(crate) fn covers(&self, layer: LayerId, p: Point) -> bool {
+        self.index
+            .locate_in_envelope_intersecting(AABB::from_point(mm(p)))
+            .filter(|h| self.files[h.file].layer == Some(layer))
+            .any(|h| self.files[h.file].image.objects[h.object].prims.iter().any(|q| q.contains(p)))
+    }
+
     /// What lies under `p` on the topmost visible file: file, aperture and its function.
     pub fn describe(&self, p: [f64; 2]) -> Option<String> {
+        self.describe_in(p, |f| self.scene.layer(f.render_layer).visible)
+    }
+
+    /// What lies under `p` on the board's top or bottom side: a hole, copper or silkscreen.
+    pub fn describe_side(&self, p: [f64; 2], top: bool) -> Option<String> {
+        let layers = match top {
+            true => [LayerId::TOP_COPPER, LayerId::TOP_SILK],
+            false => [LayerId::BOTTOM_COPPER, LayerId::BOTTOM_SILK],
+        };
+        self.describe_in(p, |f| f.drill || f.layer.is_some_and(|l| layers.contains(&l)))
+    }
+
+    fn describe_in(&self, p: [f64; 2], shown: impl Fn(&GerberFile) -> bool) -> Option<String> {
         let q = Point::mm(p[0], p[1]);
         let hit = self
             .index
             .locate_in_envelope_intersecting(AABB::from_point(p))
-            .filter(|h| self.scene.layer(self.files[h.file].render_layer).visible)
+            .filter(|h| shown(&self.files[h.file]))
             .filter(|h| self.files[h.file].image.objects[h.object].prims.iter().any(|pr| pr.contains(q)))
             .max_by_key(|h| (rank(&self.files[h.file]), h.object))?;
         let file = &self.files[hit.file];
@@ -337,7 +368,7 @@ fn file_color(f: &GerberFile, style: &Style) -> Color {
     }
 }
 
-fn push_prim(p: &Prim, color: Color, out: &mut Vec<Instance>) {
+pub(crate) fn push_prim(p: &Prim, color: Color, out: &mut Vec<Instance>) {
     match p {
         Prim::Circle { center, diameter } => out.push(Instance::circle(mmf(*center), len(*diameter) / 2.0, color)),
         Prim::Line { a, b, width } => out.push(Instance::line(mmf(*a), mmf(*b), len(*width), color)),

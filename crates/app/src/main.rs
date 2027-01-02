@@ -63,6 +63,7 @@ mod app;
 mod array_form;
 mod ask;
 mod background;
+mod board3d_ui;
 mod canvas;
 #[cfg(not(target_arch = "wasm32"))]
 mod chat_attachments;

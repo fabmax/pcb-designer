@@ -11,6 +11,7 @@ use view::gerber::{self, FileKind, Manifest, assembly_dir, design_hash, gerber_d
 use view::measure::Measure;
 use view::{DocCore, GerberView};
 
+use crate::board3d_ui::BoardPane;
 use crate::canvas::Canvas;
 use crate::icons::Icon;
 use crate::keymap::{Action, Keymap};
@@ -212,6 +213,9 @@ pub struct GerberPane {
     pub grid_seen: Option<crate::grid_memory::GridSettings>,
     /// The snapping keys held, set every frame.
     pub keys: view::SnapKeys,
+    /// Shows the board as a solid (else the files as layers, with the tools).
+    pub solid: bool,
+    pub board: BoardPane,
     /// The Measure tool is on (else Select: hover readouts only).
     pub measuring: bool,
     pub measure: Measure,
@@ -228,6 +232,8 @@ impl Default for GerberPane {
             snap: true,
             grid_seen: None,
             keys: view::SnapKeys::default(),
+            solid: true,
+            board: BoardPane::default(),
             measuring: false,
             measure: Measure::default(),
         }
@@ -237,7 +243,10 @@ impl Default for GerberPane {
 impl GerberPane {
     /// The status bar's hint: the measure tool's, while it's on.
     pub fn status_hint(&self) -> Option<view::hint::Hint> {
-        self.measuring.then(|| view::hint::Hint::new(view::measure::HINT))
+        match self.solid {
+            true => Some(view::hint::Hint::new(crate::board3d_ui::HINT)),
+            false => self.measuring.then(|| view::hint::Hint::new(view::measure::HINT)),
+        }
     }
 
     /// Read the files from `dir` again (keeping the camera), showing only `only` if given.
@@ -257,9 +266,10 @@ impl GerberPane {
                     v.show_only(only);
                 }
                 self.view = Some(v);
+                self.board.reset();
                 self.error = None;
                 if first {
-                    self.canvas.request_fit();
+                    self.request_fit();
                 }
             }
             Err(e) => {
@@ -269,14 +279,26 @@ impl GerberPane {
         }
     }
 
+    /// The Measure tool (else Select) on the layers.
     pub fn set_measuring(&mut self, on: bool) {
+        self.solid = false;
         self.measuring = on;
         self.measure.clear();
     }
 
+    /// Is the Measure tool in use?
+    pub fn measures(&self) -> bool {
+        self.measuring && !self.solid
+    }
+
+    pub fn request_fit(&mut self) {
+        self.canvas.request_fit();
+        self.board.request_fit();
+    }
+
     /// Esc: clear the measurement, else go back to Select.
     pub fn escape(&mut self) {
-        if !self.measure.escape() {
+        if self.measures() && !self.measure.escape() {
             self.measuring = false;
         }
     }
@@ -307,6 +329,14 @@ impl GerberPane {
     }
 }
 
+/// How the tab shows the export.
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Solid,
+    Select,
+    Measure,
+}
+
 /// What the Gerber tab asks for.
 pub enum GerberAct {
     Reexport,
@@ -314,10 +344,9 @@ pub enum GerberAct {
     Focus,
 }
 
-/// The tab: the files on the canvas, view buttons, a banner when they are outdated or
-/// unreadable, and what lies under the pointer.
-pub fn gerber_ui(ui: &mut egui::Ui, pane: &mut GerberPane, outdated: bool, keymap: &Keymap) -> Option<GerberAct> {
-    let rect = ui.max_rect();
+/// The files as layers on the canvas, with their view buttons, hover readouts and the
+/// Measure tool.
+fn layers_ui(ui: &mut egui::Ui, pane: &mut GerberPane, keymap: &Keymap, rect: egui::Rect) -> egui::Response {
     let mut empty = render::Scene::new();
     let scene = match &mut pane.view {
         Some(v) => &mut v.scene,
@@ -326,8 +355,6 @@ pub fn gerber_ui(ui: &mut egui::Ui, pane: &mut GerberPane, outdated: bool, keyma
     let response = ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| pane.canvas.ui(ui, scene)).inner;
     pane.keys = crate::canvas::snap_keys(ui);
     toolbar::canvas_readout(ui, rect, pane.canvas.cursor_world, None, pane.step(), pane.snaps());
-    let mut act = None;
-
     if let Some(v) = &mut pane.view {
         let entries = v.layer_menu();
         let fit = toolbar::view_buttons(
@@ -349,17 +376,6 @@ pub fn gerber_ui(ui: &mut egui::Ui, pane: &mut GerberPane, outdated: bool, keyma
         );
         if fit {
             pane.canvas.request_fit();
-        }
-        let b =
-            |measuring: bool, icon, name, about, action| ToolButton::new(measuring, icon, name, about, Some(action));
-        let select = [b(false, Icon::Select, "Select", "Point at objects to see what they are.", Action::ToolSelect)];
-        let measure = [b(true, Icon::Measure, "Measure", "Measure distances between two points.", Action::ToolMeasure)];
-        let id = crate::ids::unique("gerber_toolbar");
-        let (chosen, _) = toolbar::strip(ui, rect, id, &[&select, &measure], pane.measuring, keymap);
-        if let Some(on) = chosen {
-            pane.measuring = on;
-            pane.measure.clear();
-            act = Some(GerberAct::Focus);
         }
         if pane.measuring {
             let tol = (8.0 / pane.canvas.camera.zoom * 1e6) as Coord;
@@ -389,6 +405,53 @@ pub fn gerber_ui(ui: &mut egui::Ui, pane: &mut GerberPane, outdated: bool, keyma
             && let Some(text) = v.describe(p)
         {
             response.clone().on_hover_text_at_pointer(text);
+        }
+    }
+    response
+}
+
+/// The tab: the board or its files, view buttons, a banner when they are outdated or
+/// unreadable, and what lies under the pointer.
+pub fn gerber_ui(ui: &mut egui::Ui, pane: &mut GerberPane, outdated: bool, keymap: &Keymap) -> Option<GerberAct> {
+    let rect = ui.max_rect();
+    let mut act = None;
+    let mode_before = match (pane.solid, pane.measuring) {
+        (true, _) => Mode::Solid,
+        (false, false) => Mode::Select,
+        (false, true) => Mode::Measure,
+    };
+    let solid = match &pane.view {
+        Some(v) if pane.solid => pane.board.ui(ui, rect, v, keymap),
+        _ => None,
+    };
+    let response = match solid {
+        Some(response) => response,
+        None => layers_ui(ui, pane, keymap, rect),
+    };
+    if pane.view.is_some() {
+        let solid = [ToolButton::new(
+            Mode::Solid,
+            Icon::Board3d,
+            "Finished board",
+            "The board as it comes from the fab. Drag to turn it, right-drag to move it.",
+            None,
+        )];
+        let b = |mode, icon, name, about, action| ToolButton::new(mode, icon, name, about, Some(action));
+        let layers = [
+            b(
+                Mode::Select,
+                Icon::Select,
+                "Layers",
+                "The files on top of each other: point at objects to see what they are.",
+                Action::ToolSelect,
+            ),
+            b(Mode::Measure, Icon::Measure, "Measure", "Measure distances between two points.", Action::ToolMeasure),
+        ];
+        let id = crate::ids::unique("gerber_toolbar");
+        match toolbar::strip(ui, rect, id, &[&solid, &layers], mode_before, keymap).0 {
+            Some(Mode::Solid) => pane.solid = true,
+            Some(mode) => pane.set_measuring(mode == Mode::Measure),
+            None => {}
         }
     }
     if act.is_none() && response.hovered() && ui.input(|i| i.pointer.any_pressed()) {

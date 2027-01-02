@@ -193,6 +193,18 @@ impl Host for HeadlessHost {
         render_png(&mut self.offscreen, scene, camera, &editor_background(editor, &self.styles), width, height)
     }
 
+    fn render_board(
+        &mut self,
+        scene: &render::BoardScene,
+        stackup: &model::Stackup,
+        camera: &render::OrbitCamera,
+        width: u32,
+        height: u32,
+    ) -> Result<Vec<u8>, String> {
+        let look = view::board3d::look(stackup, self.styles.theme_of(view::style::Editor::Pcb));
+        crate::host::render_board_png(&mut self.offscreen, scene, &look, camera, width, height)
+    }
+
     fn sim_result(&self, analysis: Id) -> Option<&sim::Finished> {
         self.session.sim.session.result(analysis)
     }

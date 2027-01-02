@@ -114,6 +114,35 @@ fn material_stackup(board: &Board) -> Vec<Value> {
     out
 }
 
+/// What a job file says about the board's look: thickness, finish and colours (the
+/// defaults for what it doesn't name or we don't know).
+pub fn read_stackup(job: &str) -> Stackup {
+    let mut s = Stackup::default();
+    let Ok(v) = serde_json::from_str::<Value>(job) else { return s };
+    let specs = &v["GeneralSpecs"];
+    if let Some(t) = specs["BoardThickness"].as_f64().filter(|t| (0.05..20.0).contains(t)) {
+        s.thickness = (t * 1e6).round() as Coord;
+    }
+    let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+    if let Some(f) = specs["Finish"].as_str() {
+        let known = |x: &Finish| x.job_name().is_some_and(|n| same(n, f));
+        s.finish = Finish::ALL.into_iter().find(known).unwrap_or_default();
+    }
+    for layer in v["MaterialStackup"].as_array().into_iter().flatten() {
+        let Some(color) = layer["Color"].as_str() else { continue };
+        match layer["Type"].as_str().unwrap_or_default().to_lowercase().as_str() {
+            "legend" => {
+                s.silk_color = SilkColor::ALL.into_iter().find(|c| same(c.label(), color)).unwrap_or(s.silk_color);
+            }
+            "soldermask" => {
+                s.mask_color = MaskColor::ALL.into_iter().find(|c| same(c.label(), color)).unwrap_or(s.mask_color);
+            }
+            _ => {}
+        }
+    }
+    s
+}
+
 /// A stable GUID for the project: its name hashed (the job file wants one; the project
 /// has no id of its own).
 fn project_guid(project: &Project) -> String {
@@ -168,6 +197,17 @@ mod tests {
         assert!((total - 1.6).abs() < 0.002, "{total}");
         assert_eq!(layers[2]["Thickness"], 0.035);
         assert_eq!(layers[4]["Thickness"], 0.018, "inner copper");
+    }
+
+    #[test]
+    fn the_look_reads_back() {
+        let mut project = Project::new("x");
+        let s = &mut project.board.stackup;
+        (s.thickness, s.finish) = (800_000, Finish::Enig);
+        (s.mask_color, s.silk_color) = (MaskColor::Purple, SilkColor::Yellow);
+        let read = read_stackup(&job_file(&project, &[], &now()));
+        assert_eq!(read, project.board.stackup);
+        assert_eq!(read_stackup("not json"), Stackup::default());
     }
 
     #[test]

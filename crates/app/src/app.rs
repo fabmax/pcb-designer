@@ -871,6 +871,7 @@ impl PcbApp {
         let keymap = opts.keymap.unwrap_or_else(|| settings.keymap());
         let rs = cc.wgpu_render_state.as_ref().expect("wgpu renderer");
         CanvasResources::install(rs);
+        crate::board3d_ui::install(rs);
 
         let mut status = None;
         let mut import_report = None;
@@ -2595,6 +2596,8 @@ impl WindowCtx<'_> {
         let Some(dir) = self.proj.outputs.dir.clone() else { return };
         let only = file.as_deref().and_then(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned());
         self.win.gerber.load(&dir, only.as_deref());
+        // The export is the board; one file is looked at as it is.
+        self.win.gerber.solid = only.is_none();
         let tile = match self.win.tree.tiles.find_pane(&Tab::Gerber) {
             Some(tile) => tile,
             None => insert_tab(&mut self.win.tree, Tab::Gerber, None, &[Tab::View(ViewId::Board)]),
@@ -3984,7 +3987,7 @@ impl WindowCtx<'_> {
     fn measure_reading(&mut self) -> Option<String> {
         let text = |r: view::measure::Reading| r.text(units::fmt);
         match self.focused_editor()? {
-            Editor::Gerber => self.win.gerber.measure.reading().filter(|_| self.win.gerber.measuring).map(text),
+            Editor::Gerber => self.win.gerber.measure.reading().filter(|_| self.win.gerber.measures()).map(text),
             Editor::Item(_) => {
                 let t = self.focused_tab()?;
                 t.placer.measure.reading().filter(|_| t.placer.tool == Tool::Measure).map(text)
@@ -4083,7 +4086,8 @@ impl WindowCtx<'_> {
             Action::ToolMeasure => self.win.gerber.set_measuring(true),
             Action::ToolSelect => self.win.gerber.set_measuring(false),
             Action::Cancel => self.win.gerber.escape(),
-            Action::FitView => self.win.gerber.canvas.request_fit(),
+            Action::FitView => self.win.gerber.request_fit(),
+            Action::Flip if self.win.gerber.solid => self.win.gerber.board.flip(),
             _ => return false,
         }
         true

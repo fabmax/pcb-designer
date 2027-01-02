@@ -54,15 +54,19 @@ fn exports_into_the_project_folder() {
     assert_eq!(pdf.windows(10).filter(|w| w == b"/Type /Pag").count(), 4, "the tree and three pages");
 
     // The export, read back and rendered (all files, or some).
-    for layers in [None, Some(vec!["Top Copper".to_string(), "Plated Drill".into()])] {
+    let some = Some(vec!["Top Copper".to_string(), "Plated Drill".into()]);
+    for (layers, board) in [(None, None), (some, None), (None, Some(mcp::host::BoardAngle::Bottom))] {
         let (tx, mut rx) = tokio::sync::oneshot::channel();
-        handle(Call::new(Request::GerberScreenshot { layers, width: 200, height: 150 }, tx), &mut host);
+        handle(Call::new(Request::GerberScreenshot { layers, board, width: 200, height: 150 }, tx), &mut host);
         match rx.try_recv().unwrap() {
             Ok(Reply::Png(png)) => assert!(png.starts_with(b"\x89PNG")),
             Ok(Reply::Json(v)) => panic!("expected a PNG: {v}"),
             Err(e) => panic!("{e}"),
         }
     }
-    let err = ask(&mut host, Request::GerberScreenshot { layers: Some(vec!["nope".into()]), width: 64, height: 64 });
+    let err = ask(
+        &mut host,
+        Request::GerberScreenshot { layers: Some(vec!["nope".into()]), board: None, width: 64, height: 64 },
+    );
     assert!(err.unwrap_err().contains("Top Copper"));
 }

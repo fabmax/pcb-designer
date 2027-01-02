@@ -676,3 +676,91 @@ fn copper_text_boxes_match_the_font() {
         }
     }
 }
+
+/// The finished board made from the files: outline, holes, covered vias and the layers of
+/// both sides.
+#[test]
+fn the_files_make_a_board() {
+    use render::board3d::{MATERIAL_CAP, MATERIAL_PLATED, MapChannel};
+    let (_tmp, mut doc) = saved_demo();
+    let dir = view::export::gerber(&mut doc).unwrap().dir;
+    let view = view::GerberView::load(&dir).unwrap();
+    assert_eq!(view.stackup, doc.project().board.stackup);
+    let board = view.board().unwrap();
+    assert!((board.half[2] - 0.8).abs() < 1e-9);
+    let walls = &board.vertices[board.walls.start as usize..board.walls.end as usize];
+    assert!(walls.iter().any(|v| v.material == MATERIAL_PLATED), "pad holes are plated");
+    assert!(walls.iter().all(|v| v.material != MATERIAL_CAP), "covered vias are covered on both sides");
+    for top in [true, false] {
+        assert!(!board.maps.instances(MapChannel::Copper.layer(top)).is_empty());
+        assert!(!board.maps.instances(MapChannel::Opening.layer(top)).is_empty());
+        assert!(!board.maps.instances(MapChannel::Tented.layer(top)).is_empty(), "the demo's via is covered");
+    }
+    // The surfaces' area: the board's without its open holes.
+    let area = |r: &std::ops::Range<u32>| -> f64 {
+        board.vertices[r.start as usize..r.end as usize]
+            .chunks(3)
+            .map(|t| {
+                let [a, b, c] = [t[0].pos, t[1].pos, t[2].pos].map(|p| [p[0] as f64, p[1] as f64]);
+                ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() * 0.5
+            })
+            .sum()
+    };
+    let full = 4.0 * board.half[0] * board.half[1];
+    let holes = full - area(&board.top);
+    assert!(holes > 1.0 && holes < full * 0.05, "{holes} of {full} mm²");
+    assert!((area(&board.top) - area(&board.bottom)).abs() < 1e-2);
+}
+
+/// Half holes drilled exactly on the edge are cut out of it on every side.
+#[test]
+fn holes_on_the_edge_are_castellations() {
+    use render::board3d::MATERIAL_PLATED;
+    let dir = tempfile::tempdir().unwrap();
+    let outline = "%TF.FileFunction,Profile,NP*%\n%FSLAX46Y46*%\n%MOMM*%\n%ADD10C,0.1*%\nD10*\nX0Y0D02*\nX10000000D01*\n\
+                   Y10000000D01*\nX0D01*\nY0D01*\nM02*\n";
+    std::fs::write(dir.path().join("b.gko"), outline).unwrap();
+    for (x, y) in [(0, 5), (10, 5), (5, 0), (5, 10)] {
+        let drill = format!("M48\nMETRIC\nT1C2.0\n%\nT1\nX{x}.0Y{y}.0\nM30\n");
+        std::fs::write(dir.path().join("b.drl"), drill).unwrap();
+        let board = view::GerberView::load(dir.path()).unwrap().board().unwrap();
+        assert!(board.vertices.iter().any(|v| v.material == MATERIAL_PLATED), "{x}, {y}");
+    }
+}
+
+/// Drawn: gold on the pads, blue mask, and the backdrop beside the board.
+#[test]
+fn a_board_is_drawn() {
+    use model::{Finish, MaskColor, Point, Stackup};
+    let Ok(off) = render::offscreen::Offscreen::new() else { return };
+    let (_tmp, mut doc) = saved_demo();
+    let dir = view::export::gerber(&mut doc).unwrap().dir;
+    let board = view::GerberView::load(&dir).unwrap().board().unwrap();
+    let mut camera = render::OrbitCamera::top();
+    let size = [800.0, 600.0];
+    board.fit(&mut camera, size);
+    let stackup = Stackup { mask_color: MaskColor::Blue, finish: Finish::Enig, ..Default::default() };
+    let look = view::board3d::look(&stackup, view::style::Theme::Dark);
+    let img = off.render_board(&board, &look, &camera, 800, 600);
+    let at = |[x, y]: [f64; 2]| {
+        let ([x, y], _) = camera.project([x, y, 0.8], size);
+        img.pixel(x.round() as u32, y.round() as u32)
+    };
+    let p = doc.project();
+    let mut pads = 0;
+    for f in p.board.footprints.iter() {
+        let fp = editor_core::query::footprint_of_instance(p, f).unwrap();
+        for pad in fp.pads.iter().filter(|pad| matches!(pad.kind, model::PadKind::Smd)) {
+            let q: Point = f.transform().point(pad.pos);
+            let [r, g, b, _] = at([q.x as f64 * 1e-6, q.y as f64 * 1e-6]);
+            assert!(r > g && g > b && r > 100, "gold at {q:?}: {r} {g} {b}");
+            pads += 1;
+        }
+    }
+    assert!(pads > 0);
+    let [cx, cy] = board.origin;
+    let corner = at([cx - board.half[0] + 1.0, cy - board.half[1] + 1.0]);
+    assert!(corner[2] > corner[0].max(corner[1]), "blue mask: {corner:?}");
+    let [r, g, b, _] = img.pixel(3, 3);
+    assert!(r.abs_diff(b) < 20 && g < 120, "the backdrop");
+}
