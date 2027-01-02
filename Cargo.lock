@@ -2394,9 +2394,9 @@ checksum = "048af31de955890c62a8506fec511335a5089e91e1c516537add16f96c507d84"
 
 [[package]]
 name = "i_triangle"
-version = "0.53.0"
+version = "0.54.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b852955a7aa1662ffcec10006b78291c22c361907f92cf0d9a1218f98c707065"
+checksum = "12393baafe97e08ed8027ee77e217728821199a83341a66685fc67f74614b30d"
 dependencies = [
  "i_key_sort",
  "i_overlay",
